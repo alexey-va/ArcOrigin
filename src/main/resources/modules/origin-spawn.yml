@@ -337,7 +337,7 @@ origin-portals:
         height: 6.8
         depth: 0.45
       hologram:
-        text: "Лесопилка · закрытая бета\nДоступ участникам теста"
+        text: "Лесопилка\nКедровый двор"
         front-distance: 0.65
         side-offset: 0.0
         height-offset: 4.7

@@ -76,10 +76,11 @@ native-client visual acceptance.
 ## Player waiter work
 
 `OriginWaiterGame` adds repeatable deliveries to the existing dining scene in
-`modules/origin-dining.yml` (`waiter-game`). At brewery bartender Remi, NPC 405,
-sneak and right-click to work; an ordinary right-click keeps the Citizens drink
-shop. At restaurant bartender Mateo, NPC 439, right-click normally. Both are
-Villagers and use the same guarded Bukkit/Citizens interaction path.
+`modules/origin-dining.yml` (`waiter-game`). Right-click Remi at the brewery
+(NPC 405) or sneak and right-click Mateo at the restaurant (NPC 439) to see
+the shift offer. An ordinary right-click on Mateo opens food procurement.
+Existing installations should set `waiter-game.venues.restaurant.sneak-only`
+to `true`. Both bartenders use the same guarded Bukkit/Citizens interaction path.
 
 The bartender reserves one existing guest through `OriginSceneCoordinator`.
 Visit that guest to take the order, return to the same bartender after ten

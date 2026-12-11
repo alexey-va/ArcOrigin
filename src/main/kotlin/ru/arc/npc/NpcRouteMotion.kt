@@ -71,15 +71,29 @@ internal fun roundedNpcRoutePoints(
     smoothingDistance: Double,
     maximumDeviation: Double,
     canTraverse: (Vector, Vector) -> Boolean,
-): List<Vector> {
+): List<Vector> = roundedNpcRoute(points, smoothingDistance, maximumDeviation, canTraverse).points
+
+/** Distances along the source polyline preserve the order of its authored waypoints. */
+internal class RoundedNpcRoute(val points: List<Vector>, val sourceDistances: DoubleArray)
+
+internal fun roundedNpcRoute(
+    points: List<Vector>,
+    smoothingDistance: Double,
+    maximumDeviation: Double,
+    canTraverse: (Vector, Vector) -> Boolean,
+    sourceDistances: DoubleArray = npcRoutePointDistances(points),
+): RoundedNpcRoute {
     require(smoothingDistance.isFinite() && smoothingDistance >= 0.0)
     require(maximumDeviation.isFinite() && maximumDeviation >= 0.0)
 
     val original = points.map { it.clone() }
-    if (original.size < 3 || smoothingDistance == 0.0 || maximumDeviation == 0.0) return original
-    val routePoints = removeFlatCollinearPoints(original)
-    if (!routeConnectorsSafe(routePoints, canTraverse)) return original
-    if (routePoints.size < 3) return routePoints
+    val unrounded = RoundedNpcRoute(original, sourceDistances)
+    if (original.size < 3 || smoothingDistance == 0.0 || maximumDeviation == 0.0) return unrounded
+    val retained = nonCollinearPointIndices(original)
+    val routePoints = retained.map(original::get)
+    if (!routeConnectorsSafe(routePoints, canTraverse)) return unrounded
+    val simplified = RoundedNpcRoute(routePoints, retained.map { sourceDistances[it] }.toDoubleArray())
+    if (routePoints.size < 3) return simplified
 
     val curves = mutableMapOf<Int, List<Vector>>()
     for (index in 1 until routePoints.lastIndex) {
@@ -128,33 +142,32 @@ internal fun roundedNpcRoutePoints(
             quadraticPoint(entry, corner, exit, sample / 8.0)
         }
     }
-    if (curves.isEmpty()) return routePoints
+    if (curves.isEmpty()) return simplified
 
     val activeCurves = curves.keys.toMutableSet()
     while (true) {
-        val candidate = buildRoundedRoute(routePoints, curves, activeCurves)
+        val candidate = buildRoundedRoute(simplified, curves, activeCurves)
         val unsafeOwners = mutableSetOf<Int>()
-        for (index in 0 until candidate.points.lastIndex) {
-            val from = candidate.points[index]
-            val to = candidate.points[index + 1]
+        for (index in 0 until candidate.route.points.lastIndex) {
+            val from = candidate.route.points[index]
+            val to = candidate.route.points[index + 1]
             if (!canTraverse(from.clone(), to.clone())) unsafeOwners += candidate.edgeOwners[index]
         }
-        if (unsafeOwners.isEmpty()) return candidate.points.map { it.clone() }
-        if (unsafeOwners.none(activeCurves::contains)) return original
+        if (unsafeOwners.isEmpty()) return candidate.route
+        if (unsafeOwners.none(activeCurves::contains)) return unrounded
         activeCurves.removeAll(unsafeOwners)
     }
 }
 
-private data class BuiltNpcRoute(val points: List<Vector>, val edgeOwners: List<Set<Int>>)
+private data class BuiltNpcRoute(val route: RoundedNpcRoute, val edgeOwners: List<Set<Int>>)
 
 private fun routeConnectorsSafe(points: List<Vector>, canTraverse: (Vector, Vector) -> Boolean): Boolean =
     points.zipWithNext().all { (from, to) -> canTraverse(from.clone(), to.clone()) }
 
-private fun removeFlatCollinearPoints(points: List<Vector>): List<Vector> {
-    if (points.size < 3) return points
-    val result = mutableListOf(points.first())
+private fun nonCollinearPointIndices(points: List<Vector>): List<Int> {
+    val result = mutableListOf(0)
     for (index in 1 until points.lastIndex) {
-        val before = result.last()
+        val before = points[result.last()]
         val current = points[index]
         val after = points[index + 1]
         val firstX = current.x - before.x
@@ -169,22 +182,24 @@ private fun removeFlatCollinearPoints(points: List<Vector>): List<Vector> {
             secondLength > ROUTE_MOTION_EPSILON &&
             abs(firstX * secondZ - firstZ * secondX) <= 1.0e-6 * firstLength * secondLength &&
             firstX * secondX + firstZ * secondZ > 0.0
-        if (!sameFlat || !collinearSameDirection) result += current
+        if (!sameFlat || !collinearSameDirection) result += index
     }
-    result += points.last()
+    result += points.lastIndex
     return result
 }
 
 private fun buildRoundedRoute(
-    points: List<Vector>,
+    source: RoundedNpcRoute,
     curves: Map<Int, List<Vector>>,
     activeCurves: Set<Int>,
 ): BuiltNpcRoute {
+    val points = source.points
     val result = mutableListOf<Vector>()
+    val sourceDistances = mutableListOf<Double>()
     val edgeOwners = mutableListOf<Set<Int>>()
     var previousOwner: Int? = null
 
-    fun append(point: Vector, owner: Int?) {
+    fun append(point: Vector, sourceDistance: Double, owner: Int?) {
         val previousPoint = result.lastOrNull()
         if (
             previousPoint != null && (previousOwner != null || owner != null) &&
@@ -201,17 +216,25 @@ private fun buildRoundedRoute(
             edgeOwners += owners
         }
         result += point.clone()
+        sourceDistances += sourceDistance
         previousOwner = owner
     }
 
-    append(points.first(), null)
+    append(points.first(), source.sourceDistances.first(), null)
     for (index in 1 until points.lastIndex) {
         val curve = curves[index].takeIf { index in activeCurves }
-        if (curve == null) append(points[index], null)
-        else curve.forEach { append(it, index) }
+        val distance = source.sourceDistances[index]
+        if (curve == null) append(points[index], distance, null)
+        else {
+            val radius = horizontalDistance(curve.first(), points[index])
+            // The curve midpoint stands in for the source corner even if the path loops back later.
+            curve.forEachIndexed { sample, point ->
+                append(point, distance + radius * (2.0 * sample / curve.lastIndex - 1.0), index)
+            }
+        }
     }
-    append(points.last(), null)
-    return BuiltNpcRoute(result, edgeOwners)
+    append(points.last(), source.sourceDistances.last(), null)
+    return BuiltNpcRoute(RoundedNpcRoute(result, sourceDistances.toDoubleArray()), edgeOwners)
 }
 
 private fun quadraticPoint(entry: Vector, corner: Vector, exit: Vector, t: Double): Vector {
@@ -228,10 +251,11 @@ private fun quadraticPoint(entry: Vector, corner: Vector, exit: Vector, t: Doubl
  * from the NPC's physical projection onto a small forward window of the path;
  * it never advances merely because the requested target lies farther ahead.
  */
-internal class NpcRouteMotion(points: List<Vector>) {
+internal class NpcRouteMotion(points: List<Vector>, sourceDistances: DoubleArray? = null) {
     private val points = points.map { it.clone() }
-    private val cumulativeDistance = DoubleArray(this.points.size)
-    private val totalDistance: Double
+    private val cumulativeDistance = npcRoutePointDistances(this.points)
+    private val sourceDistances = sourceDistances ?: cumulativeDistance
+    private val totalDistance = cumulativeDistance.lastOrNull() ?: 0.0
     private var cursorDistance = 0.0
     private var previousActual: Vector? = null
     private var lastTargetDistance = 0.0
@@ -241,14 +265,17 @@ internal class NpcRouteMotion(points: List<Vector>) {
         private set
 
     init {
-        for (pointIndex in 1 until this.points.size) {
-            val before = this.points[pointIndex - 1]
-            val point = this.points[pointIndex]
-            cumulativeDistance[pointIndex] = cumulativeDistance[pointIndex - 1] +
-                hypot(point.x - before.x, point.z - before.z)
-        }
-        totalDistance = cumulativeDistance.lastOrNull() ?: 0.0
         updateSegmentTargetIndex(cursorDistance)
+    }
+
+    fun hasPassedSourceDistance(distance: Double): Boolean {
+        if (totalDistance <= ROUTE_MOTION_EPSILON) return distance <= ROUTE_MOTION_EPSILON
+        val start = cumulativeDistance[index - 1]
+        val length = cumulativeDistance[index] - start
+        if (length <= ROUTE_MOTION_EPSILON) return sourceDistances[index] + ROUTE_MOTION_EPSILON >= distance
+        val progress = ((cursorDistance - start) / length).coerceIn(0.0, 1.0)
+        val source = sourceDistances[index - 1] + (sourceDistances[index] - sourceDistances[index - 1]) * progress
+        return source + ROUTE_MOTION_EPSILON >= distance
     }
 
     fun target(actual: Vector, travelDistance: Double): Vector {
@@ -423,6 +450,14 @@ internal class NpcRouteMotion(points: List<Vector>) {
         }
         return points.last().clone()
     }
+}
+
+internal fun npcRoutePointDistances(points: List<Vector>): DoubleArray {
+    val distances = DoubleArray(points.size)
+    for (index in 1 until points.size) {
+        distances[index] = distances[index - 1] + horizontalDistance(points[index - 1], points[index])
+    }
+    return distances
 }
 
 private fun horizontalDistance(first: Vector, second: Vector): Double =

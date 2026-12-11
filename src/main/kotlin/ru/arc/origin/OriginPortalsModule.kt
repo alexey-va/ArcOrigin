@@ -205,7 +205,7 @@ internal enum class OriginPortalId(
     LUMBERMILL(
         key = "lumbermill", central = false, compactService = true,
         defaultWorld = "rc_origin_spawn", defaultStyle = OriginPortalStyle.ORIGIN,
-        defaultCommand = "arcfarms travel lumber", defaultLabel = "Лесопилка · закрытая бета\nДоступ участникам теста",
+        defaultCommand = "arcfarms travel lumber", defaultLabel = "Лесопилка\nКедровый двор",
         defaultX = 46.5, defaultY = 68.0, defaultZ = -2.0, defaultYaw = -93.22820139f,
         defaultWidth = 6.0, defaultHeight = 8.4,
     ),

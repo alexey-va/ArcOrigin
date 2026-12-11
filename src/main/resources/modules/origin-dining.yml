@@ -1,7 +1,7 @@
 # ARC owns the interactive meals in both Origin restaurants.
 
 waiter-game:
-  # Both entrances admit a shift on ordinary right-click and share the durable reward quota.
+  # Mateo also buys food on ordinary right-click. Both venues share the reward quota.
   venue-ids: [brewery, restaurant]
   venues:
     brewery:
@@ -18,7 +18,7 @@ waiter-game:
     restaurant:
       staff-id: 439
       chef-id: 439
-      sneak-only: false
+      sneak-only: true
       # Existing counter's carpet top; leave the ambient mug at z=56.5 free.
       prep: "-52.5,73.0625,58.75,90"
       sink: "-52.5,73.0625,55.25,90"

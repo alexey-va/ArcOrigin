@@ -20,7 +20,7 @@ internal fun waiterTestConfig(): OriginWaiterConfig {
 class OriginWaiterSurfaceTest : StringSpec({
     "both entrances explain the shift and require explicit acceptance with consistent native controls" {
         val config = waiterTestConfig()
-        config.venues shouldBe listOf(OriginWaiterVenue("brewery", 405, false, 411, "brewery-kitchen"), OriginWaiterVenue("restaurant", 439, false))
+        config.venues shouldBe listOf(OriginWaiterVenue("brewery", 405, false, 411, "brewery-kitchen"), OriginWaiterVenue("restaurant", 439, true))
         config.lifetimeMillis shouldBe 180_000
         config.preparationMillis shouldBe 6_000
         config.shiftMillis shouldBe 600_000

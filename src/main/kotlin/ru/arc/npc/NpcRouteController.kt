@@ -310,6 +310,7 @@ internal fun isNpcRouteSegmentClear(
     to: Vector,
     footprint: NpcRouteFootprint,
     blocked: Set<NpcRouteCell> = emptySet(),
+    surfaceY: (NpcRouteCell) -> Double? = { resolveSurfaceY(world, profile, it) },
 ): Boolean {
     val minX = minOf(from.x, to.x) - footprint.halfWidth
     val maxX = maxOf(from.x, to.x) + footprint.halfWidth
@@ -334,7 +335,7 @@ internal fun isNpcRouteSegmentClear(
         val cell = NpcRouteCell(floor(x).toInt(), floor(z).toInt())
         // Bounds constrain path centers; walls, furniture and no-go cells constrain the entire body.
         if (!profile.allows(cell)) return false
-        val surface = surfaces.getOrPut(cell) { resolveSurfaceY(world, profile, cell) } ?: return false
+        val surface = surfaces.getOrPut(cell) { surfaceY(cell) } ?: return false
         if (previousY?.let { abs(it - surface) > profile.maximumStepHeight + NPC_ROUTE_COLLISION_EPSILON } == true) return false
         previousY = surface
         lowestY = minOf(lowestY, surface)
@@ -536,18 +537,21 @@ internal fun findNpcGridPathToNearestCandidate(
         }
         .firstOrNull()
 
+private data class NpcRouteWaypoint(val cell: NpcRouteCell, val surfaceY: Double, val distance: Double)
+
 private data class ActiveNpcRoute(
     val token: UUID,
-    val strategy: PathStrategy,
+    val strategy: FixedLevelPathStrategy,
     val profile: NpcRouteProfile,
     val destination: Location,
     val via: List<Location>,
     val extraBlocked: Set<NpcRouteCell>,
     var blocked: Set<NpcRouteCell>,
-    val cells: List<NpcRouteCell>,
-    val surfaceYs: Map<NpcRouteCell, Double>,
+    val cellCount: Int,
+    val waypoints: List<NpcRouteWaypoint>,
     val faceOnArrival: Boolean,
     val arrivalLookAt: Location?,
+    var nextVia: Int = 0,
     var obstaclePolls: Int = 0,
     var stalledPolls: Int = 0,
     var previousX: Double,
@@ -578,7 +582,7 @@ internal fun npcRouteRequiredRange(start: Vector, points: List<Vector>, margin: 
 private class FixedLevelPathStrategy(
     private val npc: NPC,
     private val world: World,
-    private val points: List<Vector>,
+    route: RoundedNpcRoute,
     private val destinationMargin: Double,
     private val speedModifier: Float,
     private val maximumStepHeight: Double,
@@ -587,7 +591,10 @@ private class FixedLevelPathStrategy(
     private val arrivalLookAt: Location?,
     private val canTraverse: (Vector, Vector) -> Boolean,
 ) : AbstractPathStrategy(TargetType.LOCATION) {
-    private val motion = NpcRouteMotion(points)
+    private val points = route.points
+    val motion = NpcRouteMotion(points, route.sourceDistances)
+    var terrainBlocked = false
+        private set
     private val rotation = NpcRouteRotation(npc, maximumTurnDegreesPerTick)
     private val stepHeight = (npc.entity as? LivingEntity)?.getAttribute(Attribute.STEP_HEIGHT)
     private val originalStepHeight = stepHeight?.baseValue
@@ -646,20 +653,11 @@ private class FixedLevelPathStrategy(
         val target = motion.target(actualVector, travelDistance)
         var horizontal = npcRouteHorizontalVelocity(actual.x, actual.z, target.x, target.z, travelDistance)
         var next = actualVector.clone().add(horizontal)
-        if (!canTraverse(actual.toVector(), next)) {
-            val intermediate = motion.safeIntermediateTarget(actualVector, canTraverse)
-            if (intermediate == null) {
-                stop()
-                setCancelReason(CancelReason.STUCK)
-                return true
-            }
+        if (!canTraverse(actualVector, next)) {
+            val intermediate = motion.safeIntermediateTarget(actualVector, canTraverse) ?: return stopForBlockedStep()
             horizontal = npcRouteHorizontalVelocity(actual.x, actual.z, intermediate.x, intermediate.z, travelDistance)
             next = actualVector.clone().add(horizontal)
-            if (!canTraverse(actualVector, next)) {
-                stop()
-                setCancelReason(CancelReason.STUCK)
-                return true
-            }
+            if (!canTraverse(actualVector, next)) return stopForBlockedStep()
         }
         horizontal.y = entity.velocity.y.coerceAtMost(0.0)
         entity.velocity = horizontal
@@ -667,6 +665,13 @@ private class FixedLevelPathStrategy(
             rotation.turnToward(npcRouteYaw(0.0, 0.0, horizontal.x, horizontal.z))
         }
         return false
+    }
+
+    private fun stopForBlockedStep(): Boolean {
+        terrainBlocked = true
+        stop()
+        setCancelReason(CancelReason.STUCK)
+        return true
     }
 
     private fun horizontalDistanceSquared(actual: Location, target: Vector): Double {
@@ -760,7 +765,7 @@ internal class CitizensNpcRouteController(
         val starts = candidates(actual.blockX, actual.blockZ, profile, blocked, surfaceY, footprintClear)
         val currentCell = NpcRouteCell(actual.blockX, actual.blockZ)
         val canTraverse: (Vector, Vector) -> Boolean = { from, to ->
-            isNpcRouteSegmentClear(world, profile, from, to, footprint, active[npc.id]?.blocked ?: blocked)
+            isNpcRouteSegmentClear(world, profile, from, to, footprint, blocked, surfaceY)
         }
         // Start admission is independent of endpoint snapping: it must preserve the actual body and
         // validate the whole connector, never recover a clear off-centre position by teleporting it.
@@ -838,6 +843,7 @@ internal class CitizensNpcRouteController(
             event("RECOVERED", profile, npc, destination, path.size, "off-floor-start", actual)
         }
         val gridPoints = path.map { Vector(it.x + 0.5, surfaceYs.getValue(it), it.z + 0.5) }.toMutableList()
+        val waypointCells = legEnds.map(path::get)
         // Continue from the real position instead of walking back to the start-cell center on every leg.
         val routeStart = npc.entity.location.toVector()
         if (walkingStart != null) {
@@ -845,6 +851,7 @@ internal class CitizensNpcRouteController(
             legEnds.indices.forEach { legEnds[it] = legEnds[it] + 1 }
         } else if (gridPoints.size > 1 && canTraverse(routeStart, gridPoints[1])) gridPoints[0] = routeStart
         val shortcutPoints = mutableListOf(gridPoints.first())
+        val shortcutEnds = mutableListOf<Int>()
         var legStart = 0
         val curveBudget = minOf(profile.cornerSmoothingLead, profile.pathShortcutMaximumDeviation)
         val shortcutBudget = (profile.pathShortcutMaximumDeviation -
@@ -853,41 +860,51 @@ internal class CitizensNpcRouteController(
             shortcutPoints += shortcutNpcRoutePoints(
                 gridPoints.subList(legStart, legEnd + 1), shortcutBudget, canTraverse,
             ).drop(1)
+            shortcutEnds += shortcutPoints.lastIndex
             legStart = legEnd
         }
-        val vectors = roundedNpcRoutePoints(
+        val distances = npcRoutePointDistances(shortcutPoints)
+        val rounded = roundedNpcRoute(
             shortcutPoints,
             profile.cornerSmoothingDistance,
             curveBudget,
             canTraverse,
+            distances,
         )
+        val liveSurfaceY: (NpcRouteCell) -> Double? = { cell ->
+            resolveSurfaceY(world, profile, cell)?.takeIf { current ->
+                surfaceYs[cell]?.let { abs(current - it) <= NPC_ROUTE_COLLISION_EPSILON } ?: true
+            }
+        }
         npc.navigator.setTarget { params ->
             // Change only this route's cloned parameters; preserve the NPC's persisted defaults.
             configure(params, profile)
-            params.range(maxOf(params.range(), npcRouteRequiredRange(actual.toVector(), vectors, profile.distanceMargin)))
+            params.range(maxOf(params.range(), npcRouteRequiredRange(actual.toVector(), rounded.points, profile.distanceMargin)))
             FixedLevelPathStrategy(
                 npc = npc,
                 world = world,
-                points = vectors,
+                route = rounded,
                 destinationMargin = params.distanceMargin(),
                 speedModifier = params.speedModifier(),
                 maximumStepHeight = profile.maximumStepHeight,
                 maximumTurnDegreesPerTick = profile.headingMaxTurnDegreesPerTick,
                 finalFacing = destination.takeIf { faceOnArrival },
                 arrivalLookAt = arrivalLookAt?.clone(),
-                canTraverse = canTraverse,
+                canTraverse = { from, to ->
+                    isNpcRouteSegmentClear(world, profile, from, to, footprint, active[npc.id]?.blocked ?: blocked, liveSurfaceY)
+                },
             )
         }
         val route = ActiveNpcRoute(
             UUID.randomUUID(),
-            npc.navigator.pathStrategy ?: return false,
+            npc.navigator.pathStrategy as? FixedLevelPathStrategy ?: return false,
             profile,
             destination.clone(),
             via.map(Location::clone),
             extraBlocked.toSet(),
             blocked,
-            path,
-            surfaceYs.toMap(),
+            path.size,
+            waypointCells.mapIndexed { index, cell -> NpcRouteWaypoint(cell, surfaceYs.getValue(cell), distances[shortcutEnds[index]]) },
             faceOnArrival,
             arrivalLookAt?.clone(),
             previousX = npc.entity.location.x,
@@ -948,47 +965,26 @@ internal class CitizensNpcRouteController(
             active.remove(npcId, route)
             npc.navigator.cancelNavigation()
             outcomes.record(npcId, NpcRouteOutcome(false, "ABORTED", "world-changed"))
-            event("ABORTED", route.profile, npc, route.destination, route.cells.size, "world-changed", actual)
+            event("ABORTED", route.profile, npc, route.destination, route.cellCount, "world-changed", actual)
             return
         }
+        while (route.nextVia < route.via.size && route.strategy.motion.hasPassedSourceDistance(route.waypoints[route.nextVia].distance)) {
+            route.nextVia++
+        }
         val currentCell = NpcRouteCell(actual.blockX, actual.blockZ)
-        val surfaceCache = mutableMapOf<NpcRouteCell, Double?>()
-        val surfaceY: (NpcRouteCell) -> Double? = { cell ->
-            if (surfaceCache.containsKey(cell)) {
-                surfaceCache[cell]
-            } else {
-                resolveSurfaceY(actual.world, route.profile, cell).also { surfaceCache[cell] = it }
-            }
-        }
+        val currentSurfaceY = resolveSurfaceY(actual.world, route.profile, currentCell)
         val footprint = npcRouteFootprint(npc.entity)
-        val footprintCache = mutableMapOf<NpcRouteCell, Boolean>()
-        val footprintClear: (NpcRouteCell) -> Boolean = { cell ->
-            if (footprintCache.containsKey(cell)) {
-                footprintCache.getValue(cell)
-            } else {
-                val surface = surfaceY(cell)
-                val point = surface?.let { Vector(cell.x + 0.5, it, cell.z + 0.5) }
-                (point != null && isNpcRouteSegmentClear(actual.world, route.profile, point, point, footprint, route.blocked)).also {
-                    footprintCache[cell] = it
-                }
-            }
-        }
-        val currentSurfaceY = surfaceY(currentCell)
+        val actualPoint = actual.toVector()
         if (
             !route.profile.allows(currentCell) ||
             currentSurfaceY == null ||
             !isNpcRouteActualYAllowed(actual.y, currentSurfaceY, route.profile) ||
-            !isNpcRouteSegmentClear(actual.world, route.profile, actual.toVector(), actual.toVector(), footprint, route.blocked)
+            !isNpcRouteSegmentClear(actual.world, route.profile, actualPoint, actualPoint, footprint, route.blocked) { currentSurfaceY }
         ) {
             npc.navigator.cancelNavigation()
-            event("DEVIATED", route.profile, npc, route.destination, route.cells.size, "left-level-floor", actual)
+            event("DEVIATED", route.profile, npc, route.destination, route.cellCount, "left-level-floor", actual)
             if (route.recoveries < 2) {
-                tasks.runLater(1L) {
-                    if (active[npcId] === route) {
-                        if (!canResumeOwnedNpcRoute(npc.navigator, route.strategy)) { abandon(npc); return@runLater }
-                        navigate(npc, route.destination, route.profile, route.via, route.extraBlocked, route.faceOnArrival, route.arrivalLookAt, route.recoveries + 1)
-                    }
-                }
+                replan(npc, route, route.recoveries + 1)
             } else {
                 active.remove(npcId, route)
                 outcomes.record(npcId, NpcRouteOutcome(false, "DEVIATED", "left-level-floor"))
@@ -1000,50 +996,42 @@ internal class CitizensNpcRouteController(
             route.blocked = obstacleSource.blockedCells(actual.world, npcRouteObstacleProfile(route.profile, footprint)) + route.extraBlocked
             route.obstaclePolls = 0
         }
-        val routeSurfaceInvalid = route.cells.any { cell ->
-            cell in route.blocked ||
-                !route.profile.allows(cell) ||
-                surfaceY(cell) == null ||
-                (route.obstaclePolls == 0 && !footprintClear(cell))
+        // The strategy checks the actual swept step each tick. Here only the remaining authored stops need checking.
+        val surfaces = mutableMapOf(currentCell to currentSurfaceY)
+        val waypointChanged = route.waypoints.subList(route.nextVia, route.waypoints.size).any { (cell, plannedY) ->
+            if (cell in route.blocked) return@any true
+            val surface = surfaces.getOrPut(cell) { resolveSurfaceY(actual.world, route.profile, cell) ?: return@any true }
+            if (abs(surface - plannedY) > NPC_ROUTE_COLLISION_EPSILON) return@any true
+            if (route.obstaclePolls != 0) return@any false
+            val point = Vector(cell.x + 0.5, surface, cell.z + 0.5)
+            !isNpcRouteSegmentClear(actual.world, route.profile, point, point, footprint, route.blocked) { surface }
         }
-        val routeSurfaceChanged = route.surfaceYs.any { (cell, plannedY) ->
-            val currentY = surfaceY(cell)
-            currentY == null || abs(currentY - plannedY) > 1.0e-6
-        }
-        val routeEdgeInvalid = route.cells.zipWithNext().any { (from, to) ->
-            val fromY = surfaceY(from)
-            val toY = surfaceY(to)
-            fromY == null || toY == null || abs(fromY - toY) > route.profile.maximumStepHeight + 1.0e-6
-        }
-        if (routeSurfaceInvalid || routeSurfaceChanged || routeEdgeInvalid) {
-            npc.navigator.cancelNavigation()
-            event("REPLANNING", route.profile, npc, route.destination, route.cells.size, "terrain-changed", actual)
-            tasks.runLater(1L) {
-                if (active[npcId] === route) {
-                    if (!canResumeOwnedNpcRoute(npc.navigator, route.strategy)) { abandon(npc); return@runLater }
-                    navigate(npc, route.destination, route.profile, route.via, route.extraBlocked, route.faceOnArrival, route.arrivalLookAt, route.recoveries)
-                }
-            }
+        val blockedStep = route.strategy.terrainBlocked
+        if (waypointChanged || (blockedStep && route.recoveries < 2)) {
+            stopOwnedNpcRoute(npc.navigator, route.strategy)
+            event("REPLANNING", route.profile, npc, route.destination, route.cellCount, "terrain-changed", actual)
+            replan(npc, route, if (blockedStep) route.recoveries + 1 else route.recoveries)
             return
         }
+        val endpoint = route.waypoints.last().cell
         if (!npc.navigator.isNavigating) {
             active.remove(npcId, route)
             val reached = isNpcRouteResolvedEndpointReached(
                 actual.x,
                 actual.z,
-                route.cells.last(),
+                endpoint,
                 route.profile.distanceMargin + 1.0e-3,
                 route.strategy.path,
             )
             val phase = if (reached) "FINISHED" else "ABORTED"
             val reason = if (reached) null else if (npc.navigator.isPaused) "navigator-paused" else "navigation-cancelled"
             outcomes.record(npcId, NpcRouteOutcome(reached, phase, reason))
-            event(phase, route.profile, npc, route.destination, route.cells.size, reason)
+            event(phase, route.profile, npc, route.destination, route.cellCount, reason)
             return
         }
         val movement = hypot(actual.x - route.previousX, actual.z - route.previousZ)
         val turningAtDestination = (route.faceOnArrival || route.arrivalLookAt != null) && isNpcRouteResolvedEndpointReached(
-            actual.x, actual.z, route.cells.last(), route.profile.distanceMargin + 1.0e-3, route.strategy.path,
+            actual.x, actual.z, endpoint, route.profile.distanceMargin + 1.0e-3, route.strategy.path,
         )
         if (movement > 0.025 || turningAtDestination) route.stalledPolls = 0 else route.stalledPolls++
         route.previousX = actual.x
@@ -1052,10 +1040,21 @@ internal class CitizensNpcRouteController(
             active.remove(npcId, route)
             npc.navigator.cancelNavigation()
             outcomes.record(npcId, NpcRouteOutcome(false, "STALLED", "no-progress"))
-            event("STALLED", route.profile, npc, route.destination, route.cells.size, "no-progress", actual)
+            event("STALLED", route.profile, npc, route.destination, route.cellCount, "no-progress", actual)
             return
         }
         tasks.runLater(route.profile.pollTicks) { monitor(npcId, token) }
+    }
+
+    private fun replan(npc: NPC, route: ActiveNpcRoute, recoveries: Int) {
+        tasks.runLater(1L) {
+            if (active[npc.id] !== route) return@runLater
+            if (!canResumeOwnedNpcRoute(npc.navigator, route.strategy)) { abandon(npc); return@runLater }
+            navigate(
+                npc, route.destination, route.profile, route.via.subList(route.nextVia, route.via.size),
+                route.extraBlocked, route.faceOnArrival, route.arrivalLookAt, recoveries,
+            )
+        }
     }
 
     private fun event(

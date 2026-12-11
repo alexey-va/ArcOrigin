@@ -10,10 +10,13 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.citizensnpcs.api.ai.Navigator
+import net.citizensnpcs.api.ai.NavigatorParameters
 import net.citizensnpcs.api.ai.PathStrategy
 import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.npc.NPC
 import net.citizensnpcs.api.npc.NPCRegistry
+import net.citizensnpcs.trait.RotationTrait
+import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -23,6 +26,7 @@ import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
+import java.util.function.Function
 
 class NpcRouteControllerTest : FreeSpec({
     "stable restart walks from the real horse beside a barrel without snapping or teleporting" {
@@ -59,16 +63,13 @@ class NpcRouteControllerTest : FreeSpec({
             every { boundingBox } returns BoundingBox(actual.x - 0.7, actual.y, actual.z - 0.7,
                 actual.x + 0.7, actual.y + 1.6, actual.z + 0.7)
         }
-        val strategy = mockk<PathStrategy>()
-        val navigator = mockk<Navigator>(relaxed = true) {
-            every { isNavigating } returns false
-            every { pathStrategy } returns strategy
-        }
+        val navigator = routeTestNavigator()
         val npc = mockk<NPC> {
             every { id } returns 422
             every { isSpawned } returns true
             every { entity } returns horse
             every { this@mockk.navigator } returns navigator
+            every { getOrAddTrait(RotationTrait::class.java) } returns mockk(relaxed = true)
         }
         val events = mutableListOf<NpcRouteEvent>()
         val registry = mockk<NPCRegistry> { every { getById(any()) } returns null }
@@ -91,7 +92,93 @@ class NpcRouteControllerTest : FreeSpec({
             unmockkStatic(CitizensAPI::class)
             // These geometry reads are not interaction assertions; do not retain their recorder history.
             clearMocks(world, air, ground, barrel, air.collisionShape, ground.collisionShape, barrel.collisionShape,
-                horse, navigator, strategy, npc, registry, answers = false)
+                horse, navigator, npc, registry, answers = false)
+        }
+    }
+
+    "live route skips passed ground and replans from its actual position when the following step is blocked" {
+        val world = mockk<World>()
+        val air = routeTestBlock(Material.AIR, true)
+        val ground = routeTestBlock(Material.DIRT, false, 1.0)
+        val missing = mutableSetOf<NpcRouteCell>()
+        val supportReads = mutableSetOf<NpcRouteCell>()
+        every { world.getBlockAt(any<Int>(), any<Int>(), any<Int>()) } answers {
+            if (secondArg<Int>() == 69) {
+                val cell = NpcRouteCell(firstArg(), thirdArg())
+                supportReads += cell
+                if (cell in missing) air else ground
+            } else air
+        }
+        var actual = Vector(0.5, 70.0, 1.5)
+        var motion = Vector()
+        val horse = mockk<Horse>(relaxed = true) {
+            every { this@mockk.world } returns world
+            every { location } answers { actual.toLocation(world) }
+            every { boundingBox } answers {
+                BoundingBox(actual.x - 0.3, actual.y, actual.z - 0.3, actual.x + 0.3, actual.y + 1.6, actual.z + 0.3)
+            }
+            every { velocity } answers { motion }
+            every { velocity = any() } answers { motion = firstArg() }
+        }
+        var routeRegistryReads = 0
+        val navigator = routeTestNavigator { routeRegistryReads = 0 }
+        val npc = mockk<NPC> {
+            every { id } returns 423
+            every { isSpawned } returns true
+            every { entity } returns horse
+            every { this@mockk.navigator } returns navigator
+            every { getOrAddTrait(RotationTrait::class.java) } returns mockk(relaxed = true)
+        }
+        val registry = mockk<NPCRegistry> {
+            // Skip the native NMS activation heartbeat. The fixture drives strategy ticks explicitly.
+            every { getById(423) } answers { if (++routeRegistryReads == 2) null else npc }
+        }
+        val profile = NpcRouteProfile("test-loop", 70, NpcRouteBounds(0, 9, 0, 2), snapRadius = 0)
+        val scheduler = TestTaskScheduler()
+        val events = mutableListOf<NpcRouteEvent>()
+        var tick = 0
+        fun step() {
+            tick++
+            if (navigator.pathStrategy?.update() == true) navigator.cancelNavigation()
+            actual = actual.clone().add(motion)
+            scheduler.tick()
+        }
+
+        mockkStatic(CitizensAPI::class, Bukkit::class)
+        try {
+            every { CitizensAPI.getNPCRegistry() } returns registry
+            every { Bukkit.getCurrentTick() } answers { tick }
+            Tasks.withScheduler(scheduler) {
+                CitizensNpcRouteController(events::add).use { routes ->
+                    routes.navigate(npc, Location(world, 9.5, 70.0, 1.5), profile, via = listOf(
+                        Location(world, 2.5, 70.0, 1.5), Location(world, 6.5, 70.0, 1.5),
+                    )) shouldBe true
+                    repeat(30) { step() }
+                    actual.blockX shouldBe 4
+                    missing += NpcRouteCell(2, 1)
+                    supportReads.clear()
+                    scheduler.tick(2)
+                    supportReads shouldBe setOf(NpcRouteCell(4, 1), NpcRouteCell(5, 1), NpcRouteCell(6, 1), NpcRouteCell(9, 1))
+                    events.map { it.phase } shouldBe listOf("STARTED")
+
+                    missing += NpcRouteCell(5, 1)
+                    step()
+                    step()
+                    actual.blockX shouldBe 4
+                    motion shouldBe Vector()
+                    events.last().phase shouldBe "REPLANNING"
+                    step()
+                    events.map { it.phase } shouldBe listOf("STARTED", "REPLANNING", "STARTED")
+
+                    missing += NpcRouteCell(6, 1)
+                    scheduler.tick(2)
+                    events.last().phase shouldBe "REPLANNING"
+                    scheduler.tick()
+                    events.last().phase shouldBe "PATH_UNAVAILABLE"
+                }
+            }
+        } finally {
+            unmockkStatic(CitizensAPI::class, Bukkit::class)
         }
     }
 
@@ -846,3 +933,19 @@ private fun routeTestBlock(material: Material, passable: Boolean, height: Double
             }.orEmpty()
         }
     }
+
+private fun routeTestNavigator(onInstall: () -> Unit = {}): Navigator {
+    var strategy: PathStrategy? = null
+    return mockk<Navigator>(relaxed = true) {
+        every { pathStrategy } answers { strategy }
+        every { isNavigating } answers { strategy != null }
+        every { setTarget(any<Function<NavigatorParameters, PathStrategy>>()) } answers {
+            strategy = firstArg<Function<NavigatorParameters, PathStrategy>>().apply(NavigatorParameters())
+            onInstall()
+        }
+        every { cancelNavigation() } answers {
+            strategy?.stop()
+            strategy = null
+        }
+    }
+}

@@ -11,6 +11,36 @@ import kotlin.math.acos
 import kotlin.math.hypot
 
 class NpcRouteMotionTest : FreeSpec({
+    "source progress distinguishes repeated waypoints through simplified straights and rounded turns" {
+        val home = Vector(0.5, 70.0, 0.5)
+        val repeated = Vector(1.5, 70.0, 0.5)
+        val source = listOf(
+            home, repeated, Vector(2.5, 70.0, 0.5), Vector(2.5, 70.0, 2.5),
+            Vector(0.5, 70.0, 2.5), home, repeated,
+        )
+        val distances = npcRoutePointDistances(source)
+        val rounded = roundedNpcRoute(source, 0.45, 0.18, { _, _ -> true }, distances)
+        val firstCorner = rounded.sourceDistances.indexOfFirst { it == distances[2] }
+        val returnHome = rounded.sourceDistances.indexOfFirst { it == distances[5] }
+        val motion = NpcRouteMotion(rounded.points, rounded.sourceDistances)
+
+        motion.target(home, 0.1)
+        motion.hasPassedSourceDistance(distances[1]) shouldBe false
+        motion.target(repeated, 0.1)
+        motion.hasPassedSourceDistance(distances[1]) shouldBe true
+        motion.hasPassedSourceDistance(distances[5]) shouldBe false
+        motion.hasPassedSourceDistance(distances[6]) shouldBe false
+
+        rounded.points.subList(1, firstCorner).forEach { motion.target(it, 0.1) }
+        motion.hasPassedSourceDistance(distances[2]) shouldBe false
+        rounded.points.subList(firstCorner, returnHome + 1).forEach { motion.target(it, 0.1) }
+        motion.hasPassedSourceDistance(distances[2]) shouldBe true
+        motion.hasPassedSourceDistance(distances[5]) shouldBe true
+        motion.hasPassedSourceDistance(distances[6]) shouldBe false
+        rounded.points.drop(returnHome + 1).forEach { motion.target(it, 0.1) }
+        motion.hasPassedSourceDistance(distances[6]) shouldBe true
+    }
+
     "shortcuts and corner rounding together stay within the shared departure budget" {
         val route = (0..9).map { Vector(it.toDouble(), 72.0, (it / 2).toDouble()) } +
             (5..10).map { Vector(9.0, 72.0, it.toDouble()) }

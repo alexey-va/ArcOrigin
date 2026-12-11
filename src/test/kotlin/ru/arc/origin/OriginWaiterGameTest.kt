@@ -37,7 +37,29 @@ class OriginWaiterGameTest : StringSpec({
     beforeEach { f = WaiterGameFixture() }
     afterEach { f.close() }
 
-    "ordinary NPC click only explains work and explicit acceptance rechecks competing activity" {
+    "Mateo leaves ordinary clicks to food orders and only sneaking opens a shift offer" {
+        f.moveTo(439)
+        val order = NPCRightClickEvent(f.npc(439), f.player)
+        f.listener.onNpcClick(order)
+        order.isCancelled shouldBe false
+        order.isDelayedCancellation shouldBe false
+        originDiningNpcInteraction(f.player, f.entity(439), f.game::interact) shouldBe false
+        verify(exactly = 0) { f.rewards.status(any()) }
+
+        f.player.isSneaking = true
+        val shift = NPCRightClickEvent(f.npc(439), f.player)
+        f.listener.onNpcClick(shift)
+        shift.isCancelled shouldBe true
+        shift.isDelayedCancellation shouldBe true
+        originDiningNpcInteraction(f.player, f.entity(439), f.game::interact) shouldBe true
+        verify(exactly = 1) { f.rewards.status(f.player.uniqueId) }
+        f.scheduler.executeImmediate()
+        f.screens.last().id shouldBe "dining.waiter.restaurant"
+        f.screens.last().buttons.first().id.value shouldBe "waiter_start"
+        f.game.isWorking(f.player.uniqueId) shouldBe false
+    }
+
+    "staff click only explains work and explicit acceptance rechecks competing activity" {
         f.openStaff()
         f.game.isWorking(f.player.uniqueId) shouldBe false
         f.reservations shouldBe 0
@@ -752,7 +774,9 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
     fun moveTo(id: Int) { now++; player.teleport(entity(id).location) }
     fun clickNpc(id: Int) {
         moveTo(id)
+        player.isSneaking = id == 439
         game.interact(player, id) shouldBe true
+        player.isSneaking = false
         if (autoCompleteActions && disputeEveryOrders > 0) finishAnimation(1_600)
     }
     fun finishAnimation(millis: Long = 700) {

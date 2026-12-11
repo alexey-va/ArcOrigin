@@ -80,6 +80,10 @@ class OriginPortalsModuleTest : FreeSpec({
             mining.command shouldBe "arc rtp mining --only-if-first"
             mining.label shouldBe "Мир добычи"
             mining.labelScale shouldBe 3.0f
+            val lumber = config.anchors.first { it.id == OriginPortalId.LUMBERMILL }
+            lumber.command shouldBe "arcfarms travel lumber"
+            lumber.label shouldBe "Лесопилка\nКедровый двор"
+            lumber.id.defaultLabel shouldBe lumber.label
             val vanilla = config.anchors.first { it.id == OriginPortalId.VANILLA }
             vanilla.style shouldBe OriginPortalStyle.VOID
             vanilla.command shouldBe "arc rtp vanilla --only-if-first"
