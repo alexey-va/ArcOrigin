@@ -1,23 +1,68 @@
 package ru.arc.origin
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.verify
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Interaction
+import org.bukkit.event.HandlerList
+import org.bukkit.plugin.PluginManager
 import ru.arc.config.ConfigManager
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
+import java.nio.file.Path
 
 class OriginSlimefunTerminalTest : FreeSpec({
+    "only enabled Origin requires the terminal world" {
+        withTerminalModule { profile, plugin ->
+            Files.writeString(profile, "enabled: false\n")
+            OriginSlimefunTerminalModule.init()
+            verify(exactly = 0) { Bukkit.getWorld("rc_origin_spawn") }
+
+            Files.writeString(profile, "enabled: true\n")
+            ConfigManager.reloadAll()
+            shouldThrow<IllegalArgumentException> { OriginSlimefunTerminalModule.reload() }
+                .message shouldBe "Terminal world 'rc_origin_spawn' is unavailable"
+            verify(exactly = 0) { plugin.propDisplays() }
+        }
+    }
+
+    "disabling Origin on reload retires the active terminal and its listeners once" {
+        withTerminalModule { profile, plugin ->
+            Files.writeString(profile, "enabled: true\n")
+            val world = mockk<World>(relaxed = true)
+            val hitbox = mockk<Interaction>(relaxed = true)
+            val plugins = mockk<PluginManager>(relaxed = true)
+            every { Bukkit.getPluginManager() } returns plugins
+            every { Bukkit.getWorld("rc_origin_spawn") } returns world
+            every { world.isChunkLoaded(any<Int>(), any<Int>()) } returns true
+            every { world.spawn(any<Location>(), Interaction::class.java) } returns hitbox
+            OriginSlimefunTerminalModule.init()
+            verify(exactly = 1) { plugins.registerEvents(OriginSlimefunTerminalModule, plugin) }
+            verify(exactly = 1) { hitbox.isPersistent = false }
+
+            Files.writeString(profile, "enabled: false\n")
+            ConfigManager.reloadAll()
+            OriginSlimefunTerminalModule.reload()
+            OriginSlimefunTerminalModule.reload()
+            verify(exactly = 1) { hitbox.remove() }
+            verify(exactly = 1) { HandlerList.unregisterAll(OriginSlimefunTerminalModule) }
+            verify(exactly = 1) { Bukkit.getWorld("rc_origin_spawn") }
+        }
+    }
+
     "reload replaces terminal coordinates and copy while retaining the old snapshot" {
         withTerminalConfig { path ->
             val file = path.resolve("modules/origin-slimefun-terminal.yml")
@@ -91,7 +136,22 @@ class OriginSlimefunTerminalTest : FreeSpec({
     }
 })
 
-private fun withTerminalConfig(action: (java.nio.file.Path) -> Unit) {
+private fun withTerminalModule(action: (Path, ArcOriginPlugin) -> Unit) = withTerminalConfig { path ->
+    val plugin = mockk<ArcOriginPlugin>(relaxed = true)
+    mockkObject(ArcOriginPlugin.Companion) {
+        mockkStatic(Bukkit::class, HandlerList::class) {
+            every { ArcOriginPlugin.instance } returns plugin
+            every { plugin.legacyDataPath } returns path
+            try {
+                action(path.resolve("modules/origin-spawn.yml"), plugin)
+            } finally {
+                OriginSlimefunTerminalModule.shutdown()
+            }
+        }
+    }
+}
+
+private fun withTerminalConfig(action: (Path) -> Unit) {
     val paper = MockBukkitTestRuntime.open()
     val path = Files.createTempDirectory("slimefun-terminal-test")
     try {

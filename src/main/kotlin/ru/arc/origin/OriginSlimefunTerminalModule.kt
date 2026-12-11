@@ -128,7 +128,9 @@ internal object OriginSlimefunTerminalModule : PluginModule, Listener {
     override fun init() = reload()
 
     override fun reload() {
-        val settings = SlimefunTerminalSettings.load(ArcOriginPlugin.instance.legacyDataPath)
+        val path = ArcOriginPlugin.instance.legacyDataPath
+        if (!ConfigManager.ofModule(path, "origin-spawn.yml").bool("enabled", false)) return shutdown()
+        val settings = SlimefunTerminalSettings.load(path)
         val world = requireNotNull(Bukkit.getWorld(settings.world)) { "Terminal world '${settings.world}' is unavailable" }
         runtime?.close()
         runtime = null
