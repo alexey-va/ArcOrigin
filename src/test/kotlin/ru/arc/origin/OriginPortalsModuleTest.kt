@@ -28,6 +28,24 @@ import java.nio.file.Files
 import java.util.UUID
 
 class OriginPortalsModuleTest : FreeSpec({
+    "portal particles only reach viewers in the current world on each tick" {
+        val spawn = mockk<World>()
+        val gallery = mockk<World>()
+        val visitor = mockk<Player>()
+        val other = mockk<Player>()
+        every { visitor.world } returns spawn andThen gallery
+        every { other.world } returns gallery
+
+        val first = originPortalViewers(listOf(visitor, other))
+        first.getValue(spawn) shouldContainExactly listOf(visitor)
+        first.getValue(gallery) shouldContainExactly listOf(other)
+
+        val next = originPortalViewers(listOf(visitor, other))
+        next.containsKey(spawn).shouldBeFalse()
+        next.getValue(gallery) shouldContainExactly listOf(visitor, other)
+        originPortalViewers(emptyList()).isEmpty().shouldBeTrue()
+    }
+
     beforeSpec { Tasks.install(TestTaskScheduler()) }
     afterSpec { Tasks.reset() }
     afterTest { ConfigManager.clear() }
@@ -555,10 +573,14 @@ class OriginPortalsModuleTest : FreeSpec({
                 (firstArg<Int>() to secondArg<Int>()) != unloadedChunk
             }
 
-            originPortalVisualChunksLoaded(edgeAnchor, world).shouldBeFalse()
+            edgeAnchor.visualChunksLoaded(world).shouldBeFalse()
 
             unloadedChunk = 99 to 99
-            originPortalVisualChunksLoaded(edgeAnchor, world).shouldBeTrue()
+            edgeAnchor.visualChunksLoaded(world).shouldBeTrue()
+            unloadedChunk = 0 to 3
+            edgeAnchor.visualChunksLoaded(world).shouldBeFalse()
+            val replacement = mockk<World> { every { isChunkLoaded(any(), any()) } returns true }
+            edgeAnchor.visualChunksLoaded(replacement).shouldBeTrue()
 
             shouldResetOriginPortalVisual(
                 spawnAttempted = true,

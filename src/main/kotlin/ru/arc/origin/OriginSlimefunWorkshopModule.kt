@@ -13,6 +13,7 @@ import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.LivingEntity
+import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
@@ -234,6 +235,13 @@ internal object OriginSlimefunWorkshopModule : PluginModule, Listener {
     }
 }
 
+/** A Citizens player entity can be inside the machine without a connected spectator. */
+internal fun World.slimefunWorkshopViewers(point: Location, range: Double): Collection<Player> {
+    val server = Bukkit.getServer()
+    if (server.onlinePlayers.isEmpty()) return emptyList()
+    return getNearbyPlayers(point, range) { server.getPlayer(it.uniqueId) === it }
+}
+
 private class SlimefunWorkshopRuntime(
     private val settings: SlimefunWorkshopSettings,
     private val world: World,
@@ -271,10 +279,14 @@ private class SlimefunWorkshopRuntime(
         for (state in states) {
             val station = state.station
             val actor = actors.getValue(station.id)
-            if (tick % 20L == 2L) state.observed = world.getNearbyPlayers(Location(world, station.x, station.floorY, station.z), settings.audienceRange).isNotEmpty()
-            val available = actor.isSpawned && actor.entity.world == world &&
-                world.isChunkLoaded(floor(station.x).toInt() shr 4, floor(station.z).toInt() shr 4)
-            if (!state.observed || !available) {
+            if (tick % 20L == 2L) {
+                state.observed = world.slimefunWorkshopViewers(
+                    Location(world, station.x, station.floorY, station.z), settings.audienceRange,
+                ).isNotEmpty()
+            }
+            if (!state.observed || !actor.isSpawned || actor.entity.world != world ||
+                !world.isChunkLoaded(floor(station.x).toInt() shr 4, floor(station.z).toInt() shr 4)
+            ) {
                 if (state.lastPhase != null || state.actorState != null) {
                     render(state, settings.timing.total.toDouble())
                     restoreActor(state)
@@ -309,7 +321,7 @@ private class SlimefunWorkshopRuntime(
                 state.lastContact = frame.contactIndex
                 (actor.entity as? LivingEntity)?.swingMainHand()
                 val contact = location(station.point(frame.contact))
-                for (viewer in world.getNearbyPlayers(contact, settings.audienceRange)) {
+                for (viewer in world.slimefunWorkshopViewers(contact, settings.audienceRange)) {
                     viewer.spawnParticle(Particle.ELECTRIC_SPARK, contact, 3, .05, .035, .05, .015)
                     viewer.playSound(contact, if (station.machine == SlimefunWorkshopMachine.PRESS) Sound.BLOCK_ANVIL_USE else Sound.BLOCK_COPPER_PLACE, .13f, 1.35f)
                 }
@@ -348,10 +360,12 @@ private class SlimefunWorkshopRuntime(
 
     private fun render(state: StationState, age: Double): SlimefunWorkshopFrame {
         val frame = slimefunWorkshopFrame(state.station.machine, age, settings.timing)
-        val keys = frame.parts.mapTo(HashSet()) { it.key }
-        for (key in state.displays.keys.toList()) if (key !in keys) {
-            state.displays.remove(key)?.remove()
-            state.previous.remove(key)
+        if (state.displays.size != frame.parts.size || frame.parts.any { it.key !in state.displays }) {
+            val keys = frame.parts.mapTo(HashSet()) { it.key }
+            for (key in state.displays.keys.toList()) if (key !in keys) {
+                state.displays.remove(key)?.remove()
+                state.previous.remove(key)
+            }
         }
         for (part in frame.parts) {
             if (state.previous[part.key] == part) continue

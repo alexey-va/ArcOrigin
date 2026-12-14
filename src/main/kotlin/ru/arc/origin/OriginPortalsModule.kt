@@ -3,6 +3,7 @@ package ru.arc.origin
 import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.Location
+import org.bukkit.World
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
@@ -280,11 +281,11 @@ internal data class OriginPortalAnchor(
     val entryWidth: Double = width,
     val entryHeight: Double = height,
 ) {
-    fun center(world: org.bukkit.World): Location = Location(world, x, y, z, yaw, 0f)
+    fun center(world: org.bukkit.World?): Location = Location(world, x, y, z, yaw, 0f)
 
     fun labelLocation(world: org.bukkit.World): Location = labelLocation(world, labelFrontDistance)
 
-    private fun labelLocation(world: org.bukkit.World, frontDistance: Double): Location {
+    private fun labelLocation(world: org.bukkit.World?, frontDistance: Double): Location {
         val angle = yaw * PI / 180.0
         return Location(
             world,
@@ -299,9 +300,8 @@ internal data class OriginPortalAnchor(
     private val displayBottomInset: Double
         get() = if (id.liftDisplayByConfiguredOffset) height * visibleBottomInsetRatio else 0.0
 
-    fun labelLocations(world: org.bukkit.World): List<Location> {
-        val front = labelLocation(world)
-        if (!id.usesFixedTwoSidedLabels) return listOf(front)
+    fun labelLocations(world: org.bukkit.World?): List<Location> {
+        if (!id.usesFixedTwoSidedLabels) return listOf(labelLocation(world, labelFrontDistance))
         // Keep both fixed text faces in front of the portal, readable from either side.
         // Separate the faces slightly so their backgrounds do not hide the text.
         return listOf(
@@ -309,6 +309,15 @@ internal data class OriginPortalAnchor(
             labelLocation(world, labelFrontDistance - 0.01),
         )
     }
+
+    // Only the coordinates survive a tick. The world and chunk availability are always live.
+    private val visualChunks = (listOf(center(null)) + labelLocations(null))
+        .map { (it.blockX shr 4) to (it.blockZ shr 4) }.distinct().toTypedArray()
+
+    fun visualChunksLoaded(world: org.bukkit.World): Boolean =
+        visualChunks.all { (chunkX, chunkZ) -> world.isChunkLoaded(chunkX, chunkZ) }
+
+    val displayCenterY = if (id.liftDisplayByConfiguredOffset) y + (verticalOffset - displayBottomInset) else y
 
     /** Yaw-aware portal volume; floor-anchored entries extend upward from their saved feet. */
     fun contains(location: Location): Boolean {
@@ -536,6 +545,10 @@ internal class OriginPortalsConfig private constructor(
         )
 }
 
+/** Share one online roster per tick. No world or player survives the pass. */
+internal fun originPortalViewers(players: Collection<Player>): Map<World, List<Player>> =
+    if (players.isEmpty()) emptyMap() else players.groupBy { it.world }
+
 private class OriginPortalVisual(
     private val anchor: OriginPortalAnchor,
     private val config: OriginPortalsConfig,
@@ -545,13 +558,12 @@ private class OriginPortalVisual(
     private var spawnAttempted = false
     private var gateSpawned = false
 
-    fun tick(tick: Int) {
+    fun tick(tick: Int, viewers: Map<World, List<Player>>) {
         val world = Bukkit.getWorld(anchor.worldName) ?: run {
             remove()
             return
         }
-        val settings = config.gateSettings(anchor)
-        val chunksLoaded = originPortalVisualChunksLoaded(anchor, world)
+        val chunksLoaded = anchor.visualChunksLoaded(world)
         if (
             shouldResetOriginPortalVisual(
                 spawnAttempted = spawnAttempted,
@@ -569,7 +581,7 @@ private class OriginPortalVisual(
         }
         if (!spawnAttempted) {
             spawnAttempted = true
-            gate = OriginServices.portalVisuals.open(originPortalDisplayCenter(anchor, world), settings)
+            gate = OriginServices.portalVisuals.open(originPortalDisplayCenter(anchor, world), config.gateSettings(anchor))
             gateSpawned = gate?.gateSpawned() == true
         }
         if (labels.isEmpty()) {
@@ -585,7 +597,7 @@ private class OriginPortalVisual(
         } else {
             gate?.updateScale(pulse)
         }
-        renderParticles(world, tick)
+        if (anchor.particlesEnabled) viewers[world]?.let { renderParticles(it, tick) }
     }
 
     private fun spawnLabel(world: org.bukkit.World, location: Location): TextDisplay {
@@ -613,13 +625,27 @@ private class OriginPortalVisual(
         }
     }
 
-    private fun renderParticles(world: org.bukkit.World, tick: Int) {
-        val center = originPortalDisplayCenter(anchor, world)
-        val nearby = world.players.filter { it.location.distanceSquared(center) <= config.reducedParticleDistance * config.reducedParticleDistance }
-        val full = nearby.filter { it.location.distanceSquared(center) <= config.fullParticleDistance * config.fullParticleDistance }
-        val reduced = nearby.filterNot { it in full }
-        if (full.isEmpty() && reduced.isEmpty()) return
-        gate?.renderSuction(tick, full, reduced)
+    private fun renderParticles(players: List<Player>, tick: Int) {
+        val fullRange = config.fullParticleDistance * config.fullParticleDistance
+        val reducedRange = config.reducedParticleDistance * config.reducedParticleDistance
+        var full: MutableList<Player>? = null
+        var reduced: MutableList<Player>? = null
+        for (player in players) {
+            val dx = player.x - anchor.x
+            val dy = player.y - anchor.displayCenterY
+            val dz = player.z - anchor.z
+            val distance = dx * dx + dy * dy + dz * dz
+            if (distance <= reducedRange) {
+                if (distance <= fullRange) {
+                    if (full == null) full = mutableListOf()
+                    full.add(player)
+                } else {
+                    if (reduced == null) reduced = mutableListOf()
+                    reduced.add(player)
+                }
+            }
+        }
+        if (full != null || reduced != null) gate?.renderSuction(tick, full.orEmpty(), reduced.orEmpty())
     }
 
     fun remove() {
@@ -640,20 +666,8 @@ private class OriginPortalVisual(
         }
 }
 
-internal fun originPortalVisualChunksLoaded(anchor: OriginPortalAnchor, world: org.bukkit.World): Boolean {
-    val locations = sequenceOf(anchor.center(world)) + anchor.labelLocations(world).asSequence()
-    return locations
-        .map { (it.blockX shr 4) to (it.blockZ shr 4) }
-        .distinct()
-        .all { (chunkX, chunkZ) -> world.isChunkLoaded(chunkX, chunkZ) }
-}
-
 internal fun originPortalDisplayCenter(anchor: OriginPortalAnchor, world: org.bukkit.World): Location =
-    anchor.center(world).apply {
-        if (anchor.id.liftDisplayByConfiguredOffset) {
-            y += anchor.verticalOffset - (anchor.height * anchor.visibleBottomInsetRatio)
-        }
-    }
+    anchor.center(world).apply { y = anchor.displayCenterY }
 
 /** Keep the visible model's lower envelope at its floor while the gate breathes. */
 internal fun originPortalPulseTranslation(anchor: OriginPortalAnchor, scale: Float): Double =
@@ -814,8 +828,11 @@ object OriginPortalsModule : PluginModule, Listener {
         config = next
         if (!next.enabled) return
         visuals = next.anchors.filter { it.enabled }.map { OriginPortalVisual(it, next) }
+        if (visuals.isEmpty()) return
+        val hasParticles = next.anchors.any { it.enabled && it.particlesEnabled }
         task = repeating(1.ticks, delay = 1.ticks) {
-            visuals.forEach { it.tick(tick) }
+            val viewers = if (hasParticles) originPortalViewers(Bukkit.getOnlinePlayers()) else emptyMap()
+            visuals.forEach { it.tick(tick, viewers) }
             tick = if (tick == Int.MAX_VALUE) 0 else tick + 1
         }
     }

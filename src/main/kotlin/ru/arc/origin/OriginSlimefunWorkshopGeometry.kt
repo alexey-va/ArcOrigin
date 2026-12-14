@@ -59,7 +59,9 @@ internal data class SlimefunWorkshopPart(
     val rotationZ: Double = 0.0,
 ) {
     init {
-        require(listOf(x, y, z, width, height, depth, rotationX, rotationY, rotationZ).all(Double::isFinite))
+        require(x.isFinite() && y.isFinite() && z.isFinite() &&
+            width.isFinite() && height.isFinite() && depth.isFinite() &&
+            rotationX.isFinite() && rotationY.isFinite() && rotationZ.isFinite())
         require(width > 0 && height > 0 && depth > 0)
     }
 }

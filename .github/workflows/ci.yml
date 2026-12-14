@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: "25"
       - name: Verify arc-core consumer architecture
-        uses: alexey-va/arc-core/.github/actions/verify-consumer@e448e235ad155893288d9fc6a24d94788bfd5407
+        uses: alexey-va/arc-core/.github/actions/verify-consumer@8b98f0f0dbc274d5489e492f2598f03995bbf706
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Run unit tests
         run: ./gradlew --no-daemon --build-cache test

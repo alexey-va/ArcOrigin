@@ -39,7 +39,7 @@ internal object OriginMenus : AutoCloseable {
             onClick = {},
         )
         val adjusted = applyEscapeBehavior(screen, escapeGoesBack, closeButton)
-        requireNotNull(runtime) { "Origin dialog runtime is not initialized" }.open(
+        requireNotNull(runtime) { "Origin dialog runtime is not initialized" }.openInFlow(
             player,
             adjusted,
             reopen,
