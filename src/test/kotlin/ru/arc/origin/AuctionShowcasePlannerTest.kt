@@ -63,6 +63,20 @@ class AuctionShowcasePlannerTest :
             AuctionShowcasePlanner.select(emptyList(), 6, 0).map { it?.id }
                 .shouldContainExactly(null, null, null, null, null, null)
         }
+
+        "inspection holds only a live exact offer through page turnover and never repeats its model" {
+            val lots = listOf(
+                listing(1, Material.STONE), listing(2, Material.DIRT), listing(3, Material.IRON_INGOT),
+                listing(4, Material.GLASS), listing(5, Material.OAK_LOG),
+            )
+            val watching = mapOf(0 to lots[0])
+            AuctionShowcasePlanner.select(lots, 3, 1, watching).map { it?.id }.shouldContainExactly(1, 5, 4)
+            AuctionShowcasePlanner.select(lots, 3, 1).map { it?.id }.shouldContainExactly(4, 5, 1)
+            val sold = lots.drop(1) + listing(6, Material.STONE)
+            AuctionShowcasePlanner.select(sold, 3, 1, watching).map { it?.id }.shouldContainExactly(5, 6, 2)
+            val changed = listOf(listing(1, Material.OBSIDIAN)) + lots.drop(1)
+            AuctionShowcasePlanner.select(changed, 3, 1, watching).map { it?.id }.shouldContainExactly(4, 5, 1)
+        }
     })
 
 private fun listing(

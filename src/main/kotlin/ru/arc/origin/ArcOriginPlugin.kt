@@ -11,6 +11,7 @@ import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.core.whenCompleteSync
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.npc.PaperPacketNpcs
 import ru.arc.paper.api.ArcRedisService
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -51,6 +52,7 @@ open class ArcOriginPlugin : JavaPlugin() {
     private var pendingClose = CompletableFuture.completedFuture(Unit)
     private var pendingDisplayClose = CompletableFuture.completedFuture(Unit)
     private var props: PaperPacketDisplays? = null
+    private var fittings: PaperPacketNpcs? = null
     private var nativeDetachFailed = false
     @Volatile private var stopping = false
     private lateinit var io: BoundedAsyncExecutor
@@ -130,12 +132,22 @@ open class ArcOriginPlugin : JavaPlugin() {
 
     protected open fun createPropDisplays(): PaperPacketDisplays = PaperPacketDisplays(this, "origin-props")
 
+    internal fun auctionNpcs(): PaperPacketNpcs {
+        check(lifecycleOpen && !stopping) { "Origin auction generation is closed" }
+        return fittings ?: PaperPacketNpcs(this, "origin-auction", nativeWork).also { fittings = it }
+    }
+
     private fun retirePropDisplays(): CompletableFuture<Unit> {
-        val owner = props ?: return pendingDisplayClose
+        val displays = props
+        val npcs = fittings
         props = null
-        val closing = runCatching { owner.closeAsync().thenApply { Unit } }
-            .getOrElse { CompletableFuture.failedFuture(it) }
-        pendingDisplayClose = CompletableFuture.allOf(pendingDisplayClose, closing).thenApply { Unit }
+        fittings = null
+        if (displays == null && npcs == null) return pendingDisplayClose
+        fun close(block: () -> CompletableFuture<Void>?) =
+            runCatching(block).getOrElse { CompletableFuture.failedFuture(it) }
+        pendingDisplayClose = CompletableFuture.allOf(*listOfNotNull(
+            pendingDisplayClose, close { displays?.closeAsync() }, close { npcs?.closeAsync() },
+        ).toTypedArray()).thenApply { Unit }
         return pendingDisplayClose
     }
 
@@ -173,6 +185,7 @@ open class ArcOriginPlugin : JavaPlugin() {
         val redisService = if (host.sharedRedisAvailable()) server.servicesManager.load(ArcRedisService::class.java) else null
         if (reload) ConfigManager.reloadAll()
         mergeDefaults()
+        OriginAttractions.load(legacyDataPath)
         ConfigManager.of(legacyDataPath, "modules/logging.yml")
         sideJobRewardPolicy = OriginSideJobRewardPolicy.load(ConfigManager.ofModule(legacyDataPath, "origin-side-job-rewards.yml"))
         OriginWorkshopRewardPool.entries
@@ -223,6 +236,7 @@ open class ArcOriginPlugin : JavaPlugin() {
     private fun mergeDefaults() {
         val resources = listOf(
             "modules/origin-spawn.yml",
+            "modules/origin-attractions.yml",
             "modules/origin-mount-yard.yml",
             "modules/origin-mount-care.yml",
             "modules/origin-odd-jobs.yml",

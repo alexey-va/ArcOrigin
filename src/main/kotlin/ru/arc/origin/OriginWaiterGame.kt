@@ -32,6 +32,29 @@ import java.util.UUID
 import java.time.Duration
 import net.kyori.adventure.title.Title
 
+/** A guest remembers the same favourite at another table and after a restart. */
+internal fun waiterFavourite(guestId: Int): String = when (Math.floorMod(guestId, 3)) {
+    0 -> "egg"
+    1 -> "fish"
+    else -> "steak"
+}
+
+private fun OriginWaiterConfig.cookingLabel(action: String, restaurant: Boolean): String {
+    val ingredient = action.substringAfter(':')
+    if (!action.startsWith("ingredient:")) return line("station-${ingredient.lowercase()}")
+    if (!restaurant) return line("station-assemble")
+    return text.string("station-$ingredient", when (ingredient) {
+        "lemon" -> "Выжимаем лимон"
+        "herbs" -> "Посыпаем зеленью"
+        "bacon" -> "Нарезаем бекон"
+        "potato" -> "Режем картофель"
+        else -> line("station-assemble")
+    })
+}
+
+private fun OriginWaiterConfig.ingredientHint(job: OriginWaiterJob?): String =
+    job?.nextIngredients()?.joinToString(" или ") { line("ingredient-$it") }.orEmpty()
+
 internal data class OriginWaiterVenue(val id: String, val staffId: Int, val sneakOnly: Boolean, val chefId: Int = staffId, val chefSceneId: String? = null)
 
 internal data class OriginWaiterConfig(
@@ -392,7 +415,7 @@ internal class OriginWaiterGame(
         if (attempt is OriginWaiterStep.Rejected) { reject(player, attempt.reason, job); return true }
         val layout = config.stations[session.venue.id] ?: return true
         val duration = if (action == "wash:SOAK") config.soakMillis else config.actionMillis
-        val label = config.line(if (action.startsWith("ingredient:")) "station-assemble" else "station-${action.substringAfter(':').lowercase()}")
+        val label = config.cookingLabel(action, job.restaurant)
         if (!stations.begin(player, job, action, layout, duration, now, label) { choice ->
                 choice.dishId?.let { if (choice.emptyPlate) carry.plateItem(it) else carry.dishItem(it) }
             }) return true
@@ -439,8 +462,14 @@ internal class OriginWaiterGame(
     }
 
     private fun say(job: OriginWaiterJob, key: String) {
-        OriginNpcHolograms.showTemporaryBubble(job.target.guestId, listOf(config.line(key, "dish" to job.dish.name)),
-            160, "player-waiter:${job.id}")
+        val line = if (job.restaurant && key == "guest-order" && job.dish.id == waiterFavourite(job.target.guestId)) {
+            config.text.string("guest-favourite-${job.dish.id}", when (job.dish.id) {
+                "fish" -> "Мне, как всегда, рыбу с лимоном."
+                "steak" -> "Люблю стейк с перцем. Приготовите?"
+                else -> "Мою любимую яичницу с травами, пожалуйста."
+            })
+        } else config.line(key, "dish" to job.dish.name)
+        OriginNpcHolograms.showTemporaryBubble(job.target.guestId, listOf(line), 160, "player-waiter:${job.id}")
     }
 
     private fun calm(player: Player, npcId: Int, now: Long) {
@@ -661,6 +690,7 @@ internal class OriginWaiterGame(
                     session.shift = session.shift.record(job.id, rewards.amount, job.quality)
                     session.remaining = (session.remaining - 1).coerceAtLeast(0)
                     session.retryAt = 0
+                    if (job.restaurant && job.target.venueId == "restaurant") OriginTheatre.credit(playerId, TheatreCraft.MEAL)
                     player?.let {
                         feedback(it, "order-credited", "amount" to session.shift.earnedAmount, "count" to session.shift.completedOrders)
                         it.playSound(it.location, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 0.45f, 1.15f)
@@ -815,9 +845,10 @@ internal class OriginWaiterGame(
             null -> "guide-board"
         }
         val guest = (if (dispute != null) progress.disputeGuest(player.uniqueId) else job)?.target?.guestName.orEmpty()
-        val next = config.line(key, "guest" to guest, "dish" to job?.dish?.name.orEmpty(),
+        val next = if (action != null && action.job.restaurant) config.cookingLabel(action.action, true)
+            else config.line(key, "guest" to guest, "dish" to job?.dish?.name.orEmpty(),
             "seconds" to waiterSeconds((job?.readyAt ?: now) - now),
-            "ingredient" to config.line("ingredient-${job?.recipe?.getOrNull(job.assembled)}"),
+            "ingredient" to config.ingredientHint(job),
             "action" to config.line("wash-${job?.washing?.getOrNull(job.washed)?.name?.lowercase()}"))
         val remaining = waiterTime((if (session.shift.acceptsOrders(now)) session.shift.closesAt else session.shift.hardStopAt) - now)
         session.bossBar.name(waiterText(next, TextColor.color(0xFFB277))
@@ -875,7 +906,7 @@ internal class OriginWaiterGame(
         val target = progress.carried(player.uniqueId) ?: job ?: guidedJob(player.uniqueId, clock())
         feedback(player, key, "guest" to (target?.target?.guestName ?: ""), "dish" to (job?.dish?.name ?: ""),
             "seconds" to waiterSeconds((job?.readyAt ?: 0) - clock()),
-            "ingredient" to config.line("ingredient-${job?.recipe?.getOrNull(job.assembled)}"),
+            "ingredient" to config.ingredientHint(job),
             "action" to config.line("wash-${job?.washing?.getOrNull(job.washed)?.name?.lowercase()}"))
         if (reason == OriginWaiterRejection.EXPIRED && job != null) cancelTicket(player.uniqueId, job, "expired")
     }

@@ -404,7 +404,7 @@ internal fun originWorkshopCraftMachinePose(
     return pose.copy(pieces = pose.pieces + (sampleKey to sample.copy(visible = false)))
 }
 
-private const val ORIGIN_WORKSHOP_STITCHES_PER_PASS = 5
+internal const val ORIGIN_WORKSHOP_STITCHES_PER_PASS = 5
 
 /** Five full needle/shuttle cycles; the needle is clear at both ends of a timed pass. */
 private fun originWorkshopSewingPose(progress: Double): OriginWorkshopMachinePose {

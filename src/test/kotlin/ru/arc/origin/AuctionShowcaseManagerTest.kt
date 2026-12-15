@@ -73,7 +73,7 @@ class AuctionShowcaseManagerTest : FreeSpec({
                 mockkStatic(Bukkit::class)
                 try {
                     every { Bukkit.getWorld("showcase") } returns world
-                    val manager = AuctionShowcaseManager(displays, store)
+                    val manager = AuctionShowcaseManager(displays, store, useGallery = { false })
                     try {
                         manager.apply(config)
                         scheduler.tick(2)

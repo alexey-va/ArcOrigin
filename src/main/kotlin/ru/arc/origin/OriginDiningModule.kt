@@ -3325,7 +3325,9 @@ private class OriginDiningService : AutoCloseable {
                 val at = table.meal.inWorld(checkNotNull(waiter(table.npcId)?.entity?.world))
                 at.world.playSound(at, Sound.ENTITY_GENERIC_EAT, SoundCategory.NEUTRAL, 0.2f, 1.1f)
             }
-            val dish = choices.random()
+            // Guests favour a familiar dish without eliminating the other recipes at a busy table.
+            val favourite = if (OriginAttractions.restaurant && kotlin.random.Random.nextBoolean()) waiterFavourite(table.npcId) else null
+            val dish = choices.firstOrNull { it.id == favourite } ?: choices.random()
             val drink = BreweryTableDialogs.drinks.filter { dishItem(it) != null }.randomOrNull()
             val replacement = choices.filter { it.id != dish.id }.randomOrNull()
             return OriginWaiterTarget(lease, venue.id, venue.staffId, table.npcId,

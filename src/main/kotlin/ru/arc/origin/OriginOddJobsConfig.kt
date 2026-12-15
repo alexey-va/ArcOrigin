@@ -210,6 +210,7 @@ internal fun originOddJobStatusKey(status: SideJobRewardStatus?, now: Long): Str
 internal fun OriginOddJobVariant.key(): String = name.lowercase(Locale.ROOT).replace('_', '-')
 internal fun originOddJobClock(millis: Long): String = (millis.coerceAtLeast(0) / 1_000).let { "%d:%02d".format(it / 60, it % 60) }
 internal fun originOddJobGuide(config: OriginOddJobsConfig, job: OriginOddJobSession, now: Long): String {
+    originForgeGuide(job, now)?.let { return it }
     val key = when (job.stage) {
         OriginOddJobStage.FORGE_BLANK -> when (job.variant) {
             OriginOddJobVariant.FORGE_REPAIR -> "forge-repair-stock"

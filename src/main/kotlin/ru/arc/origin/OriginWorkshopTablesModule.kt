@@ -650,6 +650,13 @@ private fun roleProps(role: OriginWorkshopTableRole): List<WorkshopItemProp> = w
     )
 }
 
+private val BLUEPRINT_SOURCES = setOf(
+    "board-bundle-layer-2", "carpenter-leg-left", "carpenter-leg-right",
+    "fabric-bale-0", "upholsterer-cloth-roll", "upholsterer-press-cloth", "upholsterer-sewing-fabric",
+    "upholsterer-cushion-base", "upholsterer-cushion-cover", "tabletop-blank-layer-3", "assembler-board-sample",
+    "assembly-leg-stock--0.55", "assembly-leg-stock-0.55", "finisher-drying-panel-center",
+)
+
 internal object OriginWorkshopTablesModule : PluginModule {
     override val name = "OriginWorkshopTables"
     override val priority = 24
@@ -792,7 +799,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                 val stockHandles = table.stockOffsetX?.let { stockX ->
                     val (dx, dz) = rotateLocal(stockX, 0.0, table.yaw)
                     spawnStock(owner, created, world, table.x + dx, table.floorY, table.z + dz,
-                        table.yaw, originWorkshopStationStockGeometry(table.role))
+                        table.yaw, originWorkshopStationStockGeometry(table.role), machineParts)
                 }.orEmpty()
                 createdMachineTables[table.id] = WorkshopMachineTable(
                     table,
@@ -828,6 +835,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
         z: Double,
         yaw: Int,
         stock: OriginWorkshopWarehouseGeometry,
+        station: MutableMap<String, WorkshopMachinePart>? = null,
     ): List<PacketDisplay> {
         val craftStockHandles = mutableListOf<PacketDisplay>()
         stock.blocks.forEach { local ->
@@ -839,6 +847,9 @@ internal object OriginWorkshopTablesModule : PluginModule {
             )
             created += display
             display.transformation = cuboidTransform(piece.width, piece.height, piece.depth)
+            if (local.key in BLUEPRINT_SOURCES || local.key == "fabric-bale-1") station?.put(local.key, WorkshopMachinePart(
+                display, piece, display.location.clone(), copyTransformation(display.transformation), display.isVisibleByDefault,
+            ))
             if (local.key in setOf(
                     "board-bundle-layer-2",
                     "fabric-bale-0",
@@ -885,6 +896,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                 "leg-right" to parts("carpenter-leg-right"),
             ))
             OriginWorkshopTableRole.UPHOLSTERER -> controls.putAll(mapOf(
+                "padding" to listOfNotNull(pieces["fabric-bale-1"]?.display),
                 "press" to parts("upholsterer-press-control-grip"),
                 "sewing" to parts("upholsterer-drive-handwheel-hub", "upholsterer-drive-handwheel-spoke-x"),
                 "sewing-foot" to parts(
@@ -945,6 +957,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
         productId: String,
         rules: OriginWorkshopGameRules,
         workpieceRenderer: OriginWorkshopWorkpieceRenderer = OriginWorkshopWorkpieceRenderer.MODEL,
+        blueprints: Boolean = false,
     ): OriginWorkshopGameRecipe? {
         val table = machineTables[tableId] ?: return null
         val stock = when (table.definition.role) {
@@ -967,6 +980,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
             stock,
             rules,
             workpieceRenderer,
+            blueprints,
         )
     }
 
@@ -1168,16 +1182,35 @@ internal object OriginWorkshopTablesModule : PluginModule {
         activeCraftKeys[tableId] = activeCraftKeys[tableId].orEmpty() + pose.pieces.keys
     }
 
+    /** Reuse the stock and workbench handles. The next worker gets the original palette on reset. */
+    fun applyBlueprint(tableId: String, plan: OriginWorkshopBlueprint) {
+        val table = machineTables[tableId] ?: return
+        val touched = activeCraftKeys[tableId].orEmpty().toMutableSet()
+        activeCraftKeys[tableId] = touched
+        for (key in BLUEPRINT_SOURCES) {
+            val part = table.pieces[key] ?: continue
+            val display = part.display as? PacketBlockDisplay ?: continue
+            val material = plan.material(part.piece.material)
+            if (display.isValid && material != part.piece.material) {
+                touched += key
+                display.blockData = material.createBlockData()
+            }
+        }
+    }
+
     /** Hide a picked static source stick; resetCraft restores its authored visibility. */
     fun setCraftPartVisible(tableId: String, part: String, visible: Boolean) {
         val table = machineTables[tableId] ?: return
-        val key = when (table.definition.role to part) {
+        val key = if (part == "tool") "${table.definition.role.key}-prop-0" else when (table.definition.role to part) {
             OriginWorkshopTableRole.CARPENTER to "leg-left" -> "carpenter-leg-left"
             OriginWorkshopTableRole.CARPENTER to "leg-right" -> "carpenter-leg-right"
             OriginWorkshopTableRole.UPHOLSTERER to "press-cloth" -> "upholsterer-press-cloth"
             OriginWorkshopTableRole.UPHOLSTERER to "sewing-fabric" -> "upholsterer-sewing-fabric"
+            OriginWorkshopTableRole.UPHOLSTERER to "cushion-base" -> "upholsterer-cushion-base"
             OriginWorkshopTableRole.UPHOLSTERER to "cushion-padding" -> "upholsterer-cushion-padding"
             OriginWorkshopTableRole.UPHOLSTERER to "cushion-cover" -> "upholsterer-cushion-cover"
+            OriginWorkshopTableRole.ASSEMBLER to "leg-left" -> "assembly-leg-stock--0.55"
+            OriginWorkshopTableRole.ASSEMBLER to "leg-right" -> "assembly-leg-stock-0.55"
             OriginWorkshopTableRole.ASSEMBLER to "tabletop" -> "assembler-board-sample"
             OriginWorkshopTableRole.ASSEMBLER to "anvil-workpiece" -> "assembler-anvil-workpiece"
             OriginWorkshopTableRole.FINISHER to "finished-board" -> "finisher-finished-board"
@@ -1207,14 +1240,14 @@ internal object OriginWorkshopTablesModule : PluginModule {
     }
 
     /** Recolor the finisher's rack panel after both faces have been sanded and coated. */
-    fun setCraftFinishedPanel(tableId: String, finished: Boolean) {
+    fun setCraftFinishedPanel(tableId: String, finished: Boolean, finish: Material? = null) {
         val table = machineTables[tableId] ?: return
         if (table.definition.role != OriginWorkshopTableRole.FINISHER) return
         val key = "finisher-drying-panel-center"
         val part = table.pieces[key] ?: error("Finisher rack has no center panel")
         val display = part.display as? PacketBlockDisplay ?: error("Finisher rack center panel is not a block display")
         if (!display.isValid) return
-        display.blockData = (if (finished) Material.STRIPPED_DARK_OAK_WOOD else part.piece.material).createBlockData()
+        display.blockData = (if (finished) finish ?: Material.STRIPPED_DARK_OAK_WOOD else part.piece.material).createBlockData()
         activeCraftKeys[tableId] = activeCraftKeys[tableId].orEmpty() + key
     }
 
@@ -1238,7 +1271,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
             part.display.teleport(part.location)
             part.display.transformation = copyTransformation(part.transformation)
             part.display.isVisibleByDefault = part.visible
-            if (key == "finisher-drying-panel-center" && part.display is PacketBlockDisplay) {
+            if (key in BLUEPRINT_SOURCES && part.display is PacketBlockDisplay) {
                 part.display.blockData = part.piece.material.createBlockData()
             }
         }

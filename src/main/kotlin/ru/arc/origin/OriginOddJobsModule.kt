@@ -179,14 +179,14 @@ internal class OriginOddJobsGame(
     private val onWorksiteRevoked: (OriginSceneLease, () -> Unit) -> Boolean = OriginAmbientScenesModule::onWorksiteRevoked,
 ) : Listener, AutoCloseable {
     private val stations = stations.toMutableMap()
-    private val progress = OriginOddJobsProgress(config.lifetimeMillis)
+    private val progress = OriginOddJobsProgress(config.lifetimeMillis, targetedForge = OriginAttractions.forge)
     private val requests = mutableMapOf<UUID, UUID>()
     private val leases = mutableMapOf<UUID, OriginSceneLease>()
     private val lastClicks = mutableMapOf<UUID, Long>()
     private val noticeUntil = mutableMapOf<UUID, Long>()
     private val props = mutableMapOf<UUID, Pair<OriginJobProp?, Boolean>>()
     private val targets = mutableMapOf<UUID, OriginOddJobStationId>()
-    private val renderedForge = mutableMapOf<UUID, Pair<OriginForgeWork, Boolean>>()
+    private val renderedForge = mutableMapOf<UUID, Triple<OriginForgeWork, Boolean, Boolean>>()
     private val renderedCargo = mutableMapOf<UUID, OriginForgeCargo>()
     private val renderedEngraving = mutableMapOf<UUID, Pair<OriginForgeEngraving, Boolean>>()
     private data class Shift(val venue: OriginOddJobVenue, var score: OriginWorkShift, val dispatch: OriginOddJobDispatch,
@@ -667,7 +667,9 @@ internal class OriginOddJobsGame(
         val tieTarget = tieStations.firstOrNull { (_, station) -> originYardTieAimed(player, station, config.range, clicked) }
         if (tieStations.isNotEmpty() && tieTarget == null) return false
         val station = tieTarget?.second ?: cartStation ?: wanted?.let(stations::get) ?: return false
-        val aimed = tieTarget != null || originOddJobAimed(player, station, config.range, clicked, virtualTarget = cartStation != null)
+        val workpiece = job.forge?.takeIf { it.targeted && job.stage == OriginOddJobStage.FORGE_HAMMER }
+        val hit = workpiece?.let { originForgeAimed(player, station.anvilSurface(), it, config.range) }
+        val aimed = hit != null || tieTarget != null || originOddJobAimed(player, station, config.range, clicked, virtualTarget = cartStation != null)
         if (!aimed) return false
         if (!valid(player, job)) { stop(player.uniqueId, "unavailable"); feedback(player, "unavailable"); return true }
         if (duplicate(player)) return true
@@ -686,7 +688,8 @@ internal class OriginOddJobsGame(
             OriginOddJobStage.YARD_BRUSH -> OriginOddJobAction.BRUSH
             OriginOddJobStage.YARD_TACK, OriginOddJobStage.YARD_LEAD_RACK -> OriginOddJobAction.TACK
             OriginOddJobStage.YARD_TIE_FIRST, OriginOddJobStage.YARD_TIE_SECOND -> OriginOddJobAction.TIE
-            OriginOddJobStage.FORGE_BLANK, OriginOddJobStage.FORGE_INSPECT -> OriginOddJobAction.BLANK
+            OriginOddJobStage.FORGE_BLANK -> OriginOddJobAction.BLANK
+            OriginOddJobStage.FORGE_INSPECT -> OriginOddJobAction.COLLECT
             OriginOddJobStage.FORGE_HEAT, OriginOddJobStage.FORGE_HEATING -> OriginOddJobAction.HEAT
             OriginOddJobStage.FORGE_PLACE -> OriginOddJobAction.PLACE
             OriginOddJobStage.FORGE_HAMMER -> OriginOddJobAction.HAMMER
@@ -701,10 +704,14 @@ internal class OriginOddJobsGame(
             OriginOddJobStage.ENGRAVE_COLLECT -> OriginOddJobAction.COLLECT
             else -> return false
         }
-        val step = progress.act(player.uniqueId, action, clock(), tieTarget?.first ?: originOddJobZone(player, station))
-        apply(player, step)
-        if (step is OriginOddJobStep.Changed && action in setOf(OriginOddJobAction.HAMMER, OriginOddJobAction.ENGRAVE))
-            player.spawnParticle(org.bukkit.Particle.ELECTRIC_SPARK, station.point.clone().add(0.0, 0.12, 0.0), 5, 0.14, 0.04, 0.14, 0.02)
+        val step = progress.act(player.uniqueId, action, clock(), tieTarget?.first ?: hit ?: -1)
+        val impact = hit?.let { requireNotNull(workpiece).contact(it).onAnvil(station.anvilSurface()) }
+        apply(player, step, impact)
+        if (step is OriginOddJobStep.Changed && action in setOf(OriginOddJobAction.HAMMER, OriginOddJobAction.ENGRAVE)) {
+            if (impact != null) player.swingMainHand()
+            val spread = if (impact != null) .035 else .14
+            player.spawnParticle(org.bukkit.Particle.ELECTRIC_SPARK, impact ?: station.point.clone().add(0.0, 0.12, 0.0), 5, spread, 0.04, spread, 0.02)
+        }
         if (job.kind == OriginOddJobKind.MOUNTYARD && progress.current(player.uniqueId)?.stage != job.stage) {
             player.swingMainHand()
             when (job.stage) {
@@ -763,6 +770,10 @@ internal class OriginOddJobsGame(
             OriginOddJobStage.YARD_BRUSH_RETURN, OriginOddJobStage.YARD_TACK, OriginOddJobStage.YARD_SADDLE) ||
             yard.readyForCare(player.uniqueId, job)
         if (!safe) { feedback(player, "mountyard.next-step", "guide" to originOddJobGuide(config, job, clock())); return }
+        if (job.stage == OriginOddJobStage.YARD_SADDLE && !yard.fastenBells(player, job)) {
+            guide(player, job, clock(), true)
+            return
+        }
         apply(player, progress.act(player.uniqueId, step.action, clock(), step.zone))
         if (progress.current(player.uniqueId)?.stage != job.stage) {
             player.swingMainHand()
@@ -776,11 +787,12 @@ internal class OriginOddJobsGame(
             .onFailure { warn("ORIGIN_ODD_JOBS phase=YARD_STEP_FAILED player={} request={}", player.uniqueId, job.id, it) }
             .getOrDefault(false)
 
-    private fun apply(player: Player, step: OriginOddJobStep) {
+    private fun apply(player: Player, step: OriginOddJobStep, forgeImpact: Location? = null) {
         when (step) {
             is OriginOddJobStep.Rejected -> {
                 if (step.reason == OriginOddJobRejection.EXPIRED) { cancelOrder(player.uniqueId, "expired"); finishIfReady(player.uniqueId, clock()) }
                 else step.job?.let { if (!render(player, it, clock())) return }
+                if (step.reason == OriginOddJobRejection.TOO_EARLY && step.job?.stage == OriginOddJobStage.FORGE_INSPECT) return
                 feedback(player, if (step.reason == OriginOddJobRejection.TOO_EARLY && step.job?.stage in setOf(OriginOddJobStage.FORGE_HAMMER, OriginOddJobStage.ENGRAVE_CARVE))
                     "forge.hammer-wait" else rejectionKey(step.reason))
             }
@@ -801,13 +813,15 @@ internal class OriginOddJobsGame(
                 if (!render(player, step.job, clock())) return
                 guide(player, step.job, clock(), true)
                 val sound = when {
+                    forgeImpact != null -> Sound.BLOCK_ANVIL_USE
+                    step.job.forge?.targeted == true && step.job.stage in setOf(OriginOddJobStage.FORGE_HAMMER, OriginOddJobStage.FORGE_QUENCH) -> Sound.BLOCK_METAL_PLACE
                     step.job.stage in setOf(OriginOddJobStage.FORGE_HAMMER, OriginOddJobStage.FORGE_QUENCH,
                         OriginOddJobStage.ENGRAVE_CARVE, OriginOddJobStage.ENGRAVE_COLLECT) -> Sound.BLOCK_ANVIL_USE
                     step.job.kind == OriginOddJobKind.FORGE_HAUL -> Sound.BLOCK_IRON_PLACE
                     step.job.stage == OriginOddJobStage.RETURN && step.job.kind == OriginOddJobKind.FORGE -> Sound.BLOCK_FIRE_EXTINGUISH
                     else -> Sound.UI_BUTTON_CLICK
                 }
-                player.playSound(player.location, sound,
+                player.playSound(forgeImpact ?: player.location, sound,
                     SoundCategory.PLAYERS, 0.3f, 1.1f)
             }
         }
@@ -843,6 +857,10 @@ internal class OriginOddJobsGame(
             if (outcome == SideJobRewardOutcome.CREDITED) {
                 if (shift != null) shift.score = shift.score.record(result.job.id, result.amount, result.quality)
                 feedback("credited", "amount" to (shift?.score?.earnedAmount ?: result.amount), "quality" to result.quality)
+                when {
+                    result.job.variant.isYardPreparation() -> OriginTheatre.credit(id, TheatreCraft.HORSE)
+                    result.job.forge?.targeted == true -> OriginTheatre.credit(id, TheatreCraft.HINGE)
+                }
             } else {
                 if (shift != null) shift.score = shift.score.requestFinish()
                 feedback(when (outcome) {
@@ -1027,10 +1045,7 @@ internal class OriginOddJobsGame(
         val placed = placedAt != null
         val engraving = job.engraving?.takeIf { job.stage in setOf(OriginOddJobStage.ENGRAVE_PLACE,
             OriginOddJobStage.ENGRAVE_CARVE, OriginOddJobStage.ENGRAVE_COLLECT, OriginOddJobStage.RETURN) }
-        val forgeProfile = job.forge?.takeIf { job.variant != OriginOddJobVariant.FORGE_NEW && (job.stage in setOf(OriginOddJobStage.FORGE_INSPECT, OriginOddJobStage.FORGE_HAMMER,
-            OriginOddJobStage.FORGE_QUENCH, OriginOddJobStage.RETURN) ||
-            job.stage in setOf(OriginOddJobStage.FORGE_HEAT, OriginOddJobStage.FORGE_HEATING, OriginOddJobStage.FORGE_PLACE) &&
-                job.variant != OriginOddJobVariant.FORGE_NEW) }
+        val forgeProfile = job.forge?.takeIf { prop != null && (it.targeted || job.variant != OriginOddJobVariant.FORGE_NEW) }
         if (props[player.uniqueId] != (prop to placed)) {
             if (prop == null && engraving == null) { visuals.clear(player.uniqueId, job.id); targets.remove(player.uniqueId) }
             else if (prop != null && forgeProfile == null) {
@@ -1046,12 +1061,18 @@ internal class OriginOddJobsGame(
                 OriginOddJobStage.FORGE_PLACE, OriginOddJobStage.FORGE_HAMMER, OriginOddJobStage.FORGE_QUENCH -> true
                 else -> false
             }
-            if (renderedForge[player.uniqueId] != (forgeProfile to heated)) {
+            val marks = forgeProfile.targeted && originOddJobHammerReady(job, now)
+            val renderKey = Triple(forgeProfile, heated, marks)
+            if (renderedForge[player.uniqueId] != renderKey) {
                 if (placedAt == OriginOddJobStationId.FIRE) visuals.hangForge(player, job.id, stations.getValue(placedAt).point, forgeProfile, heated)
+                else if (forgeProfile.targeted && placedAt == OriginOddJobStationId.ANVIL)
+                    visuals.forgeAnvil(player, job.id, stations.getValue(placedAt).anvilSurface(), forgeProfile, marks)
                 else if (placedAt != null) visuals.forgeProfile(player, job.id, stations.getValue(placedAt).point, forgeProfile, heated)
                 else visuals.forgeCarry(player, job.id, forgeProfile, heated)
-                renderedForge[player.uniqueId] = forgeProfile to heated
+                renderedForge[player.uniqueId] = renderKey
             }
+            if (forgeProfile.targeted && forgeProfile.product == OriginForgeProduct.HINGE && job.stage == OriginOddJobStage.FORGE_INSPECT)
+                visuals.swingHinge(player, job.id, now - job.stageStartedAt)
         }
         if (job.stage == OriginOddJobStage.HAUL_LOAD) {
             val cargo = requireNotNull(job.haul).cargo
@@ -1099,11 +1120,12 @@ internal class OriginOddJobsGame(
             stations.getValue(stationId).point.clone().add(0.0, 0.05, 0.0), config.line("targets.haul-delivery"))
         else if (tieTarget != null) visuals.wallTarget(player, job.id, tieTarget, caption)
         else if (originYardGearStep(job.stage) != null) visuals.gearTarget(player, job.id, equipment.target(player, job),
-            config.line("gear-hints.${job.stage.name.lowercase()}"))
+            yard.bellHint(player.uniqueId, job) ?: config.line("gear-hints.${job.stage.name.lowercase()}"))
         else visuals.target(player, job.id, cartTarget ?: stationId?.let { id -> stations.getValue(id).let { station ->
             if (workpieceTarget) station.point else station.block.location.clone().add(0.5, 0.5, 0.5)
         } }, caption, outline = !workpieceTarget && cartTarget == null)
-        visuals.glowWorkpiece(player, job.id, originOddJobWorkpieceGlows(job, now))
+        val markedAnvil = forgeProfile?.targeted == true && placedAt == OriginOddJobStationId.ANVIL
+        visuals.glowWorkpiece(player, job.id, !markedAnvil && originOddJobWorkpieceGlows(job, now))
         if (stationId == null) targets.remove(player.uniqueId) else targets[player.uniqueId] = stationId
         val npcId = when (job.stage) {
             OriginOddJobStage.YARD_GROOM, OriginOddJobStage.YARD_SADDLE, OriginOddJobStage.YARD_LEAD,
@@ -1129,13 +1151,13 @@ internal class OriginOddJobsGame(
 
     private fun updateBar(player: Player, job: OriginOddJobSession?, now: Long) {
         val shift = shifts[player.uniqueId]?.score ?: return
-        val ready = job != null && (originOddJobHammerReady(job, now) || job.stage == OriginOddJobStage.FORGE_HEATING &&
+        val ready = job != null && (originOddJobHammerReady(job, now) || originForgeInspectionReady(job, now) || job.stage == OriginOddJobStage.FORGE_HEATING &&
             now - job.stageStartedAt >= originOddJobHeatReady(job))
         val instruction = if (job != null && yard.leadDetached(player.uniqueId, job))
             config.line("guide.yard-regrab", "animal" to requireNotNull(job.yard).animalName)
             else if (job != null && yard.waitingForGate(player.uniqueId, job))
             config.line("guide.yard-open-gate", "animal" to requireNotNull(job.yard).animalName)
-            else job?.let { originOddJobGuide(config, it, now) } ?: paymentGuide(player.uniqueId, now)
+            else job?.let { yard.bellHint(player.uniqueId, it) ?: originOddJobGuide(config, it, now) } ?: paymentGuide(player.uniqueId, now)
                 ?: config.line(if (shifts[player.uniqueId]?.venue?.kind == OriginOddJobKind.MOUNTYARD &&
                     (retryAt[player.uniqueId] ?: 0) > now) "mountyard.waiting" else "shift.assigning")
         val caption = config.line("shift.hud", "guide" to instruction,
@@ -1146,7 +1168,11 @@ internal class OriginOddJobsGame(
         }
         bar.name(waiterText(caption, TextColor.color(0xE8DFD2)))
         bar.progress(job?.let { originOddJobProgress(it, now) } ?: 0f)
-        bar.color(if (ready) BossBar.Color.GREEN else BossBar.Color.YELLOW)
+        bar.color(when {
+            job != null && originForgeOverheated(job, now) -> BossBar.Color.RED
+            ready -> BossBar.Color.GREEN
+            else -> BossBar.Color.YELLOW
+        })
     }
 
     private fun paymentGuide(id: UUID, now: Long): String? = when {
@@ -1271,13 +1297,4 @@ internal class OriginOddJobsGame(
         shifts.keys.toList().forEach { stop(it, "reload") }
         accepted.clear(); visuals.close(); forge.close(); cleaning.close(); equipment.close(); yard.close(); rewards.close(); lastClicks.clear(); noticeUntil.clear(); retryAt.clear()
     }
-}
-
-/** Three broad bands on the actual supporting plane, never a second hidden interaction volume. */
-internal fun originOddJobZone(player: Player, station: OriginOddJobStation): Int {
-    val eye = player.eyeLocation; val ray = eye.direction
-    if (kotlin.math.abs(ray.y) < 0.001) return 1
-    val travel = (station.point.y - eye.y) / ray.y
-    val x = eye.x + ray.x * travel - station.point.x
-    return when { x < -0.16 -> 0; x > 0.16 -> 2; else -> 1 }
 }

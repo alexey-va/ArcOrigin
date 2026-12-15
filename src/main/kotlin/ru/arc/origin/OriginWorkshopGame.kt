@@ -32,6 +32,7 @@ import org.joml.Vector3f
 import ru.arc.config.ConfigManager
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
+import ru.arc.origin.menu.OriginMenus
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketItemDisplay
@@ -281,6 +282,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         var progress: OriginWorkshopGameProgress,
         val workpieceRenderer: OriginWorkshopWorkpieceRenderer,
         val boardModels: Map<OriginWorkshopBoardModel, ItemStack> = emptyMap(),
+        val blueprint: OriginWorkshopBlueprint? = null,
         val activity: OriginWorkshopSessionActivity = OriginWorkshopSessionActivity(began),
         val parts: MutableList<PacketDisplay> = mutableListOf(),
         var workpiece: OriginWorkshopProp? = null,
@@ -292,6 +294,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         var targetMarker: OriginWorkshopProp? = null,
         var stretchedEdges: Int = 0,
         var seams: Int = 0,
+        var strikes: Int = 0,
         var padded: Boolean = false,
         var tuckedEdges: Int = 0,
         var coverFasteners: Int = 0,
@@ -466,13 +469,42 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     }
 
     private fun startClick(player: Player) {
+        if (player.uniqueId in pendingStatus) return
         val selectedTable = idleTable ?: return
         val productId = OriginFurnitureWorkshopModule.productIdFor(selectedTable) ?: return
         val gameSettings = settings ?: return
-        val renderer = gameSettings.workpieceRenderer
-        val recipe = OriginWorkshopTablesModule.recipeFor(selectedTable, productId, gameSettings.rules, renderer) ?: return
-        val boardModels = loadBoardModels(player, recipe, renderer) ?: return
-        // Choose once; this same candidate owns both the result display and durable delivery.
+        // A selected timber uses the analytical board cuboids with true holes, without a pack override.
+        val blueprints = OriginAttractions.workshop
+        val renderer = if (blueprints) OriginWorkshopWorkpieceRenderer.MODEL else gameSettings.workpieceRenderer
+        val recipe = OriginWorkshopTablesModule.recipeFor(selectedTable, productId, gameSettings.rules, renderer, blueprints) ?: return
+        if (!blueprints) {
+            requestStart(player, selectedTable, recipe, renderer, null)
+            return
+        }
+        // No station, gift or quota is reserved while the player is reading the plans.
+        val opened = generation
+        OriginMenus.beginDialogFlow(player)
+        OriginMenus.openDialog(player, originWorkshopBlueprintScreen(recipe.role, OriginTheatre.enabled) { plan ->
+            if (opened != generation || !OriginAttractions.workshop || !player.isOnline) return@originWorkshopBlueprintScreen
+            val station = OriginWorkshopTablesModule.pointAt(selectedTable, start)
+            if (session != null || OriginFurnitureWorkshopModule.availablePlayerTable() != selectedTable ||
+                OriginFurnitureWorkshopModule.productIdFor(selectedTable) != productId ||
+                station == null || player.world.uid != station.world.uid ||
+                player.location.distanceSquared(station) > SESSION_RANGE_SQUARED
+            ) {
+                player.sendActionBar(Component.text("Выбери чертёж у свободного верстака."))
+                return@originWorkshopBlueprintScreen
+            }
+            requestStart(player, selectedTable, recipe, renderer, plan)
+        })
+    }
+
+    private fun requestStart(
+        player: Player, selectedTable: String, recipe: OriginWorkshopGameRecipe,
+        renderer: OriginWorkshopWorkpieceRenderer, blueprint: OriginWorkshopBlueprint?,
+    ) {
+        val boardModels = if (blueprint == null) loadBoardModels(player, recipe, renderer) ?: return else emptyMap()
+        // The random gift is independent of the commission and is drawn exactly once.
         val reward = rewardPool.randomOrNull() ?: return
         val handler = rewards.getOrPut(reward.itemId) { OriginWorkshopCraftRewards(COOLDOWN, reward.itemId) }
         if (!pendingStatus.add(player.uniqueId)) return
@@ -489,7 +521,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
                 pendingStatus.remove(player.uniqueId)
                 if (generationAtQuery != generation || !player.isOnline || owner == null) return@runSync
                 if (OriginFurnitureWorkshopModule.availablePlayerTable() != selectedTable ||
-                    OriginFurnitureWorkshopModule.productIdFor(selectedTable) != productId) {
+                    OriginFurnitureWorkshopModule.productIdFor(selectedTable) != recipe.productId) {
                     if (session != null) sendBusyFeedback(player, session!!.playerId)
                     else player.sendActionBar(Component.text("Мастер уже вернулся. Подожди, пока следующий отправится отдыхать."))
                     return@runSync
@@ -517,7 +549,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
                         sendBusyFeedback(player, session!!.playerId)
                         return@runSync
                     }
-                    begin(player, selectedTable, recipe, reward, handler, renderer, boardModels)
+                    begin(player, selectedTable, recipe, reward, handler, renderer, boardModels, blueprint)
                 }
             }
         }
@@ -554,6 +586,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         handler: OriginWorkshopCraftRewards,
         renderer: OriginWorkshopWorkpieceRenderer,
         boardModels: Map<OriginWorkshopBoardModel, ItemStack>,
+        blueprint: OriginWorkshopBlueprint?,
     ) {
         val rules = settings?.rules ?: return
         if (OriginOddJobsModule.isWorking(player.uniqueId) || OriginDiningModule.isWaiterWorking(player.uniqueId)) {
@@ -569,13 +602,21 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             OriginWorkshopGameProgress(recipe.initialStage, nowTick()),
             renderer,
             boardModels,
+            blueprint,
         )
         session = active
         try {
             idleHoverers.clear()
+            if (blueprint != null) {
+                OriginWorkshopTablesModule.applyBlueprint(selectedTable, blueprint)
+                if (recipe.role == OriginWorkshopTableRole.UPHOLSTERER) {
+                    val h = checkNotNull(OriginWorkshopTablesModule.dimensionsFor(selectedTable)).height
+                    settle(active, spawnProp(active, player, originWorkshopThreadPieces()), OriginWorkshopPoint(0.0, h, 0.0))
+                }
+            }
             label?.remove()
             label = OriginWorkshopTablesModule.pointAt(tableId, labelAnchor(active, recipe.initialStage))?.let {
-                spawnLabel(it, recipe.initialStage.instruction + " · ЛКМ", visibleByDefault = false)
+                spawnLabel(it, instruction(active, recipe.initialStage) + " · ЛКМ", visibleByDefault = false)
             }
             label?.showTo(player)
             setOccupancyLabel(player)
@@ -646,7 +687,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
                 )
                 active.carried = part
                 carry(active, player)
-                if (active.recipe.role == OriginWorkshopTableRole.CARPENTER &&
+                if ((active.recipe.role == OriginWorkshopTableRole.CARPENTER || active.blueprint != null) &&
                     action in setOf(OriginWorkshopGameAction.PICK_LEFT_LEG, OriginWorkshopGameAction.PICK_RIGHT_LEG)
                 ) OriginWorkshopTablesModule.setCraftPartVisible(tableId, interaction.control ?: return false, false)
             }
@@ -788,7 +829,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
                 active.brush = null
                 active.workpiece?.remove()
                 active.workpiece = null
-                OriginWorkshopTablesModule.setCraftFinishedPanel(tableId, true)
+                OriginWorkshopTablesModule.setCraftFinishedPanel(tableId, true, active.blueprint?.wood?.finish)
                 OriginWorkshopTablesModule.setCraftPartVisible(tableId, "panel", true)
             }
         }
@@ -802,11 +843,18 @@ internal object OriginWorkshopGame : PluginModule, Listener {
 
     private fun fastenAssemblerLeg(active: Session, left: Boolean) {
         val leg = (if (left) active.leftLeg else active.rightLeg) ?: return
-        leg.update(originWorkshopAssemblerLegPieces(fastened = true))
+        leg.update(renderGeometry(active, originWorkshopAssemblerLegPieces(fastened = true), null))
     }
 
-    private fun refreshUpholstery(active: Session) = updateWorkpiece(active,
-        originWorkshopUpholsteryPieces(active.stretchedEdges, active.seams, active.padded, active.tuckedEdges, active.coverFasteners))
+    private fun refreshUpholstery(active: Session) {
+        val pieces = originWorkshopUpholsteryPieces(
+            active.stretchedEdges, active.seams, active.padded, active.tuckedEdges, active.coverFasteners,
+        )
+        val pattern = active.blueprint?.fabric
+        updateWorkpiece(active, if (pattern == null) pieces else originWorkshopEmbroider(
+            pieces, pattern, active.seams, active.strikes, active.padded, active.tuckedEdges,
+        ))
+    }
 
     private fun refreshFinishingPanel(active: Session, player: Player) {
         val pieces = originWorkshopFinishingPanelPieces(
@@ -977,6 +1025,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             OriginWorkshopGameStage.UPHOLSTER_SEWING,
             OriginWorkshopGameStage.UPHOLSTER_SEWING_SECOND -> {
                 active.seams++
+                active.strikes = 0
                 refreshUpholstery(active)
             }
             OriginWorkshopGameStage.ASSEMBLER_VISING,
@@ -1005,6 +1054,28 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     }
 
     private fun finishProduct(active: Session) {
+        val plan = active.blueprint
+        if (plan != null) {
+            val player = Bukkit.getPlayer(active.playerId) ?: return
+            val dimensions = OriginWorkshopTablesModule.dimensionsFor(tableId) ?: return
+            val role = active.recipe.role
+            val anchor = originWorkshopProjectAnchor(role, dimensions.height)
+            active.workpiece?.remove()
+            active.leftLeg?.remove()
+            active.rightLeg?.remove()
+            active.leftLeg = null
+            active.rightLeg = null
+            OriginWorkshopTablesModule.setCraftAssemblyFixtureVisible(active.tableId, false)
+            OriginWorkshopTablesModule.setCraftPartVisible(tableId, "tool", false)
+            if (role == OriginWorkshopTableRole.UPHOLSTERER)
+                OriginWorkshopTablesModule.setCraftPartVisible(tableId, "cushion-base", false)
+            if (role == OriginWorkshopTableRole.FINISHER)
+                OriginWorkshopTablesModule.setCraftPartVisible(tableId, "panel", false)
+            active.workpiece = spawnProp(active, player, originWorkshopProjectPieces(role, plan)).also {
+                settle(active, it, anchor)
+            }
+            return
+        }
         val furniture = CustomStack.getInstance(active.reward.itemId)?.itemStack?.clone()
         if (furniture == null) {
             ArcOriginPlugin.instance.logger.warning("ORIGIN_WORKSHOP_GAME phase=RESULT_MISSING player=" + active.playerId + " session=" + active.id)
@@ -1090,12 +1161,16 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         else -> null
     }
 
+    private fun instruction(active: Session, stage: OriginWorkshopGameStage) =
+        active.blueprint?.instruction(stage, active.recipe.role) ?: stage.instruction
+
     private fun refreshGuidance(active: Session, player: Player, now: Long, force: Boolean = false) {
         if (!force && active.lastGuideTick != Long.MIN_VALUE && now - active.lastGuideTick < GUIDANCE_REFRESH_TICKS) return
         active.lastGuideTick = now
         val stage = active.progress.stage
         val timed = timedProgress(active, now)
-        val stepLabel = "Этап ${minOf(stage.step, active.recipe.totalSteps)}/${active.recipe.totalSteps} · ${stage.instruction}"
+        val instruction = instruction(active, stage)
+        val stepLabel = "Этап ${minOf(stage.step, active.recipe.totalSteps)}/${active.recipe.totalSteps} · $instruction"
         val taskLabel = if (active.turn != null) {
             "Поворачиваю заготовку…"
         } else if (timed == null) {
@@ -1116,7 +1191,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             if (at != null && at.world.uid == active.worldId) currentLabel.teleport(at)
             val shortLabel = if (active.turn != null) "Поворачиваю заготовку…" else buildString {
                 append(minOf(stage.step, active.recipe.totalSteps)).append('/').append(active.recipe.totalSteps)
-                append("\n").append(stage.instruction)
+                if (active.blueprint != null && stage in active.recipe.interactions)
+                    append(" · ").append(active.blueprint.name)
+                append("\n").append(instruction)
                 if (timed != null) append(" · ").append(floor(timed * 100.0).toInt()).append('%')
                 else if (active.recipe.interactions[stage] != null) append(" · ЛКМ")
             }
@@ -1145,6 +1222,13 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             val dimensions = OriginWorkshopTablesModule.dimensionsFor(tableId) ?: return
             val at = OriginWorkshopTablesModule.pointAt(tableId, originWorkshopSewingClothPoint(dimensions, progress)) ?: return
             moveProp(cloth, at, Quaternionf(cloth.rotation))
+            if (active.blueprint != null) {
+                val strikes = originWorkshopStitchCount(progress)
+                if (strikes != active.strikes) {
+                    active.strikes = strikes
+                    refreshUpholstery(active)
+                }
+            }
         }
     }
 
@@ -1161,11 +1245,11 @@ internal object OriginWorkshopGame : PluginModule, Listener {
 
     private fun renderGeometry(active: Session, geometry: List<OriginWorkshopWorkpiecePiece>,
                                boardModel: OriginWorkshopBoardModel?) =
-        if (boardModel != null && active.workpieceRenderer == OriginWorkshopWorkpieceRenderer.CUBES)
+        active.blueprint?.style(geometry) ?: if (boardModel != null && active.workpieceRenderer == OriginWorkshopWorkpieceRenderer.CUBES)
             originWorkshopCoarseBoardPieces(boardModel) else geometry
 
     private fun boardItem(active: Session, boardModel: OriginWorkshopBoardModel?): ItemStack? =
-        boardModel?.takeIf { active.workpieceRenderer == OriginWorkshopWorkpieceRenderer.MODEL }?.let {
+        boardModel?.takeIf { active.blueprint == null && active.workpieceRenderer == OriginWorkshopWorkpieceRenderer.MODEL }?.let {
             checkNotNull(active.boardModels[it]) { "Validated workshop board model ${it.itemId} is missing from the session" }
         }
 
@@ -1360,20 +1444,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         if (active !== session) return
         val player = Bukkit.getPlayer(active.playerId)
         log(active, "CANCEL", active.progress.stage, reason)
-        particleOwner?.invalidatePending()
-        session = null
-        OriginFurnitureWorkshopModule.releasePlayerTable(active.tableId, active.playerId)
         active.progress = OriginWorkshopGameProgress(OriginWorkshopGameStage.CLOSED, nowTick())
-        active.tasks.close()
-        active.parts.forEach(PacketDisplay::remove)
-        active.parts.clear()
-        active.workpiece = null
-        active.carried = null
-        active.leftLeg = null
-        active.rightLeg = null
-        OriginWorkshopTablesModule.resetCraft(active.tableId)
-        OriginWorkshopTablesModule.resetWork(active.tableId)
-        showStart()
+        finishSession(active)
         if (notify && player?.isOnline == true) {
             val cause = when (reason) {
                 "too_far" -> "Ты надолго отошёл от станка."
@@ -1410,7 +1482,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         val recipe = OriginWorkshopTablesModule.recipeFor(next, product, gameSettings.rules, gameSettings.workpieceRenderer) ?: return
         OriginWorkshopTablesModule.highlightCraftControl(next, "start", hovered = false)
         label = OriginWorkshopTablesModule.pointAt(next, benchGuidanceAnchor(start))?.let {
-            spawnLabel(it, recipe.title.substringBefore(" · ") + "\nСлучайная мебель · ЛКМ", visibleByDefault = true)
+            val text = if (OriginAttractions.workshop) "${recipe.role.projectName} для города\nВыбрать чертёж · ЛКМ"
+                else recipe.title.substringBefore(" · ") + "\nСлучайная мебель · ЛКМ"
+            spawnLabel(it, text, visibleByDefault = true)
         }
     }
 
@@ -1496,9 +1570,12 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             if (error == null) {
                 val next = if (player.hasPermission(WORKSHOP_COOLDOWN_BYPASS)) "Можно сразу начать новую сборку."
                     else "Новую сборку можно начать через 24 часа."
-                player.sendMessage(
-                    Component.text("\n  Мебель готова и добавлена в инвентарь.\n  $next\n"),
-                )
+                val plan = active.blueprint
+                val result = if (plan == null) "Мебель готова и добавлена в инвентарь." else {
+                    OriginTheatre.contribute(player, TheatreCraft.CURTAIN, plan.fabric.variant)
+                    "${active.recipe.role.projectName} для города · ${plan.name}\n  В инвентаре — случайный подарок мастерской."
+                }
+                player.sendMessage(Component.text("\n  $result\n  $next\n"))
                 log(active, "REWARD_DELIVERED", active.progress.stage)
             } else {
                 player.sendMessage(Component.text("\n  " + error + "\n  Если мебель не появилась, сообщи администрации.\n"))

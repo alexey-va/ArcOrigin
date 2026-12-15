@@ -48,6 +48,9 @@ internal data class OriginWaiterJob(
     val washed: Int = 0,
     val hardStopAt: Long = Long.MAX_VALUE,
     val clearingPreviousMeal: Boolean = target.previousPlate != null,
+    val restaurant: Boolean = OriginAttractions.restaurant,
+    // Preserve the ingredient docks in recipe order, even after the player picks a different garnish.
+    val assemblyOrder: List<String> = recipe,
 ) {
     val id: UUID get() = target.lease.token
     val freshUntil: Long get() = readyAt + freshnessMillis
@@ -58,6 +61,13 @@ internal data class OriginWaiterJob(
         clarified -> requireNotNull(target.replacement)
         else -> OriginWaiterDish(target.dishId, target.dishName)
     }
+    fun nextIngredients(): List<String> {
+        val remaining = assemblyOrder.drop(assembled)
+        if (restaurant && assembled > 0 && remaining.size == 2 && "herbs" in remaining &&
+            remaining.any { it == "lemon" || it == "potato" || it == "bacon" }) return remaining
+        return remaining.take(1)
+    }
+
     fun servingTarget(): OriginWaiterTarget = target.copy(dishId = dish.id, dishName = dish.name)
 }
 
@@ -122,6 +132,7 @@ internal class OriginWaiterProgress(
         freshnessMillis: Long = 45_000, hardStopAt: Long = Long.MAX_VALUE,
         recipe: List<String> = emptyList(),
         washing: List<OriginWaiterWash> = listOf(OriginWaiterWash.SCRAPE, OriginWaiterWash.SOAP, OriginWaiterWash.RINSE, OriginWaiterWash.DRY),
+        restaurant: Boolean = OriginAttractions.restaurant,
     ): OriginWaiterJob? {
         val current = tickets(playerId)
         if (current.size >= 2 || current.any { it.target.guestId == target.guestId || it.target.venueId != target.venueId }) return null
@@ -130,7 +141,7 @@ internal class OriginWaiterProgress(
         require(family != OriginWaiterFamily.REVISED || target.replacement != null)
         require(family != OriginWaiterFamily.ASSEMBLED || recipe.isNotEmpty())
         return OriginWaiterJob(target, now, minOf(Math.addExact(now, lifetimeMillis), hardStopAt),
-            family = family, freshnessMillis = freshnessMillis, recipe = recipe, washing = washing, hardStopAt = hardStopAt).also {
+            family = family, freshnessMillis = freshnessMillis, recipe = recipe, washing = washing, hardStopAt = hardStopAt, restaurant = restaurant).also {
             jobs.getOrPut(playerId, ::linkedMapOf)[it.id] = it
         }
     }
@@ -194,10 +205,13 @@ internal class OriginWaiterProgress(
                 carried(playerId) != null -> reject(OriginWaiterRejection.ALREADY_CARRYING)
                 job.stage != OriginWaiterStage.ASSEMBLE || job.assembled != expectedIndex -> reject(OriginWaiterRejection.STALE_ACTION)
                 now < job.readyAt -> reject(OriginWaiterRejection.PREPARING)
-                job.recipe.getOrNull(job.assembled) != ingredient -> reject(OriginWaiterRejection.WRONG_INGREDIENT)
+                ingredient !in job.nextIngredients() -> reject(OriginWaiterRejection.WRONG_INGREDIENT)
                 else -> {
                     val complete = job.assembled + 1 == job.recipe.size
-                    changed(job.copy(assembled = job.assembled + 1, stage = if (complete) OriginWaiterStage.PICKUP else job.stage,
+                    val order = if (ingredient == job.assemblyOrder[job.assembled]) job.assemblyOrder
+                        else job.assemblyOrder.take(job.assembled) + ingredient + (job.assemblyOrder.drop(job.assembled) - ingredient)
+                    changed(job.copy(assembled = job.assembled + 1, assemblyOrder = order,
+                        stage = if (complete) OriginWaiterStage.PICKUP else job.stage,
                         readyAt = now + if (complete || completedAnimation) 0 else actionMillis))
                 }
             }
@@ -237,7 +251,7 @@ internal class OriginWaiterProgress(
                 staffId != job.target.staffId -> reject(OriginWaiterRejection.WRONG_STAFF)
                 job.stage != OriginWaiterStage.REWORK -> reject(OriginWaiterRejection.PICKUP_FIRST)
                 else -> changed(job.copy(stage = if (job.recipe.isEmpty()) OriginWaiterStage.PICKUP else OriginWaiterStage.ASSEMBLE,
-                    assembled = 0, readyAt = now + if (job.recipe.isEmpty()) preparationMillis else 0, reworks = job.reworks + 1, quality = (job.quality - 15).coerceAtLeast(0)))
+                    assembled = 0, assemblyOrder = job.recipe, readyAt = now + if (job.recipe.isEmpty()) preparationMillis else 0, reworks = job.reworks + 1, quality = (job.quality - 15).coerceAtLeast(0)))
             }
         }
 

@@ -17,12 +17,20 @@ internal fun originYardGearPieces(gear: OriginYardGear, filled: Boolean = false)
     val leather = Material.BROWN_TERRACOTTA
     when (gear) {
         OriginYardGear.SADDLE -> {
-            // A compact pickup prop on the existing stand; no fitted straps or hanging tack.
+            // One pickup target, including the trim and the bells seen again on the horse.
             box(leather, 0.0,.06,0.0, .52,.12,.64)
             box(leather, 0.0,.18,-.30, .56,.12,.12)
             box(leather, 0.0,.20,.30, .58,.16,.14)
             for (side in listOf(-1, 1))
                 box(leather, side*.31,-.035,.03, .16,.07,.76)
+            if (OriginAttractions.stable) {
+                box(Material.CYAN_WOOL, 0.0,-.013,0.0, .54,.026,.697)
+                for (side in listOf(-1,1)) {
+                    box(Material.RED_WOOL, side*.292,.138,-.304, .052,.147,.05)
+                    box(Material.GOLD_BLOCK, side*.292,.052,-.323, .091,.084,.093)
+                    box(Material.YELLOW_CONCRETE, side*.292,-.002,-.323, .112,.024,.110)
+                }
+            }
         }
         OriginYardGear.PAD, OriginYardGear.BRIDLE -> Unit
         OriginYardGear.BUCKET -> {

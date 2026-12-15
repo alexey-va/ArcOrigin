@@ -50,6 +50,7 @@ object OriginSpawnModule : PluginModule, Listener {
         HandlerList.unregisterAll(this)
         itemsAdderProtection?.let(HandlerList::unregisterAll)
         itemsAdderProtection = null
+        OriginTheatre.close()
         showcase?.shutdown()
         showcase = null
         currentConfig = null
@@ -61,6 +62,7 @@ object OriginSpawnModule : PluginModule, Listener {
 
     @EventHandler(ignoreCancelled = true)
     fun onInteract(event: PlayerInteractEntityEvent) {
+        if (OriginTheatre.handle(event)) return
         showcase?.handle(event)
     }
 
@@ -144,6 +146,7 @@ object OriginSpawnModule : PluginModule, Listener {
                 feedback = config.regenerativeBreakingFeedback,
             ),
         )
+        OriginTheatre.apply(config)
     }
 }
 

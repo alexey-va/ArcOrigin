@@ -64,6 +64,28 @@ internal class OriginSpawnConfig private constructor(
         return rendered.decoration(TextDecoration.ITALIC, false)
     }
 
+    fun priceCard(itemName: String, amount: Int, seller: String, price: String): Component {
+        val path = "auction-showcase.text.card"
+        val values = mapOf(
+            "name" to Component.text(cardLine(itemName, 21)),
+            "count" to Component.text(if (amount > 1) " ×$amount" else ""),
+            "seller" to Component.text(cardLine(seller, 16)),
+            "price" to Component.text(price),
+        )
+        val rendered = if (source.stringOrNull(path) == null) {
+            source.component(path, DEFAULT_CARD) { values.forEach { (key, value) -> tag(key, value) } }
+        } else {
+            localized.render(path, "ru", values)
+        }
+        return rendered.decoration(TextDecoration.ITALIC, false)
+    }
+
+    private fun cardLine(text: String, limit: Int): String {
+        val plain = text.filterNot(Char::isISOControl).trim()
+        return if (plain.codePointCount(0, plain.length) <= limit) plain
+        else plain.substring(0, plain.offsetByCodePoints(0, limit - 1)) + "…"
+    }
+
     fun message(key: String, locale: String = "ru"): Component {
         val path = "auction-showcase.messages.$key"
         val rendered = if (source.stringOrNull(path) == null) source.component(path, DEFAULT_MESSAGES.getValue(key))
@@ -178,8 +200,19 @@ internal class OriginSpawnConfig private constructor(
             (this[key] as? Number)?.toDouble()
                 ?: error("origin-spawn pedestal #${index + 1} is missing numeric '$key'")
 
+        private const val DEFAULT_CARD =
+            "<#f2c56a><name><#fff4d5><count>\n" +
+                "<#e8dfd2><seller> <#ada9a2>· <#ffcd72><price><white><bold:false>💰</bold></white>\n" +
+                "<#91d5f4>ПКМ <#dedbd6>лот  <#91d5f4>Shift+ПКМ <#dedbd6>осмотр"
+
         private val DEFAULT_MESSAGES =
             mapOf(
+                "try-on" to "<#f2c56a>Примерка <#dedbd6>· Shift+ПКМ — закрыть",
+                "life-size" to "<#f2c56a>Мебель 1:1 <#dedbd6>· Shift+ПКМ — закрыть",
+                "inspect" to "<#f2c56a>Осмотр <#dedbd6>· Shift+ПКМ — закрыть",
+                "changed" to "<#ffcd72>На витрине теперь другой лот",
+                "empty" to "<#dedbd6>На витрине пока нет лота",
+                "preview-failed" to "<#ff9f0f>Осмотр недоступен. ПКМ — открыть лот",
                 "stale" to "<#ff9f0f>Лот уже недоступен — витрина обновлена",
                 "unavailable" to "<#ff9f0f>Аукцион сейчас недоступен",
                 "failed" to "<#ff9f0f>Не удалось открыть лот — попробуйте ещё раз",

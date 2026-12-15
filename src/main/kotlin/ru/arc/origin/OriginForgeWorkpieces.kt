@@ -7,6 +7,114 @@ internal fun OriginForgeMetal.block(): Material = when (this) {
     OriginForgeMetal.COPPER -> Material.COPPER_BLOCK
 }
 
+/** Dimensions in anvil space. Each forming operation has its own persistent zone, in any strike order. */
+internal fun originForgeForm(work: OriginForgeWork, heated: Boolean): List<OriginWorkshopWorkpiecePiece> = buildList {
+    fun metal(zone: Int) = when {
+        !heated -> work.metal.block()
+        work.needsStrike(zone) -> Material.ORANGE_CONCRETE
+        work.metal == OriginForgeMetal.COPPER -> Material.COPPER_BLOCK
+        else -> Material.ORANGE_TERRACOTTA
+    }
+    fun part(zone: Int, x: Double, z: Double, width: Double, height: Double, depth: Double,
+             base: Double = 0.0, material: Material = metal(zone)) =
+        add(forgePiece(material, x, base + height / 2, z, width.toFloat(), height.toFloat(), depth.toFloat()))
+
+    when (work.product) {
+        OriginForgeProduct.HINGE -> {
+            // The spindle, knuckles and each leaf remain present from pickup through quenching.
+            part(1, 0.0, 0.0, .048, .048, .444, .028, Material.POLISHED_BLACKSTONE)
+            for (end in -1..1) part(1, 0.0, end * .136, .09, .106, .108)
+            for (zone in 0..2) {
+                val side = zone - 1
+                val raw = work.needsStrike(zone)
+                val top = if (zone == 1) .106 else if (raw) .078 else .044
+                if (side != 0) {
+                    val width = if (raw) .208 else .265
+                    part(zone, side * (.045 + width / 2), 0.0, width, top, .22)
+                    for (edge in listOf(-1, 1)) part(zone, side * (.045 + (width - .026) / 2),
+                        edge * (if (raw) .13 else .145), width - .026, top, if (raw) .04 else .07)
+                }
+                val diameter = if (raw) .072 else .105
+                part(zone, side * FORGE_RIVET_X, 0.0, diameter, if (raw) .072 else .023,
+                    diameter, top, Material.GOLD_BLOCK)
+            }
+        }
+        OriginForgeProduct.HORSESHOE -> {
+            val bend = .035 * (work.target[1] - work.shape[1])
+            part(1, 0.0, -.205 + bend, .32, .085, .102)
+            for (zone in listOf(0, 2)) {
+                val x = (zone - 1) * .212
+                val end = work.shoeEnd(zone)
+                part(1, x, -.16 + bend / 2, .104, .085, .192 - bend)
+                part(zone, x, (end - .064) / 2, .104, .085, end + .064)
+                part(zone, x, end + .036, .081, .085, .072)
+            }
+        }
+        OriginForgeProduct.HOOK -> {
+            val stem = if (work.needsStrike(0)) .31 else .355
+            part(0, -.17, .11 - stem / 2, .1, .09, stem)
+            if (!work.needsStrike(0)) part(0, -.17, -.275, .18, .09, .06)
+            val lip = if (work.needsStrike(2)) .095 else .216
+            part(1, 0.0, if (work.needsStrike(1)) .171 else .154, .44, .09, if (work.needsStrike(1)) .122 else .088)
+            part(2, .17, .11 - lip / 2, .1, .09, lip)
+        }
+        OriginForgeProduct.BRACKET -> {
+            part(0, -.212, 0.0, .096, if (work.needsStrike(0)) .102 else .254, .22)
+            part(1, -.032, 0.0, .264, if (work.needsStrike(1)) .096 else .064, .22)
+            val toe = if (work.needsStrike(2)) .128 else .205
+            part(2, .1 + toe / 2, 0.0, toe, .064, .22)
+        }
+    }
+}
+
+private const val FORGE_RIVET_X = .195
+private fun OriginForgeWork.shoeEnd(zone: Int) = .173 + .024 * (target[zone] - 2) - .072 * (target[zone] - shape[zone])
+
+/** Top of the moving stock under each marker. A strike and its sparks use the same local point. */
+internal fun OriginForgeWork.contact(zone: Int): OriginWorkshopPoint = when (product) {
+    OriginForgeProduct.HINGE -> OriginWorkshopPoint((zone - 1) * FORGE_RIVET_X, if (zone == 1) .178 else .15, 0.0)
+    OriginForgeProduct.HORSESHOE -> if (zone == 1) OriginWorkshopPoint(0.0, .085, -.205 + .035 * (target[1] - shape[1]))
+        else OriginWorkshopPoint((zone - 1) * .212, .085, .02)
+    OriginForgeProduct.HOOK -> when (zone) {
+        0 -> OriginWorkshopPoint(-.17, .09, -.1)
+        1 -> OriginWorkshopPoint(0.0, .09, .171)
+        else -> OriginWorkshopPoint(.17, .09, .06)
+    }
+    OriginForgeProduct.BRACKET -> OriginWorkshopPoint((zone - 1) * .2, listOf(.102, .096, .064)[zone], 0.0)
+}
+
+internal const val FORGE_MARK_LIFT = .044
+
+internal fun originForgeMarks(work: OriginForgeWork): List<OriginWorkshopWorkpiecePiece> = buildList {
+    for (zone in work.shape.indices) if (work.needsStrike(zone)) {
+        val p = work.contact(zone)
+        add(forgePiece(Material.OCHRE_FROGLIGHT, p.x, p.y + FORGE_MARK_LIFT, p.z, .126f, .022f, .04f))
+        add(forgePiece(Material.OCHRE_FROGLIGHT, p.x, p.y + FORGE_MARK_LIFT, p.z, .04f, .024f, .126f))
+    }
+}
+
+/** The finished part rests against a physical gauge. Hinges instead cycle on their own pin. */
+internal fun originForgeGauge(work: OriginForgeWork): List<OriginWorkshopWorkpiecePiece> = buildList {
+    fun gauge(x: Double, y: Double, z: Double, width: Float, height: Float, depth: Float) =
+        add(forgePiece(Material.GOLD_BLOCK, x, y, z, width, height, depth))
+    when (work.product) {
+        OriginForgeProduct.HINGE -> Unit
+        OriginForgeProduct.HORSESHOE -> {
+            gauge(0.0, .014, -.279, .602f, .028f, .034f)
+            for (zone in listOf(0, 2)) {
+                val end = work.shoeEnd(zone) + .08
+                gauge((zone - 1) * .284, .014, (end - .262) / 2, .034f, .028f, (end + .262).toFloat())
+                gauge((zone - 1) * .226, .014, end + .017, .15f, .028f, .034f)
+            }
+        }
+        OriginForgeProduct.HOOK -> gauge(0.0, .077, .0, .208f, .154f, .207f)
+        OriginForgeProduct.BRACKET -> {
+            gauge(-.13, .159, 0.0, .054f, .19f, .08f)
+            gauge(.047, .082, 0.0, .30f, .036f, .08f)
+        }
+    }
+}
+
 /** These shapes use the same contact plane, material and progress in hand and on the anvil. */
 internal fun originForgeDetailPieces(work: OriginForgeWork, heated: Boolean): List<OriginWorkshopWorkpiecePiece> {
     val material = if (heated) Material.ORANGE_TERRACOTTA else work.metal.block()

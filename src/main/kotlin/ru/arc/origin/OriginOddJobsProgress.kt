@@ -129,8 +129,10 @@ internal data class OriginForgeEngraving(val word: String, val metal: OriginForg
     val totalStrokes: Int get() = word.length * 2
 }
 internal data class OriginForgeWork(val target: List<Int>, val shape: List<Int>,
-    val product: OriginForgeProduct = OriginForgeProduct.HORSESHOE, val metal: OriginForgeMetal = OriginForgeMetal.IRON) {
+    val product: OriginForgeProduct = OriginForgeProduct.HORSESHOE, val metal: OriginForgeMetal = OriginForgeMetal.IRON,
+    val targeted: Boolean = false) {
     val remainingStrikes: Int get() = target.indices.sumOf { (target[it] - shape[it]).coerceAtLeast(0) }
+    fun needsStrike(zone: Int) = zone in shape.indices && shape[zone] < target[zone]
 }
 internal data class OriginAuctionWork(
     val lots: List<OriginAuctionLot>, val index: Int = 0, val approved: Boolean = false,
@@ -176,7 +178,8 @@ internal fun originOddJobNewForgeShape(job: OriginOddJobSession): OriginJobProp 
 
 /** Progress is the current order's physical work, while the caption carries shift time and count. */
 internal fun originOddJobProgress(job: OriginOddJobSession, now: Long): Float = when (job.stage) {
-    OriginOddJobStage.FORGE_BLANK, OriginOddJobStage.FORGE_INSPECT, OriginOddJobStage.YARD_HAY, OriginOddJobStage.AUCTION_ITEM -> 0f
+    OriginOddJobStage.FORGE_BLANK, OriginOddJobStage.YARD_HAY, OriginOddJobStage.AUCTION_ITEM -> 0f
+    OriginOddJobStage.FORGE_INSPECT -> if (job.forge?.targeted == true) 0.8f else 0f
     OriginOddJobStage.FORGE_HEAT, OriginOddJobStage.AUCTION_INSPECT -> 0.15f
     OriginOddJobStage.FORGE_HEATING -> 0.2f + 0.2f * ((now - job.stageStartedAt).toFloat() / originOddJobHeatReady(job)).coerceIn(0f, 1f)
     OriginOddJobStage.FORGE_PLACE -> 0.4f
@@ -245,7 +248,7 @@ internal fun originAuctionManifestSerial(job: OriginOddJobSession): Int = requir
 }
 
 /** Explicit craft rules; transient progress never owns a durable payment claim. */
-internal class OriginOddJobsProgress(private val lifetimeMillis: Long) {
+internal class OriginOddJobsProgress(private val lifetimeMillis: Long, private val targetedForge: Boolean = false) {
     private val jobs = linkedMapOf<UUID, OriginOddJobSession>()
     init { require(lifetimeMillis > ODD_JOB_HEAT_READY_MILLIS + 1_500) }
     fun current(playerId: UUID): OriginOddJobSession? = jobs[playerId]
@@ -287,7 +290,8 @@ internal class OriginOddJobsProgress(private val lifetimeMillis: Long) {
                 OriginOddJobVariant.FORGE_HINGE -> OriginForgeProduct.HINGE
                 OriginOddJobVariant.FORGE_BRACKET -> OriginForgeProduct.BRACKET
                 else -> OriginForgeProduct.HORSESHOE
-            }, if (offer.variant == OriginOddJobVariant.FORGE_HINGE) OriginForgeMetal.COPPER else OriginForgeMetal.IRON) else null,
+            }, if (offer.variant == OriginOddJobVariant.FORGE_HINGE) OriginForgeMetal.COPPER else OriginForgeMetal.IRON,
+                targeted = targetedForge) else null,
             auction = if (offer.kind == OriginOddJobKind.AUCTION) OriginAuctionWork(lots) else null,
             haul = if (offer.kind == OriginOddJobKind.FORGE_HAUL) OriginForgeHaul(when (offer.variant) {
                 OriginOddJobVariant.HAUL_COPPER -> OriginForgeCargo.COPPER
@@ -380,12 +384,17 @@ internal class OriginOddJobsProgress(private val lifetimeMillis: Long) {
                     tieMask = 0, pendingTieSide = null))) else wrong()
             OriginOddJobStage.YARD_BUCKET_RETURN -> giveBack(OriginYardGear.BUCKET, OriginOddJobStage.RETURN)
             OriginOddJobStage.CLEAN_TOOL_RETURN -> giveBack(OriginYardGear.SHOVEL, OriginOddJobStage.RETURN)
-            OriginOddJobStage.FORGE_BLANK, OriginOddJobStage.FORGE_INSPECT ->
-                if (action == OriginOddJobAction.BLANK) next(OriginOddJobStage.FORGE_HEAT) else wrong()
+            OriginOddJobStage.FORGE_BLANK -> if (action == OriginOddJobAction.BLANK) next(OriginOddJobStage.FORGE_HEAT) else wrong()
+            OriginOddJobStage.FORGE_INSPECT -> when {
+                action != OriginOddJobAction.COLLECT || forge == null || forge.shape != forge.target -> wrong()
+                !originForgeInspectionReady(job, now) -> rejected(OriginOddJobRejection.TOO_EARLY, job)
+                else -> next(OriginOddJobStage.FORGE_QUENCH)
+            }
             OriginOddJobStage.FORGE_HEAT -> if (action == OriginOddJobAction.HEAT) next(OriginOddJobStage.FORGE_HEATING) else wrong()
             OriginOddJobStage.FORGE_HEATING -> when {
                 action != OriginOddJobAction.HEAT -> wrong()
                 now - job.stageStartedAt < originOddJobHeatReady(job) -> rejected(OriginOddJobRejection.TOO_EARLY, job)
+                originForgeOverheated(job, now) -> next(OriginOddJobStage.FORGE_PLACE, job.copy(quality = job.quality - 10))
                 else -> next(OriginOddJobStage.FORGE_PLACE)
             }
             OriginOddJobStage.FORGE_PLACE -> if (action == OriginOddJobAction.PLACE) next(OriginOddJobStage.FORGE_HAMMER) else wrong()
@@ -394,11 +403,15 @@ internal class OriginOddJobsProgress(private val lifetimeMillis: Long) {
                 !originOddJobHammerReady(job, now) -> rejected(OriginOddJobRejection.TOO_EARLY, job)
                 else -> {
                     val work = requireNotNull(forge)
-                    val index = work.shape.indices.first { work.shape[it] < work.target[it] }
+                    val index = if (work.targeted) zone else work.shape.indices.first(work::needsStrike)
+                    if (!work.needsStrike(index)) return@advance rejected(OriginOddJobRejection.WRONG_ZONE, job)
                     val updated = job.copy(stageStartedAt = now, progress = job.progress + 1,
                         forge = work.copy(shape = work.shape.mapIndexed { i, v -> v + if (i == index) 1 else 0 }))
-                    if (updated.forge!!.remainingStrikes == 0) next(OriginOddJobStage.FORGE_QUENCH, updated)
-                    else changed(updated)
+                    when {
+                        updated.forge!!.remainingStrikes > 0 -> changed(updated)
+                        work.targeted -> next(OriginOddJobStage.FORGE_INSPECT, updated)
+                        else -> next(OriginOddJobStage.FORGE_QUENCH, updated)
+                    }
                 }
             }
             OriginOddJobStage.FORGE_QUENCH -> if (action == OriginOddJobAction.QUENCH) next(OriginOddJobStage.RETURN) else wrong()

@@ -35,6 +35,7 @@ import ru.arc.origin.scene.OriginScenePose
 import ru.arc.origin.scene.OriginSceneResources
 import ru.arc.origin.scene.originFurnitureObstacleCells
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.util.TextUtils
 import java.util.UUID
 
 internal enum class OriginYardTick { WAITING, ARRIVED, CARED, FAILED }
@@ -76,6 +77,8 @@ internal class OriginOddJobMountyard(
         var lastSoundAt = 0L
         var prop: OriginWorkshopProp? = null
         var ties: OriginYardCrossTies? = null
+        var approach: OriginYardApproach? = null
+        var finery: OriginYardFinery? = null
         var preparation: PreparationHold? = null
         var preparationPosition: Location? = null
         var preparationTask: ScheduledTask? = null
@@ -237,6 +240,21 @@ internal class OriginOddJobMountyard(
 
     fun readyForUntack(playerId: UUID, job: OriginOddJobSession): Boolean = false
 
+    fun bellHint(playerId: UUID, job: OriginOddJobSession): String? =
+        if (!OriginAttractions.stable || job.stage != OriginOddJobStage.YARD_SADDLE) null
+        else active[playerId]?.takeIf { it.requestId == job.id && it.stage == job.stage }?.approach?.hint()
+
+    /** Called only after the usual gear hit, lease, cross-tie, reach and input checks. */
+    fun fastenBells(player: Player, job: OriginOddJobSession): Boolean {
+        if (!OriginAttractions.stable || job.stage != OriginOddJobStage.YARD_SADDLE) return true
+        val care = active[player.uniqueId]?.takeIf { it.requestId == job.id && it.stage == job.stage && owns(it) } ?: return false
+        val approach = care.approach ?: return true
+        if (approach.fasten(player.rushingInYard())) return true
+        player.playSound(care.entity.location, Sound.ENTITY_HORSE_ANGRY, .32f, 1.16f)
+        player.sendActionBar(TextUtils.mm(approach.hint()))
+        return false
+    }
+
     private fun preparationStage(stage: OriginOddJobStage?): Boolean = stage in setOf(
         OriginOddJobStage.YARD_TIE_FIRST, OriginOddJobStage.YARD_TIE_HORSE_FIRST,
         OriginOddJobStage.YARD_TIE_SECOND, OriginOddJobStage.YARD_TIE_HORSE_SECOND,
@@ -270,7 +288,9 @@ internal class OriginOddJobMountyard(
         }
         val at = requireNotNull(care.preparationPosition)
         val pad = point("job-care-pad", ORIGIN_YARD_CARE_PAD, care)
-        care.resources.faceHorizontal(care.actor, at.clone().add(pad.direction))
+        // The native pitch also drives the cheek endpoints while the body stays on the cross-tie pad.
+        val pitch = if (OriginAttractions.stable && care.stage == OriginOddJobStage.YARD_SADDLE) care.approach?.pitch else null
+        care.resources.faceHorizontal(care.actor, at.clone().add(pad.direction), pitch ?: 0f)
         care.preparation?.look?.takeIf { care.actor.getTraitNullable(LookClose::class.java) === it }?.lookClose(false)
     }
 
@@ -406,6 +426,13 @@ internal class OriginOddJobMountyard(
         restoreNativeLead(care)
         if (!preparationStage(stage)) { releaseTies(care); releasePreparation(care) }
         val previousStage = care.stage
+        val animal = if (OriginAttractions.stable) catalog.resolve(care.actor.id, care.actor.uniqueId)
+            ?.takeIf { it.reactions.isNotEmpty() } else null
+        care.approach = when (stage) {
+            OriginOddJobStage.YARD_FEED, OriginOddJobStage.YARD_WATER, OriginOddJobStage.YARD_LEAD,
+            OriginOddJobStage.YARD_SADDLE -> animal?.let { OriginYardApproach(it, it.recognizes(player)) }
+            else -> null
+        }
         care.stage = stage; care.destination = null; care.careStartedAt = null; care.via = emptyList()
         if (preparationStage(stage)) {
             if (stage == OriginOddJobStage.YARD_TIE_FIRST) {
@@ -426,6 +453,7 @@ internal class OriginOddJobMountyard(
                     care.prop = OriginWorkshopProp(renderer(), at, originOddJobPropPieces(OriginJobProp.HAY), privateViewer = player)
                 care.resources.setPose(care.actor, if (care.entity is AbstractHorse) OriginScenePose.HORSE_GRAZE else OriginScenePose.STAND)
                 care.careStartedAt = now
+                if (animal != null && !player.rushingInYard()) animal.remember(player)
                 care.finishInBackground = job.stage == OriginOddJobStage.RETURN
                 if (stage == OriginOddJobStage.YARD_DRINKING) player.playSound(at, Sound.ITEM_BUCKET_EMPTY, 0.65f, 1f)
             }
@@ -437,6 +465,14 @@ internal class OriginOddJobMountyard(
                 equipSaddle(care)
                 care.destination = point("job-handoff", OriginScenePoint(67.5, 70.0, -122.5), care)
                 if (!startNativeLead(care, player)) return false
+                if (animal != null && care.entity is Horse) {
+                    animal.remember(player)
+                    care.finery = OriginYardFinery()
+                    renderFinery(care)
+                    player.sendActionBar(TextUtils.mm(animal.reaction("ready")))
+                    care.entity.world.playSound(care.entity.location, Sound.BLOCK_NOTE_BLOCK_BELL, .65f, 1.5f)
+                    care.entity.world.playSound(care.entity.location, Sound.BLOCK_NOTE_BLOCK_CHIME, .45f, 1.189f)
+                }
             }
             OriginOddJobStage.YARD_HANDED -> {
                 if (previousStage != OriginOddJobStage.YARD_HANDOFF) return false
@@ -465,6 +501,22 @@ internal class OriginOddJobMountyard(
         return true
     }
 
+    private fun releaseFinery(care: Care) {
+        care.finery?.close()
+        care.finery = null
+    }
+
+    private fun renderFinery(care: Care) {
+        val cloth = care.finery ?: return
+        if (!OriginAttractions.stable) return releaseFinery(care)
+        try {
+            cloth.render(renderer(), care.entity as Horse)
+        } catch (failure: Exception) {
+            warn("ORIGIN_ODD_JOBS phase=YARD_FINERY_FAILED npc={} request={}", care.actor.id, care.requestId, failure)
+            releaseFinery(care)
+        }
+    }
+
     fun stroke(player: Player, job: OriginOddJobSession) {
         val animal = active[player.uniqueId]?.takeIf { it.requestId == job.id }?.entity ?: return
         player.swingMainHand()
@@ -478,6 +530,10 @@ internal class OriginOddJobMountyard(
         val lesson = job.stage == OriginOddJobStage.YARD_LESSON_WALK
         if (!owns(care)) return OriginYardTick.FAILED
         if (legacyPreparationStage(job.stage)) return OriginYardTick.FAILED
+        renderFinery(care)
+        if (OriginAttractions.stable && care.stage == job.stage) {
+            care.approach?.tick(player, care.entity, job.stage == OriginOddJobStage.YARD_SADDLE)
+        }
         if (lesson) {
             if (care.stage != job.stage || job.yard?.routeIndex != care.lessonRouteIndex) return OriginYardTick.FAILED
             if (!mountedRider(care)) return remountLessonRider(care)
@@ -675,6 +731,7 @@ internal class OriginOddJobMountyard(
             leash(care, null)
             restoreNativeLead(care)
             dismount(care)
+            releaseFinery(care)
             restoreSaddle(care)
             releaseTies(care)
             releasePreparation(care)
@@ -817,6 +874,7 @@ internal class OriginOddJobMountyard(
             }
         }
         attempt("prop") { care.prop?.remove(); care.prop = null }
+        attempt("finery") { releaseFinery(care) }
         attempt("cross-ties") { releaseTies(care) }
         attempt("preparation-hold") { releasePreparation(care) }
         attempt("saddle") { restoreSaddle(care) }

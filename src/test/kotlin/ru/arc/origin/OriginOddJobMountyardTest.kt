@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.clearMocks
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
@@ -160,6 +161,41 @@ class OriginOddJobMountyardTest : StringSpec({
             released shouldBe 1
         }
     }
+    "Buran lowers his head after a quiet approach, accepts the bells and sheds only his own displays on revocation" {
+        mockkObject(OriginAttractions) {
+            every { OriginAttractions.stable } returns true
+            YardFixture(id = 422).use { f ->
+                every { f.player.hasLineOfSight(f.horse) } returns true
+                every { f.horse.getAttribute(Attribute.SCALE) } returns null
+                val job = f.prepareCare()
+                f.playerLocation = f.location.clone().add(1.0, 0.0, 0.0)
+                f.yard.fastenBells(f.player, job) shouldBe false
+                f.nativeSaddle.type shouldBe Material.AIR
+                f.yard.fastenBells(f.player, job.copy(id = UUID.randomUUID())) shouldBe false
+                repeat(6) {
+                    f.scheduler.tick(4)
+                    f.yard.tick(f.player, job, it * 200L) shouldBe OriginYardTick.WAITING
+                }
+                verify { anyConstructed<OriginSceneResources>().faceHorizontal(f.actor, any(), 34f) }
+                f.yard.fastenBells(f.player, job) shouldBe true
+                val deliver = f.sync(OriginOddJobStage.YARD_DELIVER)
+                f.nativeSaddle.type shouldBe Material.SADDLE
+                val attached = f.blocks.filter { it.isValid }
+                attached.size shouldBe originYardFineryPieces.size
+                attached.forEach { display ->
+                    verify(exactly = 1) { display.attachTo(f.horse, Vector(0.0, ORIGIN_YARD_HORSE_SEAT, 0.0)) }
+                    verify { display.isVisibleByDefault = true }
+                }
+                f.yard.tick(f.player, deliver, 1500) shouldBe OriginYardTick.WAITING
+                f.blocks.filter { it.isValid } shouldBe attached
+                f.yard.revoke(f.player.uniqueId, job.id)
+                f.blocks.none { it.isValid } shouldBe true
+                f.nativeSaddle shouldBe f.originalSaddle
+                f.scheduler.pendingCount() shouldBe 0
+            }
+        }
+    }
+
     "ordinary native saddle stays equipped through leading and riding then restores exact authored metadata automatically" {
         for (completed in listOf(false, true)) YardFixture(initialSaddle = Material.SADDLE).use { f ->
             f.nativeSaddle.type shouldBe Material.AIR

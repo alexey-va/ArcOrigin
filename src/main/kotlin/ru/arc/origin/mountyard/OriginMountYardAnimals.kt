@@ -13,7 +13,14 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
+import ru.arc.origin.OriginAttractions
 import ru.arc.origin.OriginServices
+import ru.arc.origin.greetingSound
+import ru.arc.origin.originYardReactions
+import ru.arc.origin.reaction
+import ru.arc.origin.recognizes
+import ru.arc.origin.remember
+import ru.arc.origin.rushingInYard
 import ru.arc.origin.api.ArcOriginNpcHolograms
 import ru.arc.logging.ArcLogging.warn
 import ru.arc.util.TextUtils
@@ -30,6 +37,7 @@ data class OriginMountYardAnimal(
     val friendlyLines: List<String>,
     val warningLines: List<String>,
     val annoyedSound: String,
+    val reactions: Map<String, String> = originYardReactions(npcId),
 ) {
     init {
         require(npcId > 0) { "Mount-yard animal NPC id must be positive" }
@@ -233,6 +241,9 @@ data class OriginMountYardAnimalsConfig(
                     friendlyLines = friendly,
                     warningLines = warning,
                     annoyedSound = section.string("annoyed-sound"),
+                    reactions = originYardReactions(npcId).mapValues { (key, fallback) ->
+                        section.stringOrNull("reactions.$key")?.takeIf(String::isNotBlank) ?: fallback
+                    },
                 )
             }
             require(animals.isNotEmpty()) { "origin mount-yard animals must not be empty" }
@@ -288,7 +299,17 @@ class OriginMountYardAnimals(
         val now = clock()
         when (val result = tracker.pet(player.uniqueId, animal.npcId, now)) {
             is OriginMountYardPetResult.Friendly -> {
-                present(player, npc, animal, animal.friendlyLines, now, annoyed = false)
+                if (OriginAttractions.stable && animal.reactions.isNotEmpty()) {
+                    val rushed = player.rushingInYard()
+                    val known = animal.recognizes(player)
+                    val line = when {
+                        rushed -> listOf(animal.reaction("startled"))
+                        known -> listOf(animal.reaction("greeting"))
+                        else -> animal.friendlyLines
+                    }
+                    if (!rushed && !known) animal.remember(player)
+                    present(player, npc, animal, line, now, annoyed = false, rushed = rushed)
+                } else present(player, npc, animal, animal.friendlyLines, now, annoyed = false)
                 runCatching { onFriendlyPet(player, npc) }
                     .onFailure { warn("ORIGIN_MOUNT_YARD pet callback failed npc={} player={}", npc.id, player.uniqueId, it) }
             }
@@ -351,6 +372,7 @@ class OriginMountYardAnimals(
         lines: List<String>,
         nowMillis: Long,
         annoyed: Boolean,
+        rushed: Boolean = false,
     ) {
         val line = lines[(nowMillis / 1_000L % lines.size).toInt()]
         val owner = "origin-mount-yard-animal:${player.uniqueId}:${npc.id}"
@@ -358,7 +380,10 @@ class OriginMountYardAnimals(
             player.sendActionBar(TextUtils.mm(line))
         }
         val location = npc.entity.location.clone().add(0.0, npc.entity.height.coerceAtLeast(1.0) * 0.8, 0.0)
-        if (annoyed) {
+        if (rushed) {
+            player.playSound(location, animal.greetingSound(), .45f, .72f)
+            player.spawnParticle(Particle.POOF, location, 2, .08, .04, .08, .01)
+        } else if (annoyed) {
             location.world.spawnParticle(Particle.ANGRY_VILLAGER, location, 4, 0.18, 0.12, 0.18, 0.01)
             playSound(location, animal.annoyedSound, 0.45f, 0.9f)
         } else {

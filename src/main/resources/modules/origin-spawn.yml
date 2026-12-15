@@ -378,12 +378,22 @@ auction-showcase:
     - { x: -64.5, y: 72.08, z: 2.5, yaw: 180 }
 
   text:
+    card: |-
+      <#f2c56a><name><#fff4d5><count>
+      <#e8dfd2><seller> <#ada9a2>· <#ffcd72><price><white><bold:false>💰</bold></white>
+      <#91d5f4>ПКМ <#dedbd6>лот  <#91d5f4>Shift+ПКМ <#dedbd6>осмотр
     listing: |-
       <#f2b84b><name>
       <#969696>Продавец: <seller>
       <#ffacd5>Цена: <price><white><bold:false>💰</bold></white>
 
   messages:
+    try-on: '<#f2c56a>Примерка <#dedbd6>· Shift+ПКМ — закрыть'
+    life-size: '<#f2c56a>Мебель 1:1 <#dedbd6>· Shift+ПКМ — закрыть'
+    inspect: '<#f2c56a>Осмотр <#dedbd6>· Shift+ПКМ — закрыть'
+    changed: '<#ffcd72>На витрине теперь другой лот'
+    empty: '<#dedbd6>На витрине пока нет лота'
+    preview-failed: '<#ff9f0f>Осмотр недоступен. ПКМ — открыть лот'
     stale: '<#ff9f0f>Лот уже недоступен — витрина обновлена'
     unavailable: '<#ff9f0f>Аукцион сейчас недоступен'
     failed: '<#ff9f0f>Не удалось открыть лот — попробуйте ещё раз'

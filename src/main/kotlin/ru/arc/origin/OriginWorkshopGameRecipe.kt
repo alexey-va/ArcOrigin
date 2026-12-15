@@ -71,6 +71,7 @@ internal fun originWorkshopGameRecipe(
     stock: OriginWorkshopPoint,
     rules: OriginWorkshopGameRules,
     workpieceRenderer: OriginWorkshopWorkpieceRenderer = OriginWorkshopWorkpieceRenderer.MODEL,
+    blueprints: Boolean = false,
 ): OriginWorkshopGameRecipe {
     fun point(x: Double, y: Double, z: Double) = OriginWorkshopPoint(x, y, z)
     fun interaction(
@@ -112,7 +113,9 @@ internal fun originWorkshopGameRecipe(
             val drillCenter = point(0.0, h + 0.14, -0.55)
             val drillLast = point(-drillHoleEdge, h + 0.14, -0.55)
             val drillControl = point(0.30, h + 0.58, -0.42)
-            val assembly = point(1.35, h + 0.035, -0.35)
+            // The physical board sits on the 0.07-block jig, with the legs on its upper face.
+            val assembly = point(1.35, if (blueprints) h + 0.07 + carpenterBoard.y / 2.0 else h + 0.035, -0.35)
+            val legY = if (blueprints) assembly.y + (carpenterBoard.y + leg.y) / 2.0 else h + 0.33
             val leftLeg = point(1.30, h + 0.07, 0.50)
             val rightLeg = point(1.75, h + 0.07, 0.50)
             val clampLeft = point(0.95, h + 0.35, -0.65)
@@ -133,9 +136,9 @@ internal fun originWorkshopGameRecipe(
                 interaction(OriginWorkshopGameStage.PICK_DRILLED_BOARD, OriginWorkshopGameAction.PICK_DRILLED_BOARD, drillLast, null, OriginWorkshopGameStage.CARRY_BOARD_TO_JIG),
                 interaction(OriginWorkshopGameStage.CARRY_BOARD_TO_JIG, OriginWorkshopGameAction.PLACE_JIG, assembly, null, OriginWorkshopGameStage.LEG_LEFT),
                 interaction(OriginWorkshopGameStage.LEG_LEFT, OriginWorkshopGameAction.PICK_LEFT_LEG, leftLeg, "leg-left", OriginWorkshopGameStage.CARRY_LEG_LEFT),
-                interaction(OriginWorkshopGameStage.CARRY_LEG_LEFT, OriginWorkshopGameAction.PLACE_LEFT_LEG, point(1.13, h + 0.33, -0.35), null, OriginWorkshopGameStage.LEG_RIGHT),
+                interaction(OriginWorkshopGameStage.CARRY_LEG_LEFT, OriginWorkshopGameAction.PLACE_LEFT_LEG, point(1.13, legY, -0.35), null, OriginWorkshopGameStage.LEG_RIGHT),
                 interaction(OriginWorkshopGameStage.LEG_RIGHT, OriginWorkshopGameAction.PICK_RIGHT_LEG, rightLeg, "leg-right", OriginWorkshopGameStage.CARRY_LEG_RIGHT),
-                interaction(OriginWorkshopGameStage.CARRY_LEG_RIGHT, OriginWorkshopGameAction.PLACE_RIGHT_LEG, point(1.57, h + 0.33, -0.35), null, OriginWorkshopGameStage.CLAMP_LEFT),
+                interaction(OriginWorkshopGameStage.CARRY_LEG_RIGHT, OriginWorkshopGameAction.PLACE_RIGHT_LEG, point(1.57, legY, -0.35), null, OriginWorkshopGameStage.CLAMP_LEFT),
                 interaction(OriginWorkshopGameStage.CLAMP_LEFT, OriginWorkshopGameAction.TIGHTEN_LEFT, clampLeft, "clamp-left", OriginWorkshopGameStage.CLAMPING_LEFT),
                 interaction(OriginWorkshopGameStage.CLAMP_RIGHT, OriginWorkshopGameAction.TIGHTEN_RIGHT, clampRight, "clamp-right", OriginWorkshopGameStage.CLAMPING_RIGHT),
             ).toMap()
@@ -192,7 +195,8 @@ internal fun originWorkshopGameRecipe(
                 interaction(OriginWorkshopGameStage.UPHOLSTER_START_SEWING_SECOND, OriginWorkshopGameAction.START_SEWING, sewingHandwheel, "sewing", OriginWorkshopGameStage.UPHOLSTER_SEWING_SECOND),
                 interaction(OriginWorkshopGameStage.UPHOLSTER_PICK_COVER, OriginWorkshopGameAction.PICK_SEWN_COVER, sewingEnd, null, OriginWorkshopGameStage.UPHOLSTER_PLACE_COVER),
                 interaction(OriginWorkshopGameStage.UPHOLSTER_PLACE_COVER, OriginWorkshopGameAction.PLACE_CUSHION_COVER, cushion, null, OriginWorkshopGameStage.UPHOLSTER_PICK_PADDING),
-                interaction(OriginWorkshopGameStage.UPHOLSTER_PICK_PADDING, OriginWorkshopGameAction.PICK_PADDING, point(stock.x + 0.62, stock.y, stock.z), "stock", OriginWorkshopGameStage.UPHOLSTER_PLACE_PADDING),
+                interaction(OriginWorkshopGameStage.UPHOLSTER_PICK_PADDING, OriginWorkshopGameAction.PICK_PADDING,
+                    point(stock.x + 0.62, stock.y, stock.z), if (blueprints) "padding" else "stock", OriginWorkshopGameStage.UPHOLSTER_PLACE_PADDING),
                 interaction(OriginWorkshopGameStage.UPHOLSTER_PLACE_PADDING, OriginWorkshopGameAction.PLACE_PADDING, padding, null, OriginWorkshopGameStage.UPHOLSTER_TUCK_NEAR),
                 interaction(OriginWorkshopGameStage.UPHOLSTER_TUCK_NEAR, OriginWorkshopGameAction.TUCK_PADDING_NEAR, cushionNear, null, OriginWorkshopGameStage.UPHOLSTER_TUCK_FAR),
                 interaction(OriginWorkshopGameStage.UPHOLSTER_TUCK_FAR, OriginWorkshopGameAction.TUCK_PADDING_FAR, cushionFar, null, OriginWorkshopGameStage.UPHOLSTER_FASTEN_LEFT),

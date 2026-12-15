@@ -107,6 +107,7 @@ internal fun originOddJobPropPieces(prop: OriginJobProp): List<OriginWorkshopWor
 
 /** The same three dimensions used by the forge rules change the actual crown and branches. */
 internal fun originOddJobForgePieces(work: OriginForgeWork, heated: Boolean): List<OriginWorkshopWorkpiecePiece> {
+    if (work.targeted) return originForgeForm(work, heated)
     if (work.product != OriginForgeProduct.HORSESHOE) return originForgeDetailPieces(work, heated)
     val iron = if (heated) Material.ORANGE_TERRACOTTA else work.metal.block()
     val crown = 0.22 + (work.shape[1] - 2) * 0.035
@@ -212,6 +213,7 @@ internal class OriginOddJobVisuals(
         var groundTarget = false
         var wallTarget = false
         var gearTarget = false
+        var hingeAngle = 0f
     }
 
     private var owner: PaperPacketDisplays? = null
@@ -234,6 +236,35 @@ internal class OriginOddJobVisuals(
 
     fun forgeProfile(player: Player, requestId: UUID, location: Location, work: OriginForgeWork, heated: Boolean) =
         profile(player, requestId, location, originOddJobForgePieces(work, heated), heated)
+
+    fun forgeAnvil(player: Player, requestId: UUID, location: Location, work: OriginForgeWork, ready: Boolean) {
+        val body = originForgeForm(work, heated = true)
+        val cues = when {
+            work.remainingStrikes == 0 -> originForgeGauge(work)
+            ready -> originForgeMarks(work)
+            else -> emptyList()
+        }
+        profile(player, requestId, location, body + cues, heated = true)
+        owned[player.uniqueId]?.prop?.pieces?.drop(body.size)?.forEach {
+            it.display?.brightness = Display.Brightness(15, 15)
+        }
+    }
+
+    fun swingHinge(player: Player, requestId: UUID, elapsed: Long) {
+        val state = owned[player.uniqueId]?.takeIf { it.requestId == requestId } ?: return
+        val prop = state.prop ?: return
+        val angle = originForgeHingeAngle(elapsed)
+        if (state.hingeAngle == angle) return
+        val base = prop.rotation
+        for (piece in prop.pieces) {
+            if (piece.geometry.center.x <= 0.0) continue
+            piece.display?.let {
+                it.interpolationDuration = 4
+                it.transformation = originForgeLeafTransform(piece.geometry, base, angle)
+            }
+        }
+        state.hingeAngle = angle
+    }
 
     fun forgeCarry(player: Player, requestId: UUID, work: OriginForgeWork, heated: Boolean) =
         profile(player, requestId, player.location, originOddJobForgePieces(work, heated), heated, carried = true)

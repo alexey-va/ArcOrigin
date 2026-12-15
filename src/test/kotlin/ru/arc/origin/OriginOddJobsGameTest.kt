@@ -1149,6 +1149,8 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
         every { yard.begin(any(), any(), any()) } returns true
         every { yard.sync(any(), any(), any(), any()) } returns true
         every { yard.readyForCare(any(), any()) } returns true
+        every { yard.bellHint(any(), any()) } returns null
+        every { yard.fastenBells(any(), any()) } returns true
         every { yard.readyForUntack(any(), any()) } returns true
         every { yard.tieStations(any(), any()) } answers { originYardTieTargets(secondArg()).map { it to tieStations[it] } }
         every { yard.station(any(), any()) } answers { originYardTieTargets(secondArg()).firstOrNull()?.let(tieStations::get) }
