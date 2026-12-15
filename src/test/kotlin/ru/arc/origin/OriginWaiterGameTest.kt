@@ -59,6 +59,19 @@ class OriginWaiterGameTest : StringSpec({
         f.game.isWorking(f.player.uniqueId) shouldBe false
     }
 
+    "the regular Mateo desk starts after confirmation with no sneak and no second prompt" {
+        f.moveTo(439)
+        f.player.isSneaking = false
+        f.game.hasSharedDesk(405) shouldBe false
+        f.game.hasSharedDesk(439) shouldBe true
+        f.game.atSharedDesk(f.player, 439, false)
+        f.scheduler.executeImmediate()
+        f.game.isWorking(f.player.uniqueId) shouldBe true
+        f.screens.isEmpty() shouldBe true
+        f.game.atSharedDesk(f.player, 439, false)
+        verify(exactly = 1) { f.rewards.status(f.player.uniqueId) }
+    }
+
     "staff click only explains work and explicit acceptance rechecks competing activity" {
         f.openStaff()
         f.game.isWorking(f.player.uniqueId) shouldBe false

@@ -5,9 +5,11 @@ forge: true
 stable: true
 auction: true
 workshop: true
-# ARC's furniture module displays the street studio on the lower road.
+job-desks: false
+# Inside the jobs guild. The wheel faces the carpet, away from the back wall.
 pottery:
   enabled: false
-  x: -30.5
-  y: 67.0
-  z: 9.0
+  facing: NORTH
+  x: 49.5
+  y: 72.0
+  z: 32.5

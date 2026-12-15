@@ -6,7 +6,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.FluidCollisionMode
-import org.bukkit.Material
+import org.bukkit.GameMode
 import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.World
@@ -59,6 +59,8 @@ internal object OriginCharmsModule : PluginModule {
         }
     }
 
+    fun available(): Boolean = game?.closed == false
+    fun start(player: Player): Boolean = game?.beginShift(player) == true
     fun isWorking(playerId: UUID) = game?.isWorking(playerId) == true
     fun stop(player: Player) = game?.stop(player) == true
 
@@ -79,26 +81,25 @@ internal class OriginCharmsGame(
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
 ) : Listener, AutoCloseable {
-    private class Shift(val player: Player, val scene: OriginCharmsScene) {
+    private class Shift(val player: Player, val scene: OriginJobScene) {
         val id = UUID.randomUUID()
-        val deck = CharmDeck()
+        val deck = OriginJobDeck(CharmOrder.entries)
         val bar = BossBar.bossBar(Component.empty(), 0f, BossBar.Color.PURPLE, BossBar.Overlay.PROGRESS)
         var case: OriginCharmsCase? = null
-        var lastTap = 0L
+        var lastTap = -100L
         var nextHint = 0L
         var finished = 0
         var creditedAt: Long? = null
         var trainingShown: Boolean? = null
     }
 
-    private val entrance = OriginCharmsScene(displays, world, layout, null)
     private val shifts = mutableMapOf<UUID, Shift>()
     private val separator = Component.text(" · ", NamedTextColor.GRAY)
     private var tick = 0L
-    private var closed = false
+    var closed = false
+        private set
 
     fun open() {
-        entrance.entrance { inHall(it) && !isWorking(it.uniqueId) }
         tasks.runTimer(layout.frame.toLong(), layout.frame.toLong()) {
             tick += layout.frame
             if (shifts.isEmpty()) return@runTimer
@@ -112,8 +113,8 @@ internal class OriginCharmsGame(
     fun isWorking(id: UUID) = id in shifts
     internal fun currentCase(id: UUID) = shifts[id]?.case
 
-    private fun inHall(player: Player) = !closed && player.world.uid == world.uid && player.isOnline && !player.isDead &&
-        layout.contains(player.location.charmPoint())
+    private fun inHall(player: Player) = !closed && player.isOnline && !player.isDead && player.gameMode != GameMode.SPECTATOR &&
+        player.world.uid == world.uid && layout.contains(player.location.jobPoint())
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
@@ -157,16 +158,15 @@ internal class OriginCharmsGame(
     }
 
     private fun click(player: Player): Boolean {
+        val shift = shifts[player.uniqueId] ?: return false
         if (!inHall(player)) return false
-        val shift = shifts[player.uniqueId]
-        if (shift != null && shift.lastTap == tick) return true // block event plus swing, in either order
+        if (shift.lastTap == tick) return true // block event plus swing, in either order
         val eye = player.eyeLocation
-        val from = eye.charmPoint()
+        val from = eye.jobPoint()
         val direction = eye.direction
-        val ray = CharmPoint(direction.x, direction.y, direction.z)
-        val frame = (shift?.scene ?: entrance).parts
-        val hit = frame.mapNotNull { part -> part.hit(from, ray, 4.5)?.let { part to it } }.minByOrNull { it.second }
-        val part = hit?.first ?: if (shift == null && captionHit(from, ray)) layout.bottlePart() else return false
+        val ray = JobPoint(direction.x, direction.y, direction.z)
+        val part = shift.scene.parts.mapNotNull { part -> part.hit(from, ray)?.let { part to it } }
+            .minByOrNull { it.second }?.first ?: return false
         // A forgiving click box cannot extend reach or make a wall transparent.
         val distance = (part.at - from).dot(ray)
         if (distance <= 0.0 || world.rayTraceBlocks(eye, direction, distance, FluidCollisionMode.NEVER, true) != null) return false
@@ -174,40 +174,33 @@ internal class OriginCharmsGame(
             player.sendActionBar(layout.line("approach"))
             return true
         }
-        if (shift == null) begin(player) else if (tick - shift.lastTap >= layout.clickGap) {
+        if (tick - shift.lastTap >= layout.clickGap) {
             shift.lastTap = tick
             guarded(shift) { tap(shift, part) }
         }
         return true
     }
 
-    private fun captionHit(eye: CharmPoint, ray: CharmPoint): Boolean {
-        val anchor = layout.bottle.offset(dy = layout.labelHeight)
-        return originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
-            anchor.x - .98, anchor.y - .06, anchor.z - .98,
-            anchor.x + .98, anchor.y + .34, anchor.z + .98,
-        ), 4.5) != null
-    }
-
-    private fun begin(player: Player) {
+    /** Called only by the master's confirmation. Reserve before checking the shared daily balance. */
+    fun beginShift(player: Player): Boolean {
         val id = player.uniqueId
-        if (busy(id)) {
-            player.sendActionBar(layout.line("busy"))
-            return
+        if (!inHall(player)) {
+            player.sendActionBar(layout.line("hall"))
+            return false
         }
-        val shift = Shift(player, OriginCharmsScene(displays, world, layout, id))
-        shift.lastTap = tick
+        if (isWorking(id) || busy(id)) {
+            player.sendActionBar(layout.line("busy"))
+            return false
+        }
+        val shift = Shift(player, OriginJobScene(displays, world, layout.frame, id))
         shifts[id] = shift
         guarded(shift) {
             player.sendActionBar(layout.line("pending"))
             pay.begin(player, shift.id, ready = {
                 guarded(shift) {
-                    if (!inHall(player) || !player.eyeLocation.charmPoint().near(layout.bottle, layout.reach)) {
+                    if (!inHall(player)) {
                         stop(player, silent = true)
-                        if (inHall(player)) player.sendActionBar(layout.line("approach"))
-                    } else if (busy(id)) {
-                        stop(player, silent = true)
-                        player.sendActionBar(layout.line("busy"))
+                        if (player.isOnline) player.sendActionBar(layout.line("hall"))
                     } else if (shift.case == null) {
                         next(shift)
                         player.showBossBar(shift.bar)
@@ -215,43 +208,45 @@ internal class OriginCharmsGame(
                 }
             }, refused = { if (shifts[id] === shift) stop(player, silent = true) })
         }
+        return shifts[id] === shift
     }
 
     private fun next(shift: Shift) {
         shift.creditedAt = null
-        val case = OriginCharmsCase(layout, shift.deck.draw())
+        val case = OriginCharmsCase(layout, shift.deck.draw(), shift.player.location.jobPoint())
         shift.case = case
         shift.trainingShown = null
         render(shift, case, true)
     }
 
-    private fun tap(shift: Shift, part: CharmPart) {
+    private fun tap(shift: Shift, part: JobPart) {
         val case = shift.case ?: return
         val player = shift.player
+        val at = part.at.inWorld(world)
         if (!case.tap(part.target ?: return)) {
-            if (case.stage == CharmStage.DOUBLES) {
-                player.sendActionBar(layout.line("wrong"))
+            if (case.stage == CharmStage.BOOK) {
+                player.sendActionBar(layout.line("wrong", order = case.order))
                 shift.nextHint = tick + 26
-                player.playSound(part.at.inWorld(world), Sound.BLOCK_AMETHYST_BLOCK_HIT, .38f, .65f)
+                player.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_HIT, .38f, .65f)
             }
             return
         }
-        if (case.stage == CharmStage.SEALED) {
+        if (case.stage == CharmStage.DELIVERED) {
             shift.finished++
             pay.completed(player.uniqueId, shift.id, case.id) { coins ->
                 if (shifts[player.uniqueId] === shift && shift.case === case && shift.creditedAt == null) {
                     shift.creditedAt = tick
-                    player.sendActionBar(if (coins == 0) layout.line("training") else layout.line("credited", coins))
+                    val message = if (coins == 0) layout.line("delivered").append(separator).append(layout.line("training"))
+                        else layout.line("credited", coins)
+                    player.sendActionBar(message)
                 }
             }
             if (shifts[player.uniqueId] !== shift) return
         }
-        val at = part.at.inWorld(world)
-        player.spawnParticle(Particle.END_ROD, at, 6, .13, .12, .13, .025)
-        player.playSound(at, when {
-            case.stage == CharmStage.SEALED -> Sound.BLOCK_ENCHANTMENT_TABLE_USE
-            part.material == Material.ENCHANTED_BOOK -> Sound.ITEM_BOOK_PAGE_TURN
-            else -> Sound.BLOCK_AMETHYST_BLOCK_CHIME
+        player.playSound(at, when (case.stage) {
+            CharmStage.LAPIS -> Sound.ITEM_BOOK_PAGE_TURN
+            CharmStage.ENCHANTING -> Sound.BLOCK_AMETHYST_BLOCK_CHIME
+            else -> Sound.ENTITY_ITEM_PICKUP
         }, .52f, 1.24f)
         render(shift, case, true)
     }
@@ -260,9 +255,10 @@ internal class OriginCharmsGame(
         val case = shift.case ?: return
         val player = shift.player
         val before = case.stage
-        val count = case.count
-        case.advance(player.location.charmPoint(), player.isSneaking)
-        if (case.stage == CharmStage.SEALED) {
+        val animate = case.animating
+        case.advance()
+        if (case.stage == CharmStage.DELIVERED) {
+            if (animate) shift.scene.show(case.parts())
             val receipt = shift.creditedAt
             if (receipt != null) {
                 if (tick - receipt >= layout.result) next(shift)
@@ -272,44 +268,50 @@ internal class OriginCharmsGame(
             }
             return
         }
-        if (before == CharmStage.TRACE && (count != case.count || before != case.stage)) {
-            player.playSound(player.location, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .45f, .95f + count * .18f)
-        } else if (before == CharmStage.THAW && before != case.stage) {
-            player.playSound(player.location, Sound.BLOCK_GLASS_BREAK, .4f, 1.45f)
+        if (before == CharmStage.ENCHANTING && case.stage == CharmStage.HANDOVER) {
+            val at = case.focus().inWorld(world)
+            player.spawnParticle(Particle.END_ROD, at, 7, .14, .14, .14, .022)
+            player.playSound(at, Sound.BLOCK_ENCHANTMENT_TABLE_USE, .56f, 1.15f)
         }
-        render(shift, case, before != case.stage)
+        render(shift, case, before != case.stage, animate)
     }
 
-    private fun render(shift: Shift, case: OriginCharmsCase, changed: Boolean) {
-        val parts = case.parts()
-        shift.scene.show(parts)
-        shift.bar.progress(case.progress)
-        if ((!changed && tick < shift.nextHint) || (case.stage == CharmStage.SEALED && shift.creditedAt != null)) return
+    private fun render(shift: Shift, case: OriginCharmsCase, changed: Boolean, animate: Boolean = false) {
+        if (changed || animate) {
+            shift.scene.show(case.parts())
+            shift.bar.progress(case.progress)
+        }
+        if (case.stage == CharmStage.DELIVERED) {
+            if (shift.creditedAt == null) shift.player.sendActionBar(layout.line("delivered"))
+            return
+        }
+        if (!changed && tick < shift.nextHint) return
         shift.nextHint = tick + 10
         val training = pay.training(shift.player.uniqueId)
         if (training != shift.trainingShown) {
             shift.trainingShown = training
-            val rate = if (training) layout.line("training") else layout.line("rate", pay.amount)
-            shift.bar.name(layout.line("count", shift.finished).append(separator).append(rate).append(separator).append(layout.line("exit")))
+            val order = layout.line("order-${case.order.key}")
+            shift.bar.name(if (training) layout.line("training").append(separator).append(order) else order)
         }
-        var cue = layout.line(case.stage.name.lowercase(), case.count)
-        val eye = shift.player.eyeLocation
-        val target = case.focus(parts, eye.charmPoint())
-        if (target != null) {
-            val delta = target - eye.charmPoint()
+        val key = if (case.stage == CharmStage.HANDOVER) "give-${case.order.key}" else case.stage.name.lowercase()
+        var cue = layout.line(key, order = case.order)
+        if (case.stage != CharmStage.ENCHANTING) {
+            val eye = shift.player.eyeLocation
+            val target = case.focus()
+            val delta = target - eye.jobPoint()
             val look = eye.direction
             val angle = atan2(look.z * delta.x - look.x * delta.z, look.x * delta.x + look.z * delta.z)
             val modifier = when {
-                case.stage != CharmStage.TRACE && case.stage != CharmStage.THAW && delta.dot(delta) < .6 -> "back"
+                delta.dot(delta) < .75 -> "back"
                 abs(angle) > 2.45 -> "behind"
                 angle > .8 -> "left"
                 angle < -.8 -> "right"
-                !eye.charmPoint().near(target, layout.reach) -> "approach"
+                !eye.jobPoint().near(target, layout.reach) -> "approach"
                 else -> null
             }
-            if (modifier != null) cue = cue.append(separator).append(layout.line(modifier))
+            if (modifier != null) cue = layout.line(modifier)
         }
-        shift.player.sendActionBar(cue)
+        shift.player.sendActionBar(cue.append(separator).append(layout.line("exit")))
     }
 
     private fun guarded(shift: Shift, action: () -> Unit) {
@@ -342,7 +344,6 @@ internal class OriginCharmsGame(
         try {
             shifts.values.toList().forEach { stop(it.player, silent = true) }
         } finally {
-            entrance.close()
             pay.close()
         }
     }

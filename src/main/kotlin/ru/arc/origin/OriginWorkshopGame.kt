@@ -468,6 +468,25 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         return true
     }
 
+    internal fun hasDesk() = owner != null && settings?.enabled == true && OriginAttractions.workshop
+
+    internal fun fromMaster(player: Player, guide: (Location) -> Unit) {
+        if (!hasDesk()) return
+        if (originBusyElsewhere(player.uniqueId)) {
+            player.sendActionBar(waiterText("Сначала заверши текущее поручение"))
+            return
+        }
+        session?.let { sendBusyFeedback(player, it.playerId); return }
+        reconcileIdleStation()
+        val point = idleTable?.let { OriginWorkshopTablesModule.pointAt(it, start) }
+        if (point == null || player.world.uid != point.world.uid) {
+            player.sendActionBar(waiterText("Станки заняты. Подойди, когда мастер уйдёт отдыхать"))
+            return
+        }
+        if (player.location.distanceSquared(point) <= SESSION_RANGE_SQUARED) startClick(player)
+        else guide(point)
+    }
+
     private fun startClick(player: Player) {
         if (player.uniqueId in pendingStatus) return
         val selectedTable = idleTable ?: return
@@ -590,7 +609,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     ) {
         val rules = settings?.rules ?: return
         if (OriginOddJobsModule.isWorking(player.uniqueId) || OriginDiningModule.isWaiterWorking(player.uniqueId) ||
-            OriginCharmsModule.isWorking(player.uniqueId)) {
+            OriginCharmsModule.isWorking(player.uniqueId) || OriginGuildModule.isWorking(player.uniqueId)) {
             player.sendActionBar(Component.text("Сначала заверши текущее поручение."))
             return
         }

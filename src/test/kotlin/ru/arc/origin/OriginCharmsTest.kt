@@ -15,6 +15,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.EnchantmentStorageMeta
 import org.bukkit.util.RayTraceResult
 import ru.arc.config.Config
 import ru.arc.core.LifecycleTaskScope
@@ -22,6 +23,7 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketItemDisplay
+import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -43,6 +45,8 @@ private fun charmConfig(): Config {
 class OriginCharmsTest : StringSpec({
     val layout = OriginCharmsLayout(charmConfig())
 
+    val reader = JobPoint(46.5, 71.0, -29.5)
+
     "disabled by default and restricted to the configured Spawn hall and its floor" {
         val spawn = charmConfig().apply { setBoolean("enabled", true) }
         val charms = charmConfig()
@@ -55,99 +59,177 @@ class OriginCharmsTest : StringSpec({
         spawn.setString("world", "world")
         charms.setString("world", "world")
         OriginCharmsModule.enabled(spawn, charms) shouldBe false
-        layout.contains(CharmPoint(45.5, 71.0, -25.5)) shouldBe false
-        layout.contains(layout.bottle.offset(dy = 5.0)) shouldBe false
-        layout.floor.forEach { point -> layout.contains(point) shouldBe true }
-        CharmStage.entries.forEach { layout.line(it.name.lowercase(), 99) }
+        layout.contains(JobPoint(45.5, 71.0, -25.5)) shouldBe false
+        layout.contains(layout.table.offset(dy = 5.0)) shouldBe false
+        layout.contains(JobPoint(48.5, 71.0, -28.7)) shouldBe true
+        layout.contains(reader) shouldBe true
     }
 
-    "each four incidents cover every problem without a repeated deal at cycle boundaries" {
-        val deck = CharmDeck(Random(19))
-        val incidents = List(400) { deck.draw() }
-        incidents.chunked(4).forEach { it.toSet() shouldBe CharmProblem.entries.toSet() }
-        incidents.zipWithNext().none { it.first == it.second } shouldBe true
+    "the queue cycles through the whole catalogue without repeating at a reshuffle" {
+        val deck = OriginJobDeck(CharmOrder.entries, Random(19))
+        val orders = List(100 * CharmOrder.entries.size) { deck.draw() }
+        orders.chunked(CharmOrder.entries.size).forEach { it.toSet() shouldBe CharmOrder.entries.toSet() }
+        orders.zipWithNext().none { it.first == it.second } shouldBe true
     }
 
-    "books are distinct targets and a wrong twin leaves both the clue and the score intact" {
-        val books = OriginCharmsCase(layout, CharmProblem.BOOKS)
-        books.tap(1) shouldBe true
-        books.tap(1) shouldBe false
-        books.parts().map { it.target } shouldBe listOf(0, 2)
-        books.tap(0)
-        books.tap(2)
-        books.stage shouldBe CharmStage.CATCH
-        val twins = OriginCharmsCase(layout, CharmProblem.DOUBLES)
-        twins.tap(0) shouldBe false
-        twins.count shouldBe 0
-        twins.parts().count { it.material == Material.NETHER_STAR } shouldBe 1
-        twins.tap(1)
-        twins.tap(2)
-        twins.stage shouldBe CharmStage.CATCH
-        for (case in listOf(books, twins)) {
-            case.tap(0) shouldBe true
-            case.stage shouldBe CharmStage.FLIGHT
-            case.tap(0) shouldBe false
-            repeat(40) { case.advance(layout.floor.first(), false) }
-            case.stage shouldBe CharmStage.SEAL
-            case.tap(0) shouldBe true
-            case.stage shouldBe CharmStage.SEALED
-            case.tap(0) shouldBe false
+    "three readable choices, only the requested book and lapis make the item ready for a manual handover" {
+        val random = Random(31)
+        val positions = mutableSetOf<Int>()
+        repeat(60) { index ->
+            val order = CharmOrder.entries[index % CharmOrder.entries.size]
+            val case = OriginCharmsCase(layout, order, reader, random)
+            positions += case.requested
+            val initial = case.parts()
+            val books = initial.filter { it.label != null }
+            books.size shouldBe 3
+            books.map { TextUtils.plain(checkNotNull(it.label)) }.toSet().size shouldBe 3
+            val eye = reader.offset(dy = 1.62)
+            for (book in books) {
+                val slot = checkNotNull(book.target)
+                val toCaption = book.at.offset(dy = .41) - eye
+                books.filter { it.hit(eye, toCaption, layout.reach) != null }.single() shouldBe book
+                if (slot != case.requested) case.tap(slot) shouldBe false
+            }
+            case.parts() shouldBe initial
+            case.tap(CHARM_LAPIS) shouldBe false
+            case.tap(case.requested) shouldBe true
+            case.tap(case.requested) shouldBe false
+            case.parts().none { it.label != null } shouldBe true
+            val chosen = case.parts().single { it.material == Material.ENCHANTED_BOOK }
+            chosen.at shouldBe books[case.requested].at
+            case.advance()
+            val inTransit = case.parts().single { it.key == chosen.key }
+            case.tap(CHARM_LAPIS) shouldBe true
+            case.parts().single { it.key == chosen.key }.at shouldBe inTransit.at
+            case.stage shouldBe CharmStage.ENCHANTING
+            repeat((layout.transfer - 1) / layout.frame) {
+                case.advance()
+                case.tap(CHARM_ITEM) shouldBe false
+                case.parts().none { it.target != null } shouldBe true
+            }
+            case.advance()
+            repeat(50) { case.advance() }
+            case.stage shouldBe CharmStage.HANDOVER
+            case.parts().single { it.target == CHARM_ITEM }.material shouldBe order.material
+            case.tap(case.requested) shouldBe false
+            case.tap(CHARM_ITEM) shouldBe true
+            case.stage shouldBe CharmStage.DELIVERED
+            case.tap(CHARM_ITEM) shouldBe false
+        }
+        positions shouldBe setOf(0, 1, 2)
+    }
+
+    "each display book stores the actual enchantment that appears on its finished tool" {
+        CharmFixture(layout).use {
+            failOnUnsupportedMockBukkitOperation {
+                for (order in CharmOrder.entries) {
+                    val book = order.bookStack()
+                    val enchant = order.enchantment()
+                    (book.itemMeta as EnchantmentStorageMeta).storedEnchants shouldBe mapOf(enchant to 1)
+                    val result = order.finishedStack()
+                    result.type shouldBe order.material
+                    result.enchantments shouldBe mapOf(enchant to 1)
+                    layout.line("order-${order.key}")
+                    layout.line("give-${order.key}")
+                }
+            }
         }
     }
 
-    "only actual footfalls advance the trail and only nearby crouching melts ice" {
-        val trace = OriginCharmsCase(layout, CharmProblem.TRACE, layout.floor)
-        val ice = OriginCharmsCase(layout, CharmProblem.FROST, layout.floor)
-        val origin = layout.floor[0]
-        repeat(90) {
-            trace.advance(origin, false)
-            ice.advance(layout.floor[1], true)
-        }
-        trace.count shouldBe 1
-        trace.tap(0) shouldBe false
-        layout.floor.drop(1).forEach { trace.advance(it, false) }
-        trace.stage shouldBe CharmStage.CATCH
-        ice.stage shouldBe CharmStage.EMBER
-        ice.tap(0)
-        repeat(90) {
-            ice.advance(layout.floor[1], false)
-            ice.advance(origin, true)
-        }
-        ice.count shouldBe 0
-        repeat((layout.melt - 1) / layout.frame) { ice.advance(layout.floor[1], true) }
-        ice.stage shouldBe CharmStage.THAW
-        ice.advance(layout.floor[1], true)
-        ice.stage shouldBe CharmStage.CATCH
-    }
-
-    "admission rechecks distance and stale replies cannot resurrect a cancelled shift" {
+    "only the master's confirmation can start a shift and delayed replies cannot resurrect one" {
         CharmFixture(layout).use { f ->
-            f.aim(layout.bottle)
-            f.world.obstruction = RayTraceResult(f.player.eyeLocation.toVector().add(f.player.eyeLocation.direction))
+            f.aim(layout.table)
             f.swing() shouldBe false
-            f.world.obstruction = null
+            f.handles.isEmpty() shouldBe true
             f.busy = true
-            f.swing() shouldBe true
-            f.game.isWorking(f.id) shouldBe false
+            f.game.beginShift(f.player) shouldBe false
             f.busy = false
-            f.swing() shouldBe true
-            f.game.isWorking(f.id) shouldBe true
+            f.game.beginShift(f.player) shouldBe true
+            f.game.beginShift(f.player) shouldBe false
             val stale = f.admit
-            f.player.teleport(layout.floor[1].inWorld(f.world))
+            f.player.teleport(layout.table.offset(dy = 5.0).inWorld(f.world))
             stale(10)
             f.game.isWorking(f.id) shouldBe false
-            f.aim(layout.bottle)
-            f.swing() shouldBe true
+            f.game.beginShift(f.player) shouldBe false
+            f.aim(layout.table)
+            f.game.beginShift(f.player) shouldBe true
             stale(10)
             f.game.currentCase(f.id) shouldBe null
             f.swap(false) shouldBe true
             f.admit(10)
             f.game.isWorking(f.id) shouldBe false
-            f.swing() shouldBe true
-            f.player.teleport(layout.bottle.offset(dy = 5.0).inWorld(f.world))
+            f.handles.isEmpty() shouldBe true
+            f.game.beginShift(f.player) shouldBe true
+            f.player.teleport(layout.table.offset(dy = 5.0).inWorld(f.world))
             f.swap(false) shouldBe false
             f.game.isWorking(f.id) shouldBe false
             verify(exactly = 3) { f.pay.finish(f.id, any()) }
+        }
+    }
+
+    "looking at Iris after confirmation gives one direction, then the book prompt when facing the table" {
+        CharmFixture(layout).use { f ->
+            f.aim(JobPoint(48.5, 72.5, -28.7))
+            f.player.gameMode = GameMode.SPECTATOR
+            f.game.beginShift(f.player) shouldBe false
+            f.player.gameMode = GameMode.ADVENTURE
+            f.game.beginShift(f.player) shouldBe true
+            f.admit(10)
+            val order = checkNotNull(f.game.currentCase(f.id)).order
+            fun lastCue() = generateSequence { f.player.nextActionBar() }.map(TextUtils::plain).last()
+            lastCue() shouldBe "Стол слева · F — выход"
+            f.aim(layout.table)
+            f.clock.tick(12)
+            lastCue() shouldBe "ЛКМ по книге «${layout.text.getValue("book-${order.key}")}» · F — выход"
+            f.game.stop(f.player) shouldBe true
+        }
+    }
+
+    "two workers can use the same table without sharing displays, state or receipts" {
+        CharmFixture(layout).use { f ->
+            val first = f.start()
+            val split = f.handles.size
+            val other = f.otherPlayer()
+            f.game.beginShift(other) shouldBe true
+            f.admit(10)
+            val second = checkNotNull(f.game.currentCase(other.uniqueId))
+            (first.id == second.id) shouldBe false
+            val otherDisplays = f.handles.drop(split)
+            otherDisplays.isNotEmpty() shouldBe true
+            f.complete(first)
+            f.swap(false) shouldBe true
+            f.game.currentCase(other.uniqueId) shouldBe second
+            second.stage shouldBe CharmStage.BOOK
+            f.paid shouldBe listOf(first.id)
+            for (display in otherDisplays) {
+                verify(exactly = 1) { display.showTo(other.uniqueId) }
+                verify(exactly = 0) { display.showTo(f.id) }
+                verify(exactly = 0) { display.remove() }
+            }
+            f.game.stop(other) shouldBe true
+            otherDisplays.forEach { display -> verify(exactly = 1) { display.remove() } }
+        }
+    }
+
+    "a wall or a distant click cannot choose a book and a wrong choice preserves the same order" {
+        CharmFixture(layout).use { f ->
+            val case = f.start()
+            val book = case.parts().single { it.target == case.requested }
+            f.aim(book.at)
+            f.world.obstruction = RayTraceResult(f.player.eyeLocation.toVector().add(f.player.eyeLocation.direction))
+            f.swing() shouldBe false
+            f.world.obstruction = null
+            val eye = f.player.eyeLocation.jobPoint()
+            val behind = eye - (book.at - eye) * .38
+            f.aim(book.at, behind.offset(dy = -1.62))
+            f.swing() shouldBe true
+            case.stage shouldBe CharmStage.BOOK
+            f.aim(case.parts().first { it.target != null && it.target != case.requested }.at)
+            f.swing() shouldBe true
+            case.stage shouldBe CharmStage.BOOK
+            f.paid.isEmpty() shouldBe true
+            f.complete(case)
+            f.paid shouldBe listOf(case.id)
         }
     }
 
@@ -155,19 +237,15 @@ class OriginCharmsTest : StringSpec({
         CharmFixture(layout).use { f ->
             lateinit var receipt: (Int) -> Unit
             every { f.pay.completed(any(), any(), any(), any()) } answers { receipt = arg(3) }
-            every { f.pay.amount } returns 20
-            f.aim(layout.bottle)
-            f.swing() shouldBe true
-            f.admit(1)
-            val case = checkNotNull(f.game.currentCase(f.id))
+            val case = f.start()
             f.complete(case)
             f.clock.tick(90)
-            case.stage shouldBe CharmStage.SEALED
+            case.stage shouldBe CharmStage.DELIVERED
             while (f.player.nextActionBar() != null) { /* discard the task prompts */ }
             every { f.pay.training(f.id) } returns true
             receipt(20)
             receipt(20)
-            TextUtils.plain(checkNotNull(f.player.nextActionBar())) shouldBe "За дело +20💰 к смене"
+            TextUtils.plain(checkNotNull(f.player.nextActionBar())) shouldBe "Заказ передан · +20💰 к смене"
             f.player.nextActionBar() shouldBe null
             f.clock.tick(10)
             f.game.currentCase(f.id) shouldBe case
@@ -176,8 +254,8 @@ class OriginCharmsTest : StringSpec({
             bar().contains("Тренировка") shouldBe true
             every { f.pay.training(f.id) } returns false
             f.clock.tick(12)
-            bar().contains("20💰 за дело") shouldBe true
-            f.player.teleport(layout.bottle.offset(dy = 5.0).inWorld(f.world))
+            bar().contains("Тренировка") shouldBe false
+            f.player.teleport(layout.table.offset(dy = 5.0).inWorld(f.world))
             f.clock.tick(layout.frame.toLong())
             f.game.isWorking(f.id) shouldBe false
             f.player.bossBars.isEmpty() shouldBe true
@@ -185,15 +263,11 @@ class OriginCharmsTest : StringSpec({
         }
     }
 
-    "plain F can end the shift during a pending receipt and a later callback cannot start another case" {
+    "plain F works during a pending receipt and a later callback cannot start another order" {
         CharmFixture(layout).use { f ->
             lateinit var receipt: (Int) -> Unit
             every { f.pay.completed(any(), any(), any(), any()) } answers { receipt = arg(3) }
-            f.aim(layout.bottle)
-            f.swing() shouldBe true
-            f.admit(1)
-            f.complete(checkNotNull(f.game.currentCase(f.id)))
-            f.game.currentCase(f.id)?.stage shouldBe CharmStage.SEALED
+            f.complete(f.start())
             f.swap(false) shouldBe true
             receipt(20)
             f.clock.tick(40)
@@ -203,29 +277,27 @@ class OriginCharmsTest : StringSpec({
         }
     }
 
-    "ordinary and Creative players can complete all four cases, keep their hands and leave at once" {
+    "ordinary and Creative players complete every order with private props and keep both hands intact" {
         for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) CharmFixture(layout).use { f ->
             failOnUnsupportedMockBukkitOperation {
                 f.player.gameMode = mode
-                f.aim(layout.bottle.offset(dy = layout.labelHeight + .12))
-                f.swing() shouldBe true
-                f.admit(10)
-                val initial = mutableSetOf<CharmStage>()
-                repeat(4) { index ->
+                val held = ItemStack(Material.LAPIS_LAZULI, 3)
+                val off = ItemStack(Material.BOOK, 2)
+                f.player.inventory.setItemInMainHand(held)
+                f.player.inventory.setItemInOffHand(off)
+                f.start()
+                val seen = mutableSetOf<CharmOrder>()
+                repeat(CharmOrder.entries.size) { index ->
                     val case = checkNotNull(f.game.currentCase(f.id))
-                    initial += case.stage
+                    seen += case.order
                     f.complete(case)
                     f.paid.size shouldBe index + 1
                     f.paid.last() shouldBe case.id
                     f.clock.tick(layout.result + 3L)
-                    (f.game.currentCase(f.id)?.id != case.id) shouldBe true
+                    (f.game.currentCase(f.id)?.order != case.order) shouldBe true
                 }
-                initial.size shouldBe 4
-                f.paid.toSet().size shouldBe 4
-                val held = ItemStack(Material.DIAMOND, 3)
-                val off = ItemStack(Material.BOOK, 2)
-                f.player.inventory.setItemInMainHand(held)
-                f.player.inventory.setItemInOffHand(off)
+                seen shouldBe CharmOrder.entries.toSet()
+                f.paid.toSet().size shouldBe CharmOrder.entries.size
                 f.swap(true) shouldBe false
                 f.game.isWorking(f.id) shouldBe true
                 f.swap(false) shouldBe true
@@ -234,7 +306,7 @@ class OriginCharmsTest : StringSpec({
                 f.game.isWorking(f.id) shouldBe false
                 f.swap(false) shouldBe false
                 f.game.stop(f.player) shouldBe false
-                f.handles.drop(1).forEach { display ->
+                f.handles.forEach { display ->
                     verify(exactly = 1) { display.isVisibleByDefault = false }
                     verify(exactly = 1) { display.showTo(f.id) }
                     verify(exactly = 1) { display.remove() }
@@ -263,6 +335,7 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
     init {
         every { renderer.spawnItem(any(), any()) } answers { mockk<PacketItemDisplay>(relaxed = true).also(handles::add) }
         every { renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true).also(handles::add) }
+        every { renderer.spawnText(any(), any()) } answers { mockk<PacketTextDisplay>(relaxed = true).also(handles::add) }
         every { pay.begin(any(), any(), any(), any()) } answers { admit = thirdArg() }
         every { pay.completed(any(), any(), any(), any()) } answers {
             paid.add(thirdArg())
@@ -271,10 +344,19 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
         game.open()
     }
 
-    fun aim(at: CharmPoint) {
-        val feet = Location(world, at.x, 71.0, at.z + if (at.z < -30) 1.65 else -1.65)
+    fun aim(at: JobPoint, from: JobPoint = JobPoint(46.5, 71.0, -29.5)) {
+        val feet = from.inWorld(world)
         feet.direction = at.inWorld(world).toVector().subtract(feet.toVector().setY(feet.y + player.eyeHeight))
         player.teleport(feet)
+    }
+
+    fun otherPlayer() = paper.server.addPlayer().also { it.teleport(player.location) }
+
+    fun start(): OriginCharmsCase {
+        aim(layout.table)
+        game.beginShift(player) shouldBe true
+        admit(10)
+        return checkNotNull(game.currentCase(id))
     }
 
     fun swing() = PlayerArmSwingEvent(player, EquipmentSlot.HAND).also(game::onSwing).isCancelled
@@ -286,31 +368,19 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
     }
 
     fun complete(case: OriginCharmsCase) {
-        repeat(20) {
+        for (target in listOf(case.requested, CHARM_LAPIS, CHARM_ITEM)) {
             clock.tick(layout.clickGap.toLong())
             check(game.currentCase(id) === case)
-            val goal = case.focus(case.parts(), player.eyeLocation.charmPoint())
-            when (case.stage) {
-                CharmStage.TRACE -> player.teleport(checkNotNull(goal).inWorld(world))
-                CharmStage.THAW -> {
-                    player.teleport(checkNotNull(goal).offset(dx = .75).inWorld(world))
-                    player.isSneaking = true
-                    clock.tick(layout.melt.toLong())
-                    player.isSneaking = false
-                }
-                CharmStage.FLIGHT -> clock.tick(layout.flight.toLong())
-                CharmStage.SEALED -> return
-                else -> {
-                    aim(checkNotNull(goal))
-                    val event = PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null,
-                        world.getBlockAt(45, 70, -30), BlockFace.UP, EquipmentSlot.HAND)
-                    event.isCancelled = true
-                    game.onInteract(event)
-                    swing() shouldBe true
-                }
-            }
+            if (case.stage == CharmStage.ENCHANTING) clock.tick(layout.transfer.toLong())
+            val part = case.parts().single { it.target == target }
+            aim(if (part.label == null) part.at else part.at.offset(dy = .41))
+            val event = PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null,
+                world.getBlockAt(45, 70, -30), BlockFace.UP, EquipmentSlot.HAND)
+            event.isCancelled = true
+            game.onInteract(event)
+            swing() shouldBe true
         }
-        error("Unable to complete ${case.stage}")
+        case.stage shouldBe CharmStage.DELIVERED
     }
 
     override fun close() {

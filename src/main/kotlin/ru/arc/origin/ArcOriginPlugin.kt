@@ -207,6 +207,7 @@ open class ArcOriginPlugin : JavaPlugin() {
             OriginAmbientScenesModule, OriginFurnitureWorkshopModule, OriginWorkshopGame, OriginSlimefunWorkshopModule,
             OriginSlimefunTerminalModule,
             OriginTrainingDummyModule, OriginMountYardModule, OriginOddJobsModule, OriginCharmsModule,
+            OriginGuildModule, OriginJobDesks,
         )
         ModuleRegistry.initAll()
         commandService = OriginCommandService().also {

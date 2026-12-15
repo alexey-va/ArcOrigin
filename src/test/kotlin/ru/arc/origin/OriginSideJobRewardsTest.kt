@@ -20,6 +20,35 @@ import java.util.logging.Level
 import java.util.logging.Logger
 
 class OriginSideJobRewardsTest : StringSpec({
+    "a guild delivery and an enchantment draw from the same UTC allowance" {
+        SideJobRewardFixture(OriginSideJobRewardPolicy(dailyOrderLimit = 1)).use { f ->
+            val actor = mockk<org.bukkit.entity.Player>(relaxed = true)
+            every { actor.uniqueId } returns f.playerId
+            every { actor.isOnline } returns true
+            val amounts = mutableListOf<Int>()
+            fun open(kind: OriginSideJobKind, shift: UUID, expected: Int): OriginCharmPay {
+                val cash = OriginCharmPay(f.rewards, LifecycleTaskScope(f.scheduler), { f.now }, { null }, kind = kind)
+                cash.begin(actor, shift, { it shouldBe expected }, { error("shift rejected") })
+                f.scheduler.executeImmediate()
+                cash.completed(f.playerId, shift, UUID.randomUUID(), amounts::add)
+                return cash
+            }
+            val guild = open(OriginSideJobKind.GUILD, f.shiftId, 1)
+            f.ackCredit()
+            guild.finish(f.playerId, f.shiftId)
+            f.finishPayment()
+            f.record()!!.receipt!!.kind shouldBe OriginSideJobKind.GUILD
+            val next = UUID.randomUUID()
+            val charms = open(OriginSideJobKind.CHARMS, next, 0)
+            charms.finish(f.playerId, next)
+            amounts shouldBe listOf(20, 0)
+            f.record()!!.count shouldBe 1
+            f.amounts shouldBe listOf(20.0)
+            guild.close()
+            charms.close()
+        }
+    }
+
     "charm cases continue for free after the shared quota and resume across the UTC boundary" {
         SideJobRewardFixture(OriginSideJobRewardPolicy(dailyOrderLimit = 2)).use { f ->
             val actor = mockk<org.bukkit.entity.Player>(relaxed = true)

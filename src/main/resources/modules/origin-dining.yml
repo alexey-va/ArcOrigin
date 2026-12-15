@@ -1,7 +1,8 @@
 # ARC owns the interactive meals in both Origin restaurants.
 
 waiter-game:
-  # Mateo also buys food on ordinary right-click. Both venues share the reward quota.
+  # With job-desks, the normal click at Mateo goes through the shared contract/shift menu.
+  # Keep the direct waiter listener sneak-only so it does not swallow the Citizens click.
   venue-ids: [brewery, restaurant]
   venues:
     brewery:
@@ -88,7 +89,7 @@ waiter-game:
     title: "Смена · {venue}"
     venue-brewery: "Трактир"
     venue-restaurant: "Ресторан"
-    shift-introduction: "Принимай заказы, подавай блюда и мой посуду. Следующий шаг подскажут подсветка и полоса сверху."
+    shift-introduction: "Прими заказ у гостя, приготовь и принеси блюдо. В конце вымой посуду."
     label-duration: "Смена"
     duration: "{minutes} минут"
     label-pay: "За полный заказ"

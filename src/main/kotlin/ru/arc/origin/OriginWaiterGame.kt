@@ -169,10 +169,8 @@ internal fun waiterScreen(
 ): PaperDialogScreen {
     val available = shift == null && notice == null && status != null && status.available && !status.unresolved &&
         status.remainingOrders > 0
-    fun button(id: String, key: String, color: Int, action: () -> Unit = {}) = PaperDialogButton(
-        id = PaperDialogActionId.of(id), label = waiterText(config.line(key), TextColor.color(color)),
-        width = 155, closeDialogBeforeAction = true, onClick = { action() },
-    )
+    fun button(id: String, key: String, color: Int, action: () -> Unit = {}) =
+        originEntryButton(id, config.line(key), color, action)
     val rows = if (shift == null) buildList {
         add(waiterText(config.line("label-duration")) to waiterText(config.line("duration", "minutes" to config.shiftMillis / 60_000)))
         add(waiterText(config.line("label-pay")) to waiterText(config.line("pay", "amount" to amount), TextColor.color(0x9BD48D)))
@@ -192,15 +190,14 @@ internal fun waiterScreen(
     return PaperDialogScreen(
         id = "dining.waiter.${venue.id}",
         title = waiterText(config.line("title", "venue" to config.line("venue-${venue.id}")), TextColor.color(0xFFB277)),
-        body = buildList {
-            if (shift == null) add(PaperDialogBody(waiterText(config.line("shift-introduction")), width = 310))
+        body = if (shift == null) originEntryBody(config.line("shift-introduction"), rows, listOfNotNull(state, receipt?.let {
+            config.line("last-shift", "count" to it.shift.completedOrders, "amount" to it.shift.earnedAmount)
+        })) else buildList {
             add(DialogTables.filledBody(
                 rows = rows.map { (label, value) -> listOf(label, value) },
                 headers = null, width = 310, columnWeights = listOf(1, 1),
             ))
             state?.let { add(PaperDialogBody(waiterText(it), width = 310)) }
-            if (shift == null && receipt != null) add(PaperDialogBody(waiterText(config.line("last-shift",
-                "count" to receipt.shift.completedOrders, "amount" to receipt.shift.earnedAmount)), width = 310))
         },
         buttons = buildList {
             if (available) add(button("waiter_start", "start-shift", 0x9BD48D, start))
@@ -251,7 +248,8 @@ internal class OriginWaiterGame(
         quests = ArcOriginPlugin.instance.questProgress),
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val otherWork: (UUID) -> Boolean = { OriginOddJobsModule.isWorking(it) || OriginWorkshopGame.isWorking(it) || OriginCharmsModule.isWorking(it) },
+    private val otherWork: (UUID) -> Boolean = { OriginOddJobsModule.isWorking(it) || OriginWorkshopGame.isWorking(it) ||
+        OriginCharmsModule.isWorking(it) || OriginGuildModule.isWorking(it) },
     private val stations: OriginWaiterStations = OriginWaiterStations(),
     private val mealDisplay: (OriginWaiterTarget) -> ItemDisplay? = { null },
     private val brawl: OriginWaiterBrawl? = null,
@@ -307,6 +305,21 @@ internal class OriginWaiterGame(
                 (tickets.isEmpty() || tickets.any { it.stage != OriginWaiterStage.PAYOUT }) &&
                     tickets.size < capacity(session, tickets) && tickets.size < session.remaining
             }
+    }
+
+    val shiftMinutes get() = config.shiftMillis / 60_000L
+    fun hasSharedDesk(npcId: Int) = !closed && config.venues.any { it.staffId == npcId && it.sneakOnly }
+
+    /** The shared restaurant card occupies the ordinary click. The legacy sneak shortcut remains valid. */
+    fun atSharedDesk(player: Player, npcId: Int, working: Boolean) {
+        val venue = config.venues.firstOrNull { it.staffId == npcId && it.sneakOnly } ?: return
+        if (closed || !near(player, npcId) || isWorking(player.uniqueId) != working) return
+        val current = sessions[player.uniqueId]
+        if (current != null && current.venue.id != venue.id) { feedback(player, "other-venue"); return }
+        if (current == null) status(player, venue, start = true) else {
+            OriginMenus.beginDialogFlow(player)
+            show(player, venue)
+        }
     }
 
     fun interact(player: Player, npcId: Int): Boolean {

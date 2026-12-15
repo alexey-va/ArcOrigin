@@ -124,11 +124,12 @@ class OriginOddJobsSurfaceTest : StringSpec({
         }
         originOddJobGuide(config, job.copy(stage = OriginOddJobStage.YARD_WATER), 45_000) shouldContain "Буран"
     }
-    "stable guidance uses an ordinary saddle and automatic completion after the ride" {
+    "stable introduction names the tasks and guidance explains the saddle and wait for the rider" {
         val config=oddJobTestConfig()
         val introduction=config.line("mountyard.introduction", "amount" to 20)
-        introduction.lowercase() shouldContain "у каждого конюха свой комплект"
-        introduction shouldContain "поручение завершится автоматически"
+        introduction shouldContain "подготовь лошадь к выезду"
+        config.line("guide.yard-tack") shouldContain "Возьми седло со стойки"
+        config.line("guide.yard-handed") shouldContain "дождись возвращения"
         for(key in listOf("mountyard.introduction", "guide.yard-tack", "guide.yard-saddle", "guide.yard-handed")) {
             val line=config.line(key).lowercase()
             listOf("вальтрап", "стремен", "уздеч", "рассёд", "рассед").forEach { line.contains(it) shouldBe false }
@@ -155,9 +156,9 @@ class OriginOddJobsSurfaceTest : StringSpec({
                 body shouldContain "Обычное"
                 body shouldContain "поручение"
                 body shouldContain "12 из 100 поручений"
-                body shouldContain "Обычное принятое поручение приносит 20"
+                body shouldContain "Накорми лошадей"
                 body shouldContain "50💰 за весь заказ"
-                body shouldContain "развязка снимется сама"
+                (screen.body.first().let { plain(it.text) }.length < 180) shouldBe true
             } else body shouldContain "За поручение"
             screen.buttons.map { it.id.value } shouldBe listOf("odd_job_start", "odd_job_later")
             plain(screen.buttons.first().label) shouldBe "Выйти на смену"

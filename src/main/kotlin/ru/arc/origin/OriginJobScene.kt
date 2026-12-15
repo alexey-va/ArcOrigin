@@ -1,0 +1,155 @@
+package ru.arc.origin
+
+import net.kyori.adventure.text.Component
+import org.bukkit.Color
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.inventory.ItemStack
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PacketItemDisplay
+import ru.arc.paper.display.PaperPacketDisplays
+import java.util.UUID
+import kotlin.random.Random
+
+/** Visit every customer once per round and keep round boundaries free of repeats. */
+internal class OriginJobDeck<T : Any>(private val orders: List<T>, private val random: Random = Random.Default) {
+    private val bag = mutableListOf<T>()
+    private var last: T? = null
+
+    fun draw(): T {
+        if (bag.isEmpty()) {
+            bag.addAll(orders.shuffled(random))
+            if (bag.last() == last) bag.add(0, bag.removeLast())
+        }
+        return bag.removeLast().also { last = it }
+    }
+}
+
+internal typealias JobPoint = OriginWorkshopVec3
+
+internal fun JobPoint.offset(dx: Double = 0.0, dy: Double = 0.0, dz: Double = 0.0) =
+    JobPoint(x + dx, y + dy, z + dz)
+
+internal fun JobPoint.near(other: JobPoint, distance: Double) = (this - other).let { it.dot(it) <= distance * distance }
+internal fun JobPoint.inWorld(world: World) = Location(world, x, y, z)
+internal fun Location.jobPoint() = JobPoint(x, y, z)
+
+/** Packet pose and hit target share the same centre. Short labels are also clickable. */
+internal data class JobPart(
+    val key: String,
+    val at: JobPoint,
+    val material: Material,
+    val width: Double,
+    val height: Double = width,
+    val depth: Double = 0.0,
+    val angle: Double = 0.0,
+    val glow: Int? = null,
+    val target: Int? = null,
+    val label: Component? = null,
+    val item: (() -> ItemStack)? = null,
+) {
+    val block get() = depth > 0.0
+    fun stack() = item?.invoke() ?: ItemStack(material)
+
+    fun hit(eye: JobPoint, ray: JobPoint, reach: Double = 4.5): Double? {
+        if (target == null) return null
+        val r = if (label == null) width * .54 + .10 else .37
+        val y = if (label == null) height * .54 + .10 else .37
+        val z = if (block) depth * .54 + .10 else r
+        return originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
+            at.x - r, at.y - y, at.z - z, at.x + r, at.y + if (label == null) y else .54, at.z + z,
+        ), reach)
+    }
+}
+
+/** A single worker owns all props and captions. No world blocks, native hitboxes or dropped items. */
+internal class OriginJobScene(
+    private val renderer: PaperPacketDisplays,
+    private val world: World,
+    private val frameTicks: Int,
+    private val viewer: UUID,
+) : AutoCloseable {
+    private val displays = mutableMapOf<String, PacketDisplay>()
+    var parts = emptyList<JobPart>()
+        private set
+
+    private fun <T : PacketDisplay> T.privatePart(key: String): T {
+        displays[key] = this
+        isVisibleByDefault = false
+        showTo(viewer)
+        brightness = Display.Brightness(15, 15)
+        viewRange = 14f / 64f
+        return this
+    }
+
+    private fun label(part: JobPart) {
+        val at = part.at.offset(dy = .24).inWorld(world)
+        val label = renderer.spawnText(at, checkNotNull(part.label)).privatePart("label-${part.key}")
+        label.billboard = Display.Billboard.VERTICAL
+        label.isShadowed = true
+        label.backgroundColor = Color.fromARGB(186, 30, 18, 40)
+        label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(.52f), Quaternionf())
+    }
+
+    fun show(frame: List<JobPart>) {
+        for (old in parts) {
+            val next = frame.firstOrNull { it.key == old.key }
+            if (next == null || next.block != old.block) displays.remove(old.key)?.remove()
+            if (old.label != null && old.label != next?.label) displays.remove("label-${old.key}")?.remove()
+        }
+        for (part in frame) {
+            val before = parts.firstOrNull { it.key == part.key }
+            if (before == part) continue
+            val at = part.at.inWorld(world)
+            val display = displays[part.key] ?: run {
+                val created = if (part.block) renderer.spawnBlock(at, part.material.createBlockData())
+                    else renderer.spawnItem(at, part.stack())
+                created.privatePart(part.key)
+                if (created is PacketItemDisplay) {
+                    created.billboard = Display.Billboard.CENTER
+                    created.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+                }
+                created.teleportDuration = frameTicks
+                created.interpolationDuration = frameTicks
+                created
+            }
+            if (before != null && part.block == before.block) {
+                if (before.at != part.at) display.teleport(at)
+                if (before.material != part.material || before.item != part.item) {
+                    if (display is PacketItemDisplay) display.itemStack = part.stack()
+                    if (display is PacketBlockDisplay) display.blockData = part.material.createBlockData()
+                }
+            }
+            if (part.label != null) {
+                if (before?.label != part.label) label(part)
+                else if (before.at != part.at) displays["label-${part.key}"]?.teleport(part.at.offset(dy = .24).inWorld(world))
+            }
+            if (before == null || before.block != part.block || before.glow != part.glow) {
+                display.isGlowing = part.glow != null
+                display.glowColorOverride = part.glow?.let(Color::fromRGB)
+            }
+            val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), if (part.block) part.depth.toFloat() else 1f)
+            val rotation = Quaternionf()
+            val origin = Vector3f()
+            if (part.block) {
+                rotation.rotateY(part.angle.toFloat())
+                rotation.transform(origin.set(scale).mul(-.5f))
+            } else rotation.rotateZ(part.angle.toFloat())
+            display.transformation = Transformation(origin, rotation, scale, Quaternionf())
+        }
+        parts = frame
+    }
+
+    override fun close() {
+        displays.values.forEach(PacketDisplay::remove)
+        displays.clear()
+        parts = emptyList()
+    }
+}

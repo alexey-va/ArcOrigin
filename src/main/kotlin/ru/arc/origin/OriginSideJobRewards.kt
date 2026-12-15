@@ -24,7 +24,7 @@ import java.util.logging.Logger
 /** Audit attribution only; every kind shares the same quota and request identities. */
 internal enum class OriginSideJobKind(val auditPrefix: String) {
     WAITER("arc-restaurant-waiter"), MOUNTYARD("arc-mountyard-job"), FORGE("arc-forge-job"), AUCTION("arc-auction-job"),
-    CHARMS("arc-charms-job"),
+    CHARMS("arc-charms-job"), GUILD("arc-guild-job"),
 }
 
 internal data class SideJobRewardStatus(val available: Boolean, val remainingOrders: Int,

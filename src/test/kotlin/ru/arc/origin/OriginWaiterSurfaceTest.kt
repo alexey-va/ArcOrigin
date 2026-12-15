@@ -35,7 +35,7 @@ class OriginWaiterSurfaceTest : StringSpec({
         val text = screen.body.joinToString("\n") { plain(it.text) }
         text shouldContain "10 минут"
         text shouldContain "20💰"
-        text shouldContain "Принимай заказы"
+        text shouldContain "Прими заказ у гостя"
         screen.body.flatMap { components(it.text) }.filter { plain(it) == "💰" }
             .forEach { it.color() shouldBe NamedTextColor.WHITE }
     }

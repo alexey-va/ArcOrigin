@@ -1,53 +1,53 @@
-# Enabled only on Spawn, alongside origin-spawn.yml. All positions are authored
-# absolute anchors on Yarina's floor. Never search upwards for a surface here.
+# The private table stands on Yarina's floor beside the stairs, to the right of Kaspar.
+# Only the Spawn override enables this job alongside origin-spawn.yml.
 enabled: false
 world: rc_origin_spawn
 hall:
   min: '40.90,70.82,-34.85'
   max: '51.25,72.85,-26.02'
-  bottle: '47.60,72.40,-29.85'
-  # Three open aisles plus a turning point. Avoid the desks, the shelves and
-  # the actors at (45.47,-32.59) and (48.50,-28.70).
-  floor:
-    - '43.65,71.00,-28.12'
-    - '42.55,71.00,-32.25'
-    - '47.92,71.00,-32.24'
-    - '45.67,71.00,-29.64'
-  reach: 3.25
-  step-radius: 0.88
-  heat-radius: 1.55
-  label-height: 0.47
+  table: '47.55,71.00,-32.20'
+  reach: 3.75
 timing:
   frame-ticks: 2
-  float-ticks: 54
-  melt-ticks: 42
-  flight-ticks: 16
-  result-ticks: 23
+  transfer-ticks: 20
+  result-ticks: 24
   click-gap-ticks: 4
 text:
-  name: '<#f6c3ff>Ловец сбежавших чар'
-  start: '<#ffe096>ЛКМ <white>по флакону'
+  hall: '<yellow>Вернись в Палату чар к Ирис'
   busy: '<yellow>Сначала закончи другую смену'
   pending: '<gray>Открываю смену… <white>F <gray>— выход'
   failed: '<yellow>Смена закрыта. Попробуй ещё раз'
-  stop: '<#d5e9ff>Смена окончена <gray>· <white>Дел за смену — {n}'
-  exit: '<gray>F <white>— выход'
-  count: '<#dfbaff>Поймано <white>{n}'
-  rate: '<#ffc975>{n}<white>💰 <gray>за дело'
+  stop: '<#d5e9ff>Смена окончена <gray>· <white>Заказов выполнено — {n}'
+  exit: '<white>F <gray>— выход'
   training: '<#b1e6ff>Тренировка'
-  books: '<#ffe096>ЛКМ <white>по летающим книгам <#e7c7ff>{n}/3'
-  doubles: '<#ffe096>ЛКМ <white>по двойникам без звезды <#e7c7ff>{n}/2'
-  wrong: '<yellow>Это настоящие чары. Ищи двойника без звезды'
-  trace: '<white>Наступай на <#87f9ef>следы невидимки <#e7c7ff>{n}/4'
-  ember: '<#ffe096>ЛКМ <white>по угольку'
-  thaw: '<white>Присядь у льда и держи <#ffe096>Shift <#e7c7ff>{n}%'
-  catch: '<white>Поймай осколок <#ffe096>ЛКМ'
-  flight: '<#dbb8ff>Чары летят к флакону'
-  seal: '<white>Запечатай чары <#ffe096>ЛКМ <white>по флакону'
-  sealed: '<#9ef4bd>Чары пойманы'
-  credited: '<#9ef4bd>За дело +{n}<white>💰 <gray>к смене'
-  approach: '<yellow>Подойди ближе'
+  label: '<#ffe7ae>{book}'
+  book: '<#ffe096>ЛКМ <white>по книге «{book}»'
+  wrong: '<yellow>Нужна книга «{book}». Выбери её ЛКМ'
+  lapis: '<#ffe096>ЛКМ <white>по лазуриту — зачаруй вещь'
+  enchanting: '<#e7c7ff>Переносим чары из книги…'
+  delivered: '<#9ef4bd>Заказ передан'
+  credited: '<#9ef4bd>Заказ передан <gray>· <#ffc975>+{n}<white>💰</white> <gray>к смене'
+  approach: '<yellow>Подойди к столу у лестницы'
   back: '<yellow>Отступи на шаг'
-  left: '<#96dcff>слева'
-  right: '<#96dcff>справа'
-  behind: '<#96dcff>сзади'
+  left: '<#96dcff>Стол слева'
+  right: '<#96dcff>Стол справа'
+  behind: '<#96dcff>Стол за спиной'
+
+  book-fisher: 'Приманка'
+  order-fisher: '<#e7c7ff>Рыбак <gray>· <white>Зачаруй удочку на приманку'
+  give-fisher: '<#ffe096>ЛКМ <white>по удочке — отдай рыбаку'
+  book-miner: 'Удача'
+  order-miner: '<#e7c7ff>Шахтёр <gray>· <white>Зачаруй кирку на удачу'
+  give-miner: '<#ffe096>ЛКМ <white>по кирке — отдай шахтёру'
+  book-shepherd: 'Прочность'
+  order-shepherd: '<#e7c7ff>Пастух <gray>· <white>Зачаруй ножницы на прочность'
+  give-shepherd: '<#ffe096>ЛКМ <white>по ножницам — отдай пастуху'
+  book-diver: 'Подводник'
+  order-diver: '<#e7c7ff>Ныряльщик <gray>· <white>Наложи «Подводник» на шлем'
+  give-diver: '<#ffe096>ЛКМ <white>по шлему — отдай ныряльщику'
+  book-courier: 'Невесомость'
+  order-courier: '<#e7c7ff>Гонец <gray>· <white>Зачаруй ботинки на невесомость'
+  give-courier: '<#ffe096>ЛКМ <white>по ботинкам — отдай гонцу'
+  book-farmer: 'Эффективность'
+  order-farmer: '<#e7c7ff>Фермер <gray>· <white>Зачаруй мотыгу на эффективность'
+  give-farmer: '<#ffe096>ЛКМ <white>по мотыге — отдай фермеру'

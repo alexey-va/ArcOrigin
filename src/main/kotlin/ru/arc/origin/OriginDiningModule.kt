@@ -127,6 +127,10 @@ object OriginDiningModule : PluginModule, Listener {
         service = null
     }
 
+    internal fun waiterMinutes() = service?.waiterMinutes() ?: 10L
+    internal fun hasWaiterDesk(npcId: Int) = service?.hasWaiterDesk(npcId) == true
+    internal fun atWaiterDesk(player: Player, npcId: Int, working: Boolean) = service?.atWaiterDesk(player, npcId, working)
+
     internal fun isWaiterWorking(playerId: UUID): Boolean = service?.isWaiterWorking(playerId) == true
 
     /** Null means that the native service is not active in this runtime. */
@@ -2012,6 +2016,10 @@ private class OriginDiningService : AutoCloseable {
     }
 
     fun cancelWaiterJob(player: Player, reason: String) = waiterGame.stop(player.uniqueId, reason)
+
+    fun waiterMinutes() = waiterGame.shiftMinutes
+    fun hasWaiterDesk(npcId: Int) = waiterGame.hasSharedDesk(npcId)
+    fun atWaiterDesk(player: Player, npcId: Int, working: Boolean) = waiterGame.atSharedDesk(player, npcId, working)
 
     fun isWaiterWorking(playerId: UUID): Boolean = waiterGame.isWorking(playerId)
 

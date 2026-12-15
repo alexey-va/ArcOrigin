@@ -160,6 +160,7 @@ internal class OriginOddJobsGame(
     private val release: (OriginSceneLease) -> Unit = OriginAmbientScenesModule::releaseWorksite,
     private val otherWork: (UUID) -> String? = { playerId -> when {
         OriginCharmsModule.isWorking(playerId) -> "charms-active"
+        OriginGuildModule.isWorking(playerId) -> "guild-active"
         OriginWorkshopGame.isWorking(playerId) -> "workshop-active"
         OriginDiningModule.isWaiterWorking(playerId) -> "waiter-active"
         else -> null
