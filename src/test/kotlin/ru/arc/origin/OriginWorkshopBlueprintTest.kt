@@ -10,13 +10,10 @@ class OriginWorkshopBlueprintTest : FreeSpec({
         OriginWorkshopFabric.entries.map { OriginWorkshopBlueprint(wood, it) }
     }
 
-    "all four benches offer the same plans and mention the curtain only when theatre is on" {
-        OriginWorkshopFabric.STARS.variant shouldBe 0
-        OriginWorkshopFabric.WAVE.variant shouldBe 1
+    "all four benches offer the same plans" {
         for (role in OriginWorkshopTableRole.entries) {
-            val screen = originWorkshopBlueprintScreen(role, theatre = true) { error("must wait for a click") }
-            val local = originWorkshopBlueprintScreen(role, theatre = false) { error("must wait for a click") }
-            local.body shouldBe listOf(screen.body.first(), screen.body.last())
+            val screen = originWorkshopBlueprintScreen(role) { error("must wait for a click") }
+            screen.body.size shouldBe 2
             screen.columns shouldBe 2
             screen.buttons.map { it.id.value } shouldBe listOf(
                 "workshop_oak_stars", "workshop_oak_wave", "workshop_dark_oak_stars", "workshop_dark_oak_wave",

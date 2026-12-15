@@ -122,7 +122,7 @@ class OriginForgeAnvilTest : StringSpec({
     }
 
     "ordinary and Creative players can strike the right rivet first, inspect, quench and hand in one order" {
-        mockkObject(OriginAttractions, OriginTheatre)
+        mockkObject(OriginAttractions)
         try {
             every { OriginAttractions.forge } returns true
             for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) OddJobsFixture().use { f ->
@@ -166,13 +166,12 @@ class OriginForgeAnvilTest : StringSpec({
                     f.clickNpc(349, sneaking = false)
                     f.payments.single().kind shouldBe OriginSideJobKind.FORGE
                     f.payments.single().id shouldBe initial.id
-                    verify(exactly = 0) { OriginTheatre.credit(f.player.uniqueId, TheatreCraft.HINGE) }
                     repeat(2) { f.payments.single().callback(SideJobRewardOutcome.CREDITED) }
-                    verify(exactly = 1) { OriginTheatre.credit(f.player.uniqueId, TheatreCraft.HINGE) }
+                    f.actionBars().count { "Поручение принято" in it } shouldBe 1
                 }
             }
         } finally {
-            unmockkObject(OriginAttractions, OriginTheatre)
+            unmockkObject(OriginAttractions)
         }
     }
 })

@@ -484,7 +484,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         // No station, gift or quota is reserved while the player is reading the plans.
         val opened = generation
         OriginMenus.beginDialogFlow(player)
-        OriginMenus.openDialog(player, originWorkshopBlueprintScreen(recipe.role, OriginTheatre.enabled) { plan ->
+        OriginMenus.openDialog(player, originWorkshopBlueprintScreen(recipe.role) { plan ->
             if (opened != generation || !OriginAttractions.workshop || !player.isOnline) return@originWorkshopBlueprintScreen
             val station = OriginWorkshopTablesModule.pointAt(selectedTable, start)
             if (session != null || OriginFurnitureWorkshopModule.availablePlayerTable() != selectedTable ||
@@ -589,7 +589,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         blueprint: OriginWorkshopBlueprint?,
     ) {
         val rules = settings?.rules ?: return
-        if (OriginOddJobsModule.isWorking(player.uniqueId) || OriginDiningModule.isWaiterWorking(player.uniqueId)) {
+        if (OriginOddJobsModule.isWorking(player.uniqueId) || OriginDiningModule.isWaiterWorking(player.uniqueId) ||
+            OriginCharmsModule.isWorking(player.uniqueId)) {
             player.sendActionBar(Component.text("Сначала заверши текущее поручение."))
             return
         }
@@ -1571,8 +1572,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
                 val next = if (player.hasPermission(WORKSHOP_COOLDOWN_BYPASS)) "Можно сразу начать новую сборку."
                     else "Новую сборку можно начать через 24 часа."
                 val plan = active.blueprint
-                val result = if (plan == null) "Мебель готова и добавлена в инвентарь." else {
-                    OriginTheatre.contribute(player, TheatreCraft.CURTAIN, plan.fabric.variant)
+                val result = if (plan == null) {
+                    "Мебель готова и добавлена в инвентарь."
+                } else {
                     "${active.recipe.role.projectName} для города · ${plan.name}\n  В инвентаре — случайный подарок мастерской."
                 }
                 player.sendMessage(Component.text("\n  $result\n  $next\n"))

@@ -251,7 +251,7 @@ internal class OriginWaiterGame(
         quests = ArcOriginPlugin.instance.questProgress),
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val otherWork: (UUID) -> Boolean = { OriginOddJobsModule.isWorking(it) || OriginWorkshopGame.isWorking(it) },
+    private val otherWork: (UUID) -> Boolean = { OriginOddJobsModule.isWorking(it) || OriginWorkshopGame.isWorking(it) || OriginCharmsModule.isWorking(it) },
     private val stations: OriginWaiterStations = OriginWaiterStations(),
     private val mealDisplay: (OriginWaiterTarget) -> ItemDisplay? = { null },
     private val brawl: OriginWaiterBrawl? = null,
@@ -690,7 +690,6 @@ internal class OriginWaiterGame(
                     session.shift = session.shift.record(job.id, rewards.amount, job.quality)
                     session.remaining = (session.remaining - 1).coerceAtLeast(0)
                     session.retryAt = 0
-                    if (job.restaurant && job.target.venueId == "restaurant") OriginTheatre.credit(playerId, TheatreCraft.MEAL)
                     player?.let {
                         feedback(it, "order-credited", "amount" to session.shift.earnedAmount, "count" to session.shift.completedOrders)
                         it.playSound(it.location, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 0.45f, 1.15f)

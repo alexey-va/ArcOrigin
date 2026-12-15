@@ -20,6 +20,102 @@ import java.util.logging.Level
 import java.util.logging.Logger
 
 class OriginSideJobRewardsTest : StringSpec({
+    "charm cases continue for free after the shared quota and resume across the UTC boundary" {
+        SideJobRewardFixture(OriginSideJobRewardPolicy(dailyOrderLimit = 2)).use { f ->
+            val actor = mockk<org.bukkit.entity.Player>(relaxed = true)
+            every { actor.uniqueId } returns f.playerId
+            every { actor.isOnline } returns true
+            val cash = OriginCharmPay(f.rewards, LifecycleTaskScope(f.scheduler), { f.now }, { null })
+            val amounts = mutableListOf<Int>()
+            var left = -1
+            cash.begin(actor, f.shiftId, { left = it }, { error("shift rejected") })
+            f.scheduler.executeImmediate()
+            left shouldBe 2
+            repeat(2) {
+                cash.completed(f.playerId, f.shiftId, UUID.randomUUID(), amounts::add)
+                f.ackCredit()
+            }
+            cash.training(f.playerId) shouldBe true
+            repeat(200) { cash.completed(f.playerId, f.shiftId, UUID.randomUUID(), amounts::add) }
+            amounts shouldBe listOf(20, 20) + List(200) { 0 }
+            f.record()!!.count shouldBe 2
+            f.redis.writes.size shouldBe 0
+            f.now += 86_400_000
+            cash.training(f.playerId) shouldBe false
+            cash.completed(f.playerId, f.shiftId, UUID.randomUUID(), amounts::add)
+            f.ackCredit()
+            amounts.last() shouldBe 20
+            f.record()!!.count shouldBe 1
+            f.amounts shouldBe emptyList()
+            cash.finish(f.playerId, f.shiftId)
+            cash.finish(f.playerId, f.shiftId)
+            f.finishPayment()
+            f.amounts shouldBe listOf(60.0)
+            f.record()!!.receipt!!.kind shouldBe OriginSideJobKind.CHARMS
+            cash.close()
+        }
+    }
+
+    "yesterday's training status cannot disable a new paid UTC day while opening the shift" {
+        SideJobRewardFixture(OriginSideJobRewardPolicy(dailyOrderLimit = 1)).use { f ->
+            val actor = mockk<org.bukkit.entity.Player>(relaxed = true)
+            every { actor.uniqueId } returns f.playerId
+            every { actor.isOnline } returns true
+            val cash = OriginCharmPay(f.rewards, LifecycleTaskScope(f.scheduler), { f.now }, { null })
+            f.seed(SideJobRewardRecord(f.now / 86_400_000, 1, f.now, listOf(UUID.randomUUID().toString()), false))
+            var left = -1
+            cash.begin(actor, f.shiftId, { left = it }, { error("shift rejected") })
+            f.now += 86_400_000
+            f.scheduler.executeImmediate() // deliver the previous day's status
+            f.scheduler.executeImmediate() // deliver the refreshed status
+            left shouldBe 1
+            cash.training(f.playerId) shouldBe false
+            cash.completed(f.playerId, f.shiftId, UUID.randomUUID()) { it shouldBe 20 }
+            f.ackCredit()
+            cash.finish(f.playerId, f.shiftId)
+            f.finishPayment()
+            f.amounts shouldBe listOf(20.0)
+            cash.close()
+        }
+    }
+
+    "station recovery leaves a live charm shift alone and its own recovery settles it once" {
+        SideJobRewardFixture().use { f ->
+            f.rewards.credit(OriginSideJobKind.CHARMS, f.playerId, f.shiftId, UUID.randomUUID(), 100, f.results::add)
+            f.ackCredit()
+            f.owner().use { peer ->
+                peer.recover(OriginOddJobKind.entries.map { it.rewardKind }.toSet())
+                repeat(3) { f.scheduler.executeImmediate() }
+                f.redis.writes.size shouldBe 0
+                f.record()!!.earnings!!.kind shouldBe OriginSideJobKind.CHARMS
+                peer.recover(setOf(OriginSideJobKind.CHARMS))
+                repeat(3) { f.scheduler.executeImmediate() }
+                f.finishPayment()
+                f.amounts shouldBe listOf(20.0)
+            }
+        }
+    }
+
+    "leaving the hall while a sealed case is saving cannot lose or duplicate its pay" {
+        SideJobRewardFixture().use { f ->
+            val actor = mockk<org.bukkit.entity.Player>(relaxed = true)
+            every { actor.uniqueId } returns f.playerId
+            every { actor.isOnline } returns true
+            val cash = OriginCharmPay(f.rewards, LifecycleTaskScope(f.scheduler), { f.now }, { null })
+            cash.begin(actor, f.shiftId, {}, { error("shift rejected") })
+            f.scheduler.executeImmediate()
+            val caseId = UUID.randomUUID()
+            cash.completed(f.playerId, f.shiftId, caseId) { error("retired screen must not advance") }
+            cash.finish(f.playerId, f.shiftId)
+            cash.completed(f.playerId, f.shiftId, caseId) { error("stale case") }
+            f.ackCredit()
+            f.finishPayment()
+            f.amounts shouldBe listOf(20.0)
+            f.record()!!.receipt!!.orders shouldBe listOf(caseId.toString())
+            cash.close()
+        }
+    }
+
     "completed mountyard orders freeze twenty or fifty once and settle the full earned amount" {
         for (variant in OriginOddJobVariant.entries.filter { it.kind == OriginOddJobKind.MOUNTYARD }) SideJobRewardFixture().use { f ->
             val order = UUID.randomUUID()

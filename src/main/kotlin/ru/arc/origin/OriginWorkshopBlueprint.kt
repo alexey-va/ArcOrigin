@@ -17,10 +17,10 @@ internal enum class OriginWorkshopWood(
 }
 
 internal enum class OriginWorkshopFabric(
-    val variant: Int, val title: String, val motif: String, val wool: Material, val trim: Material, val color: Int,
+    val title: String, val motif: String, val wool: Material, val trim: Material, val color: Int,
 ) {
-    STARS(0, "вишнёвая", "звёзды", Material.RED_WOOL, Material.RED_TERRACOTTA, 0xFFA3AC),
-    WAVE(1, "бирюзовая", "волна", Material.CYAN_WOOL, Material.CYAN_TERRACOTTA, 0x85DFD4),
+    STARS("вишнёвая", "звёзды", Material.RED_WOOL, Material.RED_TERRACOTTA, 0xFFA3AC),
+    WAVE("бирюзовая", "волна", Material.CYAN_WOOL, Material.CYAN_TERRACOTTA, 0x85DFD4),
 }
 
 internal val OriginWorkshopTableRole.projectName: String
@@ -31,7 +31,7 @@ internal val OriginWorkshopTableRole.projectName: String
         OriginWorkshopTableRole.FINISHER -> "Ширма"
     }
 
-/** A visual commission for the theatre. No item or entitlement is derived from these choices. */
+/** The blueprint controls the workpiece appearance. The gift is drawn separately. */
 internal data class OriginWorkshopBlueprint(val wood: OriginWorkshopWood, val fabric: OriginWorkshopFabric) {
     val name get() = "${wood.title} · ${fabric.motif}"
 
@@ -60,7 +60,7 @@ internal data class OriginWorkshopBlueprint(val wood: OriginWorkshopWood, val fa
 }
 
 internal fun originWorkshopBlueprintScreen(
-    role: OriginWorkshopTableRole, theatre: Boolean, choose: (OriginWorkshopBlueprint) -> Unit,
+    role: OriginWorkshopTableRole, choose: (OriginWorkshopBlueprint) -> Unit,
 ): PaperDialogScreen {
     fun text(line: String, color: Int = 0xE8DFD2) =
         Component.text(line, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
@@ -70,12 +70,11 @@ internal fun originWorkshopBlueprintScreen(
     return PaperDialogScreen(
         id = "workshop.blueprints",
         title = text("Чертежи · ${role.projectName} для города", 0xFFB277),
-        body = buildList {
-            add(PaperDialogBody(text("Вишнёвая ткань со звёздами", OriginWorkshopFabric.STARS.color)
-                .append(text(" или ")).append(text("бирюзовая с волной", OriginWorkshopFabric.WAVE.color)), 310))
-            if (theatre) add(PaperDialogBody(text("Узор последнего заказа украсит занавес театра."), 310))
-            add(PaperDialogBody(text("Тебе в подарок — случайная мебель."), 310))
-        },
+        body = listOf(
+            PaperDialogBody(text("Вишнёвая ткань со звёздами", OriginWorkshopFabric.STARS.color)
+                .append(text(" или ")).append(text("бирюзовая с волной", OriginWorkshopFabric.WAVE.color)), 310),
+            PaperDialogBody(text("Тебе в подарок — случайная мебель."), 310),
+        ),
         columns = 2,
         buttons = options.map { plan ->
             PaperDialogButton(

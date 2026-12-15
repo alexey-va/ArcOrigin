@@ -206,7 +206,7 @@ open class ArcOriginPlugin : JavaPlugin() {
             OriginSpawnModule, OriginPortalsModule, OriginWorkshopTablesModule, OriginDiningModule,
             OriginAmbientScenesModule, OriginFurnitureWorkshopModule, OriginWorkshopGame, OriginSlimefunWorkshopModule,
             OriginSlimefunTerminalModule,
-            OriginTrainingDummyModule, OriginMountYardModule, OriginOddJobsModule,
+            OriginTrainingDummyModule, OriginMountYardModule, OriginOddJobsModule, OriginCharmsModule,
         )
         ModuleRegistry.initAll()
         commandService = OriginCommandService().also {
@@ -240,6 +240,7 @@ open class ArcOriginPlugin : JavaPlugin() {
             "modules/origin-mount-yard.yml",
             "modules/origin-mount-care.yml",
             "modules/origin-odd-jobs.yml",
+            "modules/origin-charms.yml",
             "modules/origin-side-job-rewards.yml",
             "modules/origin-dining.yml",
             "modules/origin-scenes.yml",

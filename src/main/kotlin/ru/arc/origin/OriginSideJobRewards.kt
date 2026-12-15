@@ -24,6 +24,7 @@ import java.util.logging.Logger
 /** Audit attribution only; every kind shares the same quota and request identities. */
 internal enum class OriginSideJobKind(val auditPrefix: String) {
     WAITER("arc-restaurant-waiter"), MOUNTYARD("arc-mountyard-job"), FORGE("arc-forge-job"), AUCTION("arc-auction-job"),
+    CHARMS("arc-charms-job"),
 }
 
 internal data class SideJobRewardStatus(val available: Boolean, val remainingOrders: Int,
@@ -114,6 +115,7 @@ internal class OriginSideJobRewards(
     private val quests: OriginQuestProgress? = null,
 ) : AutoCloseable {
     val amount: Int get() = policy.rewardPerOrder
+    val dailyLimit: Int get() = policy.dailyOrderLimit
     fun amountFor(variant: OriginOddJobVariant): Int = policy.amountFor(variant)
     private val codec = sideJobRewardCodec()
     private val updater = redis?.let { RedisHashUpdater(it, SIDE_JOB_REWARD_KEY, codec, 12) }

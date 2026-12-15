@@ -5,29 +5,9 @@ forge: true
 stable: true
 auction: true
 workshop: true
-theatre:
-  enabled: true
-  # The first show starts on the hour. The interval must divide 60.
-  interval-minutes: 10
-  show-seconds: 24
-  frame-ticks: 3
-  audience-blocks: 24
-  # The front of a model looks south at yaw 0.
-  stage: { x: -30.5, y: 67.0, z: 9.0, yaw: -90 }
-  lantern: { x: -37.5, y: 71.0, z: -3.5, yaw: 0 }
-  flower: { x: -37.5, y: 71.0, z: 4.5, yaw: 180 }
-  text:
-    title: 'Бродячий театр'
-    play: 'Лисёнок и последняя звезда'
-    lantern: 'Звёздный фонарь'
-    flower: 'Ночной сад'
-    route: 'Фургон у клумбы под стеной аукциона'
-    vote-hint: 'ПКМ · Выбрать финал'
-    programme: 'ПКМ · Афиша'
-    residents: 'К началу спектакля горожане закончат оставшиеся дела.'
-    poll: 'Выбери фонарь или цветок у входа на аукцион.'
-    voted: 'Твой выбор'
-    meal: 'Ужин для труппы · ресторан'
-    hinge: 'Ремонт фургона · кузня'
-    horse: 'Подготовка лошади · конюшня'
-    curtain: 'Занавес · мебельный завод'
+# ARC's furniture module displays the street studio on the lower road.
+pottery:
+  enabled: false
+  x: -30.5
+  y: 67.0
+  z: 9.0

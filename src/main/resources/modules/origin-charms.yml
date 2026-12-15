@@ -1,0 +1,53 @@
+# Enabled only on Spawn, alongside origin-spawn.yml. All positions are authored
+# absolute anchors on Yarina's floor. Never search upwards for a surface here.
+enabled: false
+world: rc_origin_spawn
+hall:
+  min: '40.90,70.82,-34.85'
+  max: '51.25,72.85,-26.02'
+  bottle: '47.60,72.40,-29.85'
+  # Three open aisles plus a turning point. Avoid the desks, the shelves and
+  # the actors at (45.47,-32.59) and (48.50,-28.70).
+  floor:
+    - '43.65,71.00,-28.12'
+    - '42.55,71.00,-32.25'
+    - '47.92,71.00,-32.24'
+    - '45.67,71.00,-29.64'
+  reach: 3.25
+  step-radius: 0.88
+  heat-radius: 1.55
+  label-height: 0.47
+timing:
+  frame-ticks: 2
+  float-ticks: 54
+  melt-ticks: 42
+  flight-ticks: 16
+  result-ticks: 23
+  click-gap-ticks: 4
+text:
+  name: '<#f6c3ff>Ловец сбежавших чар'
+  start: '<#ffe096>ЛКМ <white>по флакону'
+  busy: '<yellow>Сначала закончи другую смену'
+  pending: '<gray>Открываю смену… <white>F <gray>— выход'
+  failed: '<yellow>Смена закрыта. Попробуй ещё раз'
+  stop: '<#d5e9ff>Смена окончена <gray>· <white>Дел за смену — {n}'
+  exit: '<gray>F <white>— выход'
+  count: '<#dfbaff>Поймано <white>{n}'
+  rate: '<#ffc975>{n}<white>💰 <gray>за дело'
+  training: '<#b1e6ff>Тренировка'
+  books: '<#ffe096>ЛКМ <white>по летающим книгам <#e7c7ff>{n}/3'
+  doubles: '<#ffe096>ЛКМ <white>по двойникам без звезды <#e7c7ff>{n}/2'
+  wrong: '<yellow>Это настоящие чары. Ищи двойника без звезды'
+  trace: '<white>Наступай на <#87f9ef>следы невидимки <#e7c7ff>{n}/4'
+  ember: '<#ffe096>ЛКМ <white>по угольку'
+  thaw: '<white>Присядь у льда и держи <#ffe096>Shift <#e7c7ff>{n}%'
+  catch: '<white>Поймай осколок <#ffe096>ЛКМ'
+  flight: '<#dbb8ff>Чары летят к флакону'
+  seal: '<white>Запечатай чары <#ffe096>ЛКМ <white>по флакону'
+  sealed: '<#9ef4bd>Чары пойманы'
+  credited: '<#9ef4bd>За дело +{n}<white>💰 <gray>к смене'
+  approach: '<yellow>Подойди ближе'
+  back: '<yellow>Отступи на шаг'
+  left: '<#96dcff>слева'
+  right: '<#96dcff>справа'
+  behind: '<#96dcff>сзади'

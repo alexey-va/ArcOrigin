@@ -24,7 +24,7 @@ internal val originYardFineryPieces: List<OriginWorkshopWorkpiecePiece> = buildL
     box(weave, 0.0, -.007, .057, .810, .026, .996)
     box(border, 0.0, -.257, -.758, .744, .105, .046)
     for (side in listOf(-1, 1)) {
-        // Edge, hem and the troupe's four-point star.
+        // Edge, hem and a four-point star.
         box(weave, side * .386, -.253, .057, .047, .466, .994)
         box(trim, side * .389, -.508, .057, .052, .044, .996)
         for (z in listOf(-.420, .534)) {

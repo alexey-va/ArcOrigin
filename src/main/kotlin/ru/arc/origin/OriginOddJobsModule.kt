@@ -159,6 +159,7 @@ internal class OriginOddJobsGame(
     private val owns: (OriginSceneLease) -> Boolean = OriginAmbientScenesModule::ownsWorksite,
     private val release: (OriginSceneLease) -> Unit = OriginAmbientScenesModule::releaseWorksite,
     private val otherWork: (UUID) -> String? = { playerId -> when {
+        OriginCharmsModule.isWorking(playerId) -> "charms-active"
         OriginWorkshopGame.isWorking(playerId) -> "workshop-active"
         OriginDiningModule.isWaiterWorking(playerId) -> "waiter-active"
         else -> null
@@ -205,7 +206,7 @@ internal class OriginOddJobsGame(
 
     init {
         equipment.bind({ this.stations }, { progress.entries() }, yard::resolve, ::activateYardEquipment)
-        rewards.recover(OriginSideJobKind.entries.filter { it != OriginSideJobKind.WAITER }.toSet())
+        rewards.recover(OriginOddJobKind.entries.map { it.rewardKind }.toSet())
         Bukkit.getOnlinePlayers().forEach { supplies.clear(it) }
         tasks.runTimer(1, 1) {
             try {
@@ -857,10 +858,6 @@ internal class OriginOddJobsGame(
             if (outcome == SideJobRewardOutcome.CREDITED) {
                 if (shift != null) shift.score = shift.score.record(result.job.id, result.amount, result.quality)
                 feedback("credited", "amount" to (shift?.score?.earnedAmount ?: result.amount), "quality" to result.quality)
-                when {
-                    result.job.variant.isYardPreparation() -> OriginTheatre.credit(id, TheatreCraft.HORSE)
-                    result.job.forge?.targeted == true -> OriginTheatre.credit(id, TheatreCraft.HINGE)
-                }
             } else {
                 if (shift != null) shift.score = shift.score.requestFinish()
                 feedback(when (outcome) {
