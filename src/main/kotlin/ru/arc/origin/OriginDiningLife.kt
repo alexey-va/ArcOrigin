@@ -385,8 +385,11 @@ internal class OriginDiningLife(
     private fun particle(particle: Particle, at: Location, count: Int, x: Double, y: Double, z: Double) {
         nearby(at).forEach { it.spawnParticle(particle, at, count, x, y, z, 0.0) }
     }
-    private fun actor(id: Int): NPC? = CitizensAPI.getNPCRegistry().getById(id)?.takeIf {
-        it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD
+    private fun actor(id: Int): NPC? {
+        if (!Bukkit.getPluginManager().isPluginEnabled("Citizens") || !CitizensAPI.hasImplementation()) return null
+        return CitizensAPI.getNPCRegistry().getById(id)?.takeIf {
+            it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD
+        }
     }
     private fun swing(npc: NPC) { (npc.entity as? LivingEntity)?.swingMainHand() }
 
