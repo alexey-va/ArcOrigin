@@ -16,7 +16,11 @@ class OriginYardTemperTest : StringSpec({
         approach.mood shouldBe OriginYardMood.STARTLED
         repeat(5) { approach.observe(true, false, false) shouldBe OriginYardMood.LISTENING }
         approach.pitch shouldBe 34f
+        approach.readyToFasten(false) shouldBe false
         approach.observe(true, false, false) shouldBe OriginYardMood.TRUSTING
+        approach.readyToFasten(false) shouldBe true
+        approach.readyToFasten(true) shouldBe false
+        approach.mood shouldBe OriginYardMood.TRUSTING
         approach.fasten(true) shouldBe false
         approach.observe(true, false, true) shouldBe OriginYardMood.LISTENING
         approach.observe(false, false, false) shouldBe OriginYardMood.DISTANT

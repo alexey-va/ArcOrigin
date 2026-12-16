@@ -46,6 +46,28 @@ private fun guildConfig(): Config {
 }
 
 class OriginGuildTest : StringSpec({
+
+    "one glint at the next available sample or seal, never on a distraction, in flight or after sealing" {
+        val game = OriginGuildCase(GuildOrder.JEWELLER, listOf(Material.BRUSH, Material.EMERALD, Material.GOLD_INGOT, Material.WHEAT))
+        fun guide(aimed: Int? = null) = guildGlint(game.parts(GUILD_TABLE), aimed)
+        fun sample(index: Int) = game.parts(GUILD_TABLE).first { it.key == "sample$index" }.at
+        guide()?.x shouldBe sample(1).x
+        guide(0) shouldBe guide()
+        guide(1) shouldBe null
+        guide(2) shouldBe null
+        for (i in 1..2) {
+            guide()?.x shouldBe sample(i).x
+            game.tap(i) shouldBe true
+            guide() shouldBe null
+            repeat(10) { game.advance() }
+        }
+        game.ready shouldBe true
+        checkNotNull(guide())
+        guide(GUILD_SEAL) shouldBe null
+        game.tap(GUILD_SEAL) shouldBe true
+        guide() shouldBe null
+    }
+
     "the far sample stays on its real ray and its right-click carrier fits survival reach" {
         val eye = JobPoint(50.0, 73.62, 23.5)
         val part = JobPoint(47.27, 73.42, 20.5)

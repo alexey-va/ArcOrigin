@@ -147,8 +147,6 @@ internal class OriginOddJobStableCleaning(
                 OriginOddJobStage.CLEAN_PARK, OriginOddJobStage.CLEAN_PUSH)) carts.station(playerId, job.id) else null
     }
 
-    fun target(playerId: UUID, job: OriginOddJobSession): Location? = station(playerId, job)?.point
-
     fun destination(playerId: UUID, job: OriginOddJobSession): Location? {
         val scene = active[playerId]?.takeIf { it.request == job.id } ?: return null
         val spec = layout ?: return null

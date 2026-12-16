@@ -57,6 +57,39 @@ private fun charmConfig(): Config {
 class OriginCharmsTest : StringSpec({
     val layout = OriginCharmsLayout(charmConfig())
 
+    "glint follows the requested book and stops on aim or transfer, then follows the actual item" {
+        val book = OriginCharmsCase(layout, CharmOrder.MINER, Random(2))
+        val eye = JobPoint(42.07, 72.62, -35.8)
+        val aim = checkNotNull(book.glint(null, eye))
+        aim.x shouldBe layout.bench.bays[book.requested].x
+        book.glint((book.requested + 1) % 3, eye) shouldBe aim
+        book.glint(book.requested, eye) shouldBe null
+        book.tap(book.requested) shouldBe true
+        book.glint(null, eye)?.x shouldBe layout.bench.lapis.x
+        book.glint(CHARM_LAPIS, eye) shouldBe null
+        book.tap(CHARM_LAPIS) shouldBe true
+        book.glint(null, eye) shouldBe null
+        repeat(layout.transfer) { book.advance() }
+        book.glint(null, eye)?.x shouldBe layout.bench.work.x
+        book.glint(CHARM_ITEM, eye) shouldBe null
+        book.tap(CHARM_ITEM) shouldBe true
+        book.glint(null, eye) shouldBe null
+        val wheel = OriginCharmsCase(layout, CharmOrder.MINER, Random(2), grinding = true)
+        for (i in 0 until 96) {
+            (wheel.glint(null, eye) != null) shouldBe wheel.canStrike
+            if (wheel.canStrike) {
+                wheel.glint(null, eye) shouldBe layout.grinder.wheel
+                wheel.glint(null, JobPoint(42.07, 72.62, -33.80)) shouldBe null
+                wheel.tap(CHARM_GRIND) shouldBe true
+                wheel.glint(null, eye) shouldBe null
+                break
+            }
+            wheel.advance()
+        }
+        wheel.hits shouldBe 1
+    }
+
+
     "disabled by default and restricted to the configured Spawn hall and its floor" {
         val spawn = charmConfig().apply { setBoolean("enabled", true) }
         val charms = charmConfig()
@@ -230,6 +263,7 @@ class OriginCharmsTest : StringSpec({
             val elapsed = case.elapsed
             f.clock.tick(20)
             case.elapsed shouldBe elapsed
+            case.glint(null, eye) shouldBe null
             f.strike(scale, outside)
             case.hits shouldBe 0
             f.strike(case.focus(), near)

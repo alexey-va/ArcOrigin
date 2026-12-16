@@ -587,15 +587,37 @@ internal class OriginWaiterStations(
         input.showBoxes(player, scene.requestId, boxes, range)
     }
 
+    /** Use the currently rendered choices, including the moving kitchen's final plate position.
+     * If either free garnish is already under the crosshair, don't draw the eye to the other. */
+    fun glintPoint(player: Player, range: Double): Location? {
+        val scene = scenes[player.uniqueId] ?: return null
+        if (scene.action != null) return null
+        val choices = scene.actionChoices()
+        val next = choices.firstOrNull { it.next } ?: return null
+        val eye = player.eyeLocation
+        val aimed = scene.closest(choices, eye, eye.direction, range)?.first
+        if (aimed?.next == true || aimed?.action == next.action) return null
+        val food = scene.food[next.id]?.frame
+        val height = when {
+            food != null -> food.pieces.maxOf { it.y + it.h * .5 }
+            next.dishId != null -> waiterStationPlateHeight(next.dishId)
+            else -> .015 // Half-thickness of the flat tool, as in waiterStationActionFrame.
+        }
+        return (food?.anchor ?: next.point).inWorld(player.world).add(.0, height, .0)
+    }
+
+    private fun Scene.closest(choices: List<OriginWaiterStationChoice>, eye: Location, direction: Vector, range: Double) =
+        choices.mapNotNull { choice ->
+            waiterStationRayDistance(eye.x, eye.y, eye.z, direction.x, direction.y, direction.z, choice.point, range,
+                compact = choice in ingredients)?.let { choice to it }
+        }.minByOrNull { it.second }
+
     fun aimed(player: Player, range: Double): OriginWaiterStationHit? {
         val scene = scenes[player.uniqueId] ?: return null
         if (scene.action != null) return null
         val eye = player.eyeLocation
         val direction = eye.direction
-        val selected = scene.actionChoices().mapNotNull { choice ->
-            waiterStationRayDistance(eye.x, eye.y, eye.z, direction.x, direction.y, direction.z, choice.point, range,
-                compact = choice in scene.ingredients)?.let { choice to it }
-        }.minByOrNull { it.second } ?: return null
+        val selected = scene.closest(scene.actionChoices(), eye, direction, range) ?: return null
         val block = player.world.rayTraceBlocks(eye, direction, selected.second, FluidCollisionMode.NEVER, true)
         if (block != null && block.hitPosition.distance(eye.toVector()) + 0.03 < selected.second) return null
         return OriginWaiterStationHit(scene.requestId, checkNotNull(selected.first.action), scene.stepIndex)

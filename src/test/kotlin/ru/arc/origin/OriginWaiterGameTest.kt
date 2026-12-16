@@ -6,9 +6,11 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.citizensnpcs.api.CitizensAPI
@@ -21,6 +23,8 @@ import org.bukkit.Location
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Villager
 import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
+import org.bukkit.util.BoundingBox
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginViewerGlow
@@ -166,6 +170,43 @@ class OriginWaiterGameTest : StringSpec({
         f.game.awaitsTable("restaurant", f.now) shouldBe false
         f.game.stop(f.player.uniqueId, "cancelled")
         f.game.awaitsTable("restaurant", f.now) shouldBe false
+    }
+
+    "one shift guides its guest, ready dish and empty plate but waits through cooking, eating and washing" {
+        f.begin(remaining = 1)
+        val aside = Location(f.world, 5.0, 70.0, .0)
+        f.player.teleport(aside)
+        f.glints.clear()
+        f.game.tick(f.now)
+        val shoulder = f.glints.single()
+        (shoulder.x in 7.69..7.71 && shoulder.y in 71.2..71.5) shouldBe true
+        f.player.teleport(aside.clone().setDirection(shoulder.toVector().subtract(f.player.eyeLocation.toVector())))
+        f.glints.clear()
+        f.game.tick(f.now)
+        f.glints.isEmpty() shouldBe true
+        f.clickNpc(433)
+        f.now += 9_999
+        f.game.tick(f.now)
+        f.glints.isEmpty() shouldBe true
+        f.game.tick(++f.now)
+        f.glints.single() shouldBe f.stationChoices.single { it.next }.point.inWorld(f.world)
+        f.workstation("pickup")
+        f.clickNpc(433)
+        f.player.teleport(aside)
+        f.glints.clear()
+        f.now += 17_999
+        f.game.tick(f.now)
+        f.glints.isEmpty() shouldBe true
+        f.game.tick(++f.now)
+        f.glints.single() shouldBe f.plates.getValue(433).location.add(.0, waiterStationPlateHeight("egg"), .0)
+        f.clickPlate(433)
+        f.autoCompleteActions = false
+        f.glints.clear()
+        f.workstation("wash:SCRAPE")
+        f.game.tick(f.now)
+        f.game.stop(f.player.uniqueId, "cancelled")
+        f.finishAnimation()
+        f.glints.isEmpty() shouldBe true
     }
 
     "collecting highlights and accepts the actual plate but never the guest" {
@@ -708,6 +749,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
     val carry = mockk<OriginWaiterCarry>(relaxed = true)
     val viewerGlow = mockk<ArcOriginViewerGlow>(relaxed = true)
     val stations = mockk<OriginWaiterStations>(relaxed = true)
+    val glints = mutableListOf<Location>()
     var autoCompleteActions = true
     var stationHit: OriginWaiterStationHit? = null
     var stationRequest: UUID? = null
@@ -738,6 +780,11 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
     val listener: OriginDiningCitizensListener
 
     init {
+        mockkConstructor(OriginJobGlint::class)
+        every { anyConstructed<OriginJobGlint>().guide(any(), any()) } answers {
+            firstArg<Player>() shouldBe player
+            glints += secondArg<Location>()
+        }
         mockkStatic(CitizensAPI::class)
         mockkObject(OriginMenus, OriginServices)
         every { CitizensAPI.getNPCRegistry() } returns registry
@@ -772,6 +819,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
         every { carry.pickupPlate(any(), any()) } returns true
         every { carry.pickupWater(any()) } returns true
         every { stations.aimed(any(), any()) } answers { stationHit }
+        every { stations.glintPoint(any(), any()) } answers { stationChoices.firstOrNull { it.next }?.point?.inWorld(world) }
         every { stations.show(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             stationRequest = arg(1)
             stationChoices = arg(2)
@@ -782,6 +830,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
             val entity = mockk<Villager>(relaxed = true) {
                 every { world } returns this@WaiterGameFixture.world
                 every { location } answers { Location(this@WaiterGameFixture.world, x, 70.0, 0.0) }
+                every { boundingBox } returns BoundingBox(x - .3, 70.0, -.3, x + .3, 71.8, .3)
                 every { isValid } returns true
             }
             plates[id] = mockk<ItemDisplay>(relaxed = true) {
@@ -886,6 +935,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
     private fun plain(component: net.kyori.adventure.text.Component): String = PlainTextComponentSerializer.plainText().serialize(component)
     override fun close() {
         game.close()
+        unmockkConstructor(OriginJobGlint::class)
         unmockkObject(OriginMenus, OriginServices)
         unmockkStatic(CitizensAPI::class)
         paper.close()

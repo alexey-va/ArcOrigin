@@ -88,10 +88,12 @@ internal fun originYardGearControl(job: OriginOddJobSession, step: OriginYardGea
     return jobControl(requireNotNull(pose.at.world), "gear", step, bounds)
 }
 
+internal const val ORIGIN_YARD_GEAR_HINT_LIFT = .22
+
 internal fun originYardGearHint(stage: OriginOddJobStage, step: OriginYardGearStep, pose: OriginYardGearPose,
     horseBounds: OriginWorkshopAabb? = null): Location {
     val bounds=if(!step.atRack) requireNotNull(horseBounds) else originYardGearBounds(originYardGearTargetPieces(stage,step.gear),pose)
-    return Location(pose.at.world,(bounds.minX+bounds.maxX)/2,bounds.maxY+.22,(bounds.minZ+bounds.maxZ)/2)
+    return Location(pose.at.world,(bounds.minX+bounds.maxX)/2,bounds.maxY+ORIGIN_YARD_GEAR_HINT_LIFT,(bounds.minZ+bounds.maxZ)/2)
 }
 
 /** A shared idle rack and one complete private set of tools per worker. */
@@ -181,6 +183,8 @@ internal class OriginYardEquipment(
         val bounds=horseBounds(job,step)
         if(!step.atRack && bounds==null) null else originYardGearHint(job.stage,step,pose,bounds)
     }
+    fun aimed(player: Player, job: OriginOddJobSession): Boolean = controls?.aimed(key(job.id), player) != null
+
     fun intercept(player:Player,job:OriginOddJobSession):Boolean {
         if(originYardGearStep(job.stage)==null) return false
         sync(player,job)

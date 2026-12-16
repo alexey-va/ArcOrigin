@@ -1,7 +1,6 @@
 package ru.arc.origin
 
 import dev.lone.itemsadder.api.CustomStack
-import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
@@ -76,7 +75,6 @@ internal class OriginOddJobForge(
     }
     fun station(playerId: UUID, job: OriginOddJobSession): OriginOddJobStation? =
         if (job.stage in setOf(OriginOddJobStage.HAUL_LOAD, OriginOddJobStage.HAUL_ATTACH)) cart.station(playerId, job.id) else null
-    fun target(playerId: UUID, job: OriginOddJobSession): Location? = station(playerId, job)?.point
     fun clear(playerId: UUID, requestId: UUID) = cart.clear(playerId, requestId)
     override fun close() = cart.close()
 }

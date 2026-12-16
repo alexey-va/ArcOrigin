@@ -9,6 +9,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.SoundCategory
@@ -18,6 +19,7 @@ import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
+import org.bukkit.util.BoundingBox
 import ru.arc.config.Config
 import ru.arc.config.ConfigSection
 import ru.arc.core.LifecycleTaskScope
@@ -231,6 +233,24 @@ internal fun waiterTime(millis: Long): String {
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
+/** A seated guest has a real body, whereas the plate's clickable volume belongs to a separate Interaction. */
+internal fun waiterEntityGlint(player: Player, entity: Entity, dish: String, range: Double): Location? {
+    val at = entity.location
+    val eye = player.eyeLocation
+    val bounds = if (entity is LivingEntity) entity.boundingBox else {
+        val radius = OriginDiningLayout.mealHitboxSize * .5
+        val bottom = at.y + OriginDiningLayout.mealHitboxYOffset
+        BoundingBox(at.x - radius, bottom, at.z - radius, at.x + radius, bottom + 2 * radius, at.z + radius)
+    }
+    if (bounds.rayTrace(eye.toVector(), eye.direction, range) != null) return null
+    if (entity !is LivingEntity) return at.add(.0, waiterStationPlateHeight(dish), .0)
+    // Land at the visible side of the guest's shoulder, not inside their torso.
+    val shoulder = bounds.center.setY(bounds.minY + bounds.height * .72)
+    val toward = eye.toVector().subtract(shoulder)
+    if (toward.lengthSquared() < 1e-6) return null
+    return bounds.rayTrace(shoulder, toward, toward.length())?.hitPosition?.toLocation(player.world)
+}
+
 /** A shift owns two guest tickets; dining owns their physical tables and the durable cashier owns payment. */
 internal class OriginWaiterGame(
     private val config: OriginWaiterConfig,
@@ -258,6 +278,7 @@ internal class OriginWaiterGame(
     private val inputPlugin: Plugin? = null,
 ) : AutoCloseable {
     private class Session(val venue: OriginWaiterVenue, var shift: OriginWorkShift, var remaining: Int) {
+        val glint = OriginJobGlint()
         var admitted = 0
         var nextDispute = 4
         var disputes = 0
@@ -836,9 +857,11 @@ internal class OriginWaiterGame(
             cookingLabel = config.line("station-cooking"), readyLabel = config.line("station-ready"),
             item = { choice -> choice.dishId?.let { if (choice.emptyPlate) carry.plateItem(it) else carry.dishItem(it) } })
         inputPlugin?.let { stations.showControls(it, player, config.interactionRange, ::interactWorkstation) }
+        val intervening = player.uniqueId in interventions
+        val approaching = dispute != null && brawl?.isReady(player.uniqueId) == false
         // The counter and its guest are alternate steps. Never point at two different destinations.
         val entity: Entity? = when {
-            action != null || player.uniqueId in interventions || dispute?.stage == OriginWaiterDisputeStage.WATER -> null
+            action != null || intervening || dispute?.stage == OriginWaiterDisputeStage.WATER -> null
             dispute != null -> progress.disputeGuest(player.uniqueId)?.target?.guestId?.let(::actor)
             else -> when (job?.stage) {
                 OriginWaiterStage.COLLECT -> mealDisplay(job.target)
@@ -850,13 +873,25 @@ internal class OriginWaiterGame(
         }
         if (glowing[player.uniqueId] !== entity) {
             clearGlow(player.uniqueId)
+            session.glint.clear()
         }
         if (entity != null && entity.isValid) {
             // Entity untracking clears the packet override even when this Bukkit entity is unchanged.
             setGlow(entity, player, true)
             glowing[player.uniqueId] = entity
         }
-        val key = if (player.uniqueId in interventions) "dispute-intervening" else if (dispute != null && brawl?.isReady(player.uniqueId) == false) "dispute-approaching" else if (action != null) {
+        if (job == null || action != null || intervening || approaching ||
+            (dispute == null && (now < job.readyAt || now >= job.expiresAt || job.stage == OriginWaiterStage.PAYOUT))) {
+            session.glint.clear()
+        } else {
+            val contact = when {
+                entity != null && entity.isValid -> waiterEntityGlint(player, entity, job.dish.id, config.interactionRange)
+                workstation.any { it.next } -> stations.glintPoint(player, config.interactionRange)
+                else -> null
+            }
+            if (contact != null) session.glint.guide(player, contact)
+        }
+        val key = if (intervening) "dispute-intervening" else if (approaching) "dispute-approaching" else if (action != null) {
             if (action.action.startsWith("ingredient:")) "station-assemble" else "station-${action.action.substringAfter(':').lowercase()}"
         } else if (dispute != null) "guide-dispute-${dispute.stage.name.lowercase()}" else when (job?.stage) {
             OriginWaiterStage.TAKE_ORDER -> "guide-order"
@@ -1003,6 +1038,7 @@ internal class OriginWaiterGame(
         carry.remove(playerId)
         clearGlow(playerId)
         val session = sessions[playerId] ?: return
+        session.glint.clear()
         Bukkit.getPlayer(playerId)?.hideBossBar(session.bossBar)
         session.shift = session.shift.requestFinish()
         if (session.endedAt == null) session.endedAt = clock()
@@ -1028,6 +1064,7 @@ internal class OriginWaiterGame(
 
     private fun completeShift(playerId: UUID, session: Session, result: SideJobRewardResult, now: Long) {
         sessions.remove(playerId, session)
+        session.glint.clear()
         Bukkit.getPlayer(playerId)?.hideBossBar(session.bossBar)
         stations.remove(playerId)
         carry.remove(playerId)
@@ -1057,6 +1094,7 @@ internal class OriginWaiterGame(
         // The cashier fences/retains durable claims before the transient dining reservations disappear.
         rewards.close()
         sessions.forEach { (playerId, session) ->
+            session.glint.clear()
             Bukkit.getPlayer(playerId)?.hideBossBar(session.bossBar)
             carry.remove(playerId)
             clearGlow(playerId)

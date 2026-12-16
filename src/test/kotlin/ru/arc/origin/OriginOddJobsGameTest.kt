@@ -310,6 +310,30 @@ class OriginOddJobsGameTest : StringSpec({
             f.payments.single().kind shouldBe OriginSideJobKind.FORGE
         }
     }
+    "the forge chain glint appears at the extraction window and clears on exit" {
+        failOnUnsupportedMockBukkitOperation {
+            f.game.tick(f.now)
+            verify(exactly = 0) { f.glint.guide(any(), any()) }
+            f.startForge()
+            f.pickupBlank()
+            f.stroke(OriginOddJobStationId.FIRE)
+            val heating = f.requireStage(OriginOddJobStage.FORGE_HEATING, "waiting for the metal")
+            val fire = f.stations.getValue(OriginOddJobStationId.FIRE)
+            f.player.teleport(f.player.location.apply { yaw += 180f })
+            f.now = heating.stageStartedAt + originOddJobHeatReady(heating) - 1
+            f.game.tick(f.now)
+            verify(exactly = 0) { f.glint.guide(any(), any()) }
+            f.game.tick(++f.now)
+            verify(exactly = 1) { f.glint.guide(f.player, fire.point) }
+            f.aim(OriginOddJobStationId.FIRE)
+            f.game.tick(++f.now)
+            verify(exactly = 1) { f.glint.guide(any(), any()) }
+            f.game.stop(f.player.uniqueId, "quit")
+            f.game.tick(++f.now)
+            verify(exactly = 1) { f.glint.clear() }
+            verify(exactly = 1) { f.glint.guide(any(), any()) }
+        }
+    }
     "Edgar's hauling order leases Savva and unloads automatically inside the ground marker" {
         failOnUnsupportedMockBukkitOperation {
             f.begin(349, OriginOddJobVariant.HAUL_COPPER)
@@ -320,7 +344,11 @@ class OriginOddJobsGameTest : StringSpec({
             val sourceAt = source.block.location.clone()
             verify { f.visuals.target(f.player, request, sourceAt.clone().add(0.5, 0.5, 0.5), any(), true) }
             f.stroke(OriginOddJobStationId.ORE_STOCK)
-            f.requireStage(OriginOddJobStage.HAUL_LOAD, "after picking up Savva's cargo")
+            val loadJob = f.requireStage(OriginOddJobStage.HAUL_LOAD, "after picking up Savva's cargo")
+            val cartTarget = checkNotNull(f.forge.station(f.player.uniqueId, loadJob)).point
+            f.player.teleport(cartTarget.clone().add(0.0, -.65, -2.2).apply { yaw = 180f })
+            f.game.tick(f.now)
+            verify(exactly = 1) { f.glint.guide(f.player, cartTarget) }
             source.block.location shouldBe sourceAt
             source.valid() shouldBe true
             f.player.inventory.itemInMainHand.type shouldBe Material.STRUCTURE_VOID
@@ -335,6 +363,8 @@ class OriginOddJobsGameTest : StringSpec({
             val loadedDisplays = f.cartDisplays.toList()
             f.strokeCart()
             f.game.currentJob(f.player.uniqueId)!!.stage shouldBe OriginOddJobStage.HAUL_PUSH
+            f.game.tick(f.now)
+            verify(exactly = 1) { f.glint.guide(any(), any()) }
             f.cartDisplays shouldBe loadedDisplays
             f.cartDisplays.forEach {
                 verify(exactly = 0) { it.attachTo(f.player) }
@@ -369,6 +399,8 @@ class OriginOddJobsGameTest : StringSpec({
             f.released shouldBe f.leases
             repeat(12) { f.scheduler.tick() }
             f.payments.size shouldBe 1
+            verify(exactly = 1) { f.glint.clear() }
+            verify(exactly = 1) { f.glint.guide(any(), any()) }
         }
     }
     "Luka engraving owns her actor through manual pickup carving collection and return" {
@@ -980,6 +1012,7 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
     var nextStatus = CompletableFuture.completedFuture(ready)
     val rewards = mockk<OriginSideJobRewards>(relaxed = true)
     val visuals = mockk<OriginOddJobVisuals>(relaxed = true)
+    val glint = mockk<OriginJobGlint>(relaxed = true)
     val cartLayout = OriginForgeCartLayout(OriginWorkshopPoint(2.5, 70.0, 7.5), 90f,
         "test:cart", org.joml.Vector3f(3f), 0.5625)
     val cartDisplays = mutableListOf<ru.arc.paper.display.PacketDisplay>()
@@ -1180,9 +1213,6 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
         every { cleaning.station(any(), any()) } answers {
             if (secondArg<OriginOddJobSession>().variant == OriginOddJobVariant.YARD_CLEANUP) cleaningStation else null
         }
-        every { cleaning.target(any(), any()) } answers {
-            if (secondArg<OriginOddJobSession>().variant == OriginOddJobVariant.YARD_CLEANUP) cleaningStation.point.clone() else null
-        }
         every { cleaning.destination(any(), any()) } returns null
         every { cleaning.canPark(any(), any()) } answers { cleaningParkReady }
         every { cleaning.tick(any(), any()) } answers {
@@ -1233,7 +1263,7 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
                     error("Requested test variant is outside this employer's catalog")
                 }
             }, yardCatalog = yardCatalog, forge = forge, yard = yard, cleaning = cleaning, equipment = equipment,
-            onWorksiteRevoked = { lease, cleanup -> worksiteRevocations[lease.token] = cleanup; true })
+            onWorksiteRevoked = { lease, cleanup -> worksiteRevocations[lease.token] = cleanup; true }, createGlint = { glint })
     }
 
     fun npc(id: Int) = actors.getValue(id)

@@ -89,8 +89,10 @@ internal class OriginYardApproach(private val animal: OriginMountYardAnimal, pri
         return mood
     }
 
+    fun readyToFasten(rushed: Boolean): Boolean = mood == OriginYardMood.TRUSTING && !rushed
+
     fun fasten(rushed: Boolean): Boolean {
-        if (mood == OriginYardMood.TRUSTING && !rushed) return true
+        if (readyToFasten(rushed)) return true
         observe(near = true, rushed = true, gentle = false)
         return false
     }

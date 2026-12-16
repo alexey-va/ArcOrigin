@@ -91,6 +91,7 @@ internal class OriginCharmsGame(
         var finished = 0
         var creditedAt: Long? = null
         var trainingShown: Boolean? = null
+        val glint = OriginJobGlint()
     }
 
     private val station = OriginJobScene(displays, world, layout.frame)
@@ -339,11 +340,13 @@ internal class OriginCharmsGame(
         } else if (changed || controls?.current(shift.player) == false) {
             controls?.show(shift.player, case.id, targets(shift, case), layout.reach)
         }
+        val from = shift.player.eyeLocation.jobPoint()
         val focus = if (interactive && case.stage != CharmStage.GRIND) {
-            val from = shift.player.eyeLocation.jobPoint()
             aimed(shift, case)?.takeIf { from.near(it.at, layout.reach) }?.target
         } else null
         shift.scene.focus(focus)
+        if (changed) shift.glint.clear()
+        if (interactive) case.glint(focus, from)?.let { shift.glint.guide(shift.player, it.inWorld(world)) }
         if (case.stage == CharmStage.DELIVERED) {
             if (shift.creditedAt == null) shift.player.sendActionBar(layout.line("delivered"))
             return

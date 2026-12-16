@@ -9,6 +9,7 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.joml.Matrix4f
+import org.joml.Quaternionf
 import kotlin.math.abs
 
 class OriginWorkshopGameTest : FreeSpec({
@@ -206,6 +207,33 @@ class OriginWorkshopGameTest : FreeSpec({
         val rotated = Matrix4f().translation(0.0f, 0.0f, -3f).rotateY(Math.PI.toFloat() / 2).translate(-0.5f, -0.05f, -0.1f).scale(1f, 0.1f, 0.2f)
         (abs(originWorkshopRayTransformedCube(origin, direction, rotated, 4.5)!! - 2.5) < 0.0001) shouldBe true
         originWorkshopRayTransformedCube(origin, direction, rotated, 2.4) shouldBe null
+    }
+
+    "glint follows the actual padding bale at a rotated station then the placement marker back at the bench" {
+        val role = OriginWorkshopTableRole.UPHOLSTERER
+        val table = OriginWorkshopTableDefinition("upholsterer", -36.5, 71.0, -58.5, 270, role, 5.5)
+        val recipe = originWorkshopGameRecipe(role, "preview:upholstery", OriginWorkshopTableDimensions.DEFAULT,
+            OriginWorkshopMachineTuning(), OriginWorkshopPoint(4.88, 0.62, 0.30), rules, blueprints = true)
+        fun target(stage: OriginWorkshopGameStage) = originWorkshopPointInWorld(table, recipe.interactions.getValue(stage).target)
+        fun location(point: OriginWorkshopPoint) = Location(null, point.x, point.y, point.z)
+        val padding = target(OriginWorkshopGameStage.UPHOLSTER_PICK_PADDING)
+        val stock = originWorkshopStationStockGeometry(role).blocks.single { it.key == "fabric-bale-1" }
+        val center = originWorkshopPointInWorld(table, OriginWorkshopPoint(5.5 + stock.x, stock.y, stock.z))
+        val bale = Matrix4f().translation(center.x.toFloat(), center.y.toFloat(), center.z.toFloat())
+            .rotateY(Math.PI.toFloat() / 2).scale(stock.width.toFloat(), stock.height.toFloat(), stock.depth.toFloat())
+            .translate(-0.5f, -0.5f, -0.5f)
+        val pickup = checkNotNull(originWorkshopGlintAnchor(location(padding), listOf(bale)))
+        (abs(pickup.x - padding.x) < 1e-4 && abs(pickup.z - padding.z) < 1e-4) shouldBe true
+        (pickup.y in 71.62..71.66) shouldBe true
+
+        val placement = target(OriginWorkshopGameStage.UPHOLSTER_PLACE_PADDING)
+        val marker = originWorkshopPlacementMarker(OriginWorkshopGameAction.PLACE_PADDING).single()
+        val box = originWorkshopWorkpieceHitboxMatrix(placement, Quaternionf().rotationY(Math.PI.toFloat() / 2), marker)
+        val place = checkNotNull(originWorkshopGlintAnchor(location(placement), listOf(box)))
+        (abs(place.x - placement.x) < 1e-4 && abs(place.z - placement.z) < 1e-4) shouldBe true
+        (place.y > placement.y + marker.center.y + marker.size.y / 2.0) shouldBe true
+        (abs(place.z - pickup.z) > 4.0) shouldBe true
+        originWorkshopGlintAnchor(location(placement), emptyList()) shouldBe null
     }
 
     "native input covers the whole bench at both station orientations without extending into the aisle" {

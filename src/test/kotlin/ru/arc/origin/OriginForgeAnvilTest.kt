@@ -138,6 +138,13 @@ class OriginForgeAnvilTest : StringSpec({
                     val anvil = f.stations.getValue(OriginOddJobStationId.ANVIL)
                     val surface = anvil.anvilSurface()
                     surface.y shouldBe 71.002
+                    val nextMark = work.contact(work.shape.indices.first(work::needsStrike)).onAnvil(surface).add(0.0, FORGE_MARK_LIFT, 0.0)
+                    f.player.teleport(surface.clone().add(0.0, -1.002, -1.7).apply { yaw = 180f })
+                    f.now = initial.stageStartedAt + ODD_JOB_HAMMER_READY_MILLIS - 1
+                    f.game.tick(f.now)
+                    verify(exactly = 0) { f.glint.guide(any(), any()) }
+                    f.game.tick(++f.now)
+                    verify(exactly = 1) { f.glint.guide(f.player, nextMark) }
                     fun strike(zone: Int): Boolean {
                         f.now += 700
                         val towards = work.contact(zone).onAnvil(surface).add(0.0, FORGE_MARK_LIFT, 0.0)

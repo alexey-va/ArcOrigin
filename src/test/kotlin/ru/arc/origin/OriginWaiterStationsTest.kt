@@ -129,8 +129,16 @@ class OriginWaiterStationsTest : StringSpec({
             stations.show(worker, job.id, waiterStationChoices(config, venue, job), layout, 0, job) { ItemStack(Material.BOWL) }
             val (tool, plate) = items
             verify { tool.isVisibleByDefault = false; tool.showTo(worker); tool.isGlowing = true; plate.isVisibleByDefault = true }
+            val dock = waiterStationChoices(config, venue, job).single { it.next }.point.inWorld(world)
+            worker.teleport(location.clone().apply { pitch = -80f })
+            stations.glintPoint(worker, 5.0) shouldBe dock.clone().add(.0, .015, .0)
+            stations.glintPoint(observer, 5.0) shouldBe null
+            worker.teleport(location.clone().setDirection(dock.toVector().subtract(worker.eyeLocation.toVector())))
+            stations.glintPoint(worker, 5.0) shouldBe null
+            worker.teleport(location.clone().apply { pitch = -80f })
             stations.begin(worker, job, "wash:RINSE", layout, 1600, 0, "Ополаскивание") { ItemStack(Material.BOWL) } shouldBe true
             stations.tick(600)
+            stations.glintPoint(worker, 5.0) shouldBe null
             items.size shouldBe 2
             verify { tool.isVisibleByDefault = true; tool.isGlowing = false; tool.teleport(any<Location>()) }
             verify { label.isVisibleByDefault = false; label.showTo(worker) }

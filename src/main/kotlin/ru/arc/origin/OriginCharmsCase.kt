@@ -148,6 +148,15 @@ internal class OriginCharmsCase(
         else -> if (grinding) layout.grinder.work else bench.work
     }
 
+    /** The distance reference is the centre of the rack, but the glint belongs to the actual answer. */
+    fun glint(aimed: Int?, eye: JobPoint): JobPoint? = when (stage) {
+        CharmStage.BOOK -> bench.bays[requested].offset(dy = -.12, dz = .15).takeUnless { aimed == requested }
+        CharmStage.LAPIS -> bench.lapis.offset(dy = .10).takeUnless { aimed == CHARM_LAPIS }
+        CharmStage.GRIND -> layout.grinder.wheel.takeIf { canStrike && atGrinder(eye) }
+        CharmStage.HANDOVER -> focus().offset(dz = .08).takeUnless { aimed == CHARM_ITEM }
+        CharmStage.ENCHANTING, CharmStage.DELIVERED -> null
+    }
+
     fun parts(): List<JobPart> = buildList {
         if (grinding) {
             addAll(if (stage == CharmStage.DELIVERED) layout.grinder.idle else layout.grinder.parts(phase, hits, recoil, order, canStrike))

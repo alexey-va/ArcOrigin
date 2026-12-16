@@ -38,6 +38,14 @@ private val chris = JobPoint(48.5, 72.0, 19.213)
 
 private const val GUILD_HIT_RADIUS = .335
 
+/** Two samples can be correct. Keep both outlines, but draw attention to only one at a time. */
+internal fun guildGlint(parts: List<JobPart>, aimed: Int?): JobPoint? {
+    fun JobPart.available() = target != null && glow == OriginJobFocus.NEXT
+    if (aimed != null && parts.any { it.available() && it.target == aimed }) return null
+    val part = parts.firstOrNull { it.available() } ?: return null
+    return part.at.offset(dy = if (part.target == GUILD_SEAL) .28 else .14)
+}
+
 internal object OriginGuildModule : PluginModule {
     override val name = "OriginGuild"
     override val priority = 87
@@ -97,6 +105,7 @@ internal class OriginGuildGame(
         var lastTap = -10L
         var nextHint = 0L
         var training: Boolean? = null
+        val glint = OriginJobGlint()
     }
 
     private val text: Map<String, String> = source.map("text")
@@ -272,12 +281,15 @@ internal class OriginGuildGame(
         }
         val hint = directionHint(player)
         if (controls?.current(player) == false) controlsFor(shift, case)
-        shift.scene.focus(if (hint == null) aimed(shift)?.target else null)
+        val focus = if (hint == null) aimed(shift)?.target else null
+        shift.scene.focus(focus)
+        if (hint == null) guildGlint(shift.scene.parts, focus)?.let { shift.glint.guide(player, it.inWorld(world)) }
         if (tick >= shift.nextHint) cue(shift, case, hint)
     }
 
     private fun paint(shift: Shift, case: OriginGuildCase) {
         shift.scene.focus(null)
+        if (!case.moving && !case.sealed) shift.glint.clear()
         shift.scene.show(case.parts(GUILD_TABLE))
         controlsFor(shift, case)
         shift.bar.progress(case.progress)

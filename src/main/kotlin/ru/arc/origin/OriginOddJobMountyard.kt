@@ -244,10 +244,19 @@ internal class OriginOddJobMountyard(
         if (!OriginAttractions.stable || job.stage != OriginOddJobStage.YARD_SADDLE) null
         else active[playerId]?.takeIf { it.requestId == job.id && it.stage == job.stage }?.approach?.hint()
 
+    private fun bellCare(player: Player, job: OriginOddJobSession): Care? =
+        active[player.uniqueId]?.takeIf { it.requestId == job.id && it.stage == job.stage && owns(it) }
+
+    fun bellsReady(player: Player, job: OriginOddJobSession): Boolean {
+        if (!OriginAttractions.stable || job.stage != OriginOddJobStage.YARD_SADDLE) return true
+        val care = bellCare(player, job) ?: return false
+        return care.approach?.readyToFasten(player.rushingInYard()) != false
+    }
+
     /** Called only after the usual gear hit, lease, cross-tie, reach and input checks. */
     fun fastenBells(player: Player, job: OriginOddJobSession): Boolean {
         if (!OriginAttractions.stable || job.stage != OriginOddJobStage.YARD_SADDLE) return true
-        val care = active[player.uniqueId]?.takeIf { it.requestId == job.id && it.stage == job.stage && owns(it) } ?: return false
+        val care = bellCare(player, job) ?: return false
         val approach = care.approach ?: return true
         if (approach.fasten(player.rushingInYard())) return true
         player.playSound(care.entity.location, Sound.ENTITY_HORSE_ANGRY, .32f, 1.16f)

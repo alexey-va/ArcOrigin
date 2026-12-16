@@ -158,6 +158,16 @@ internal fun originWorkshopTargetBounds(at: Location, radius: Double, pieces: Li
     return bounds
 }
 
+/** Land just above the nearest visible cuboid, including raised stock straps and offset markers. */
+internal fun originWorkshopGlintAnchor(target: Location, pieces: List<Matrix4f>): Location? {
+    val aim = Vector3f(target.x.toFloat(), target.y.toFloat(), target.z.toFloat())
+    val nearest = pieces.minByOrNull { it.transformPosition(Vector3f(0.5f)).distanceSquared(aim) } ?: return null
+    val center = nearest.transformPosition(Vector3f(0.5f))
+    val top = Vector3f()
+    nearest.transformAab(0f, 0f, 0f, 1f, 1f, 1f, Vector3f(), top)
+    return Location(target.world, center.x.toDouble(), top.y + 0.03, center.z.toDouble())
+}
+
 /** Local-space click volume over the actual tabletop and its front edge. */
 internal fun originWorkshopStartInteractionAabb(dimensions: OriginWorkshopTableDimensions): OriginWorkshopAabb =
     OriginWorkshopAabb(
@@ -332,6 +342,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         var rightLeg: OriginWorkshopProp? = null,
         var brush: PacketItemDisplay? = null,
         var targetMarker: OriginWorkshopProp? = null,
+        val glint: OriginJobGlint = OriginJobGlint(),
+        var glintAt: Location? = null,
         var stretchedEdges: Int = 0,
         var seams: Int = 0,
         var strikes: Int = 0,
@@ -1007,6 +1019,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         if (active.turn != null || active.progress.stage !in active.recipe.interactions) return
         if (!player.isDead && controls?.current(player) == false) showInput(active, player)
         val hovered = activeTargetDistance(active, player) != null
+        if (!hovered && !player.isDead && active.activity.outsideSince == null) {
+            active.glintAt?.let { active.glint.guide(player, it) }
+        }
         if (active.hoveredControl == hovered) return
         active.hoveredControl = hovered
         active.targetMarker?.cue(hovered)
@@ -1148,6 +1163,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         active.recipe.interactions[stage]?.target ?: active.recipe.timedStages[stage]?.target ?: active.recipe.resultAnchor
 
     private fun clearTarget(active: Session) {
+        active.glint.clear()
+        active.glintAt = null
         controls?.clear(active.playerId)
         OriginWorkshopTablesModule.removeCraftOverlay(active.tableId)
         active.targetMarker?.remove()
@@ -1160,7 +1177,11 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         val stage = active.progress.stage
         val at = OriginWorkshopTablesModule.pointAt(active.tableId, target(active, stage)) ?: return
         if (at.world.uid != player.world.uid) return
-        val bounds = originWorkshopTargetBounds(at, TARGET_RADIUS, targetMatrices(active))
+        val pieces = targetMatrices(active)
+        // Actions are stationary between handoffs. Reuse the same world pose until the step changes.
+        val visibleParts = active.targetMarker?.let { marker -> marker.pieces.mapNotNull(marker::hitboxMatrix) } ?: pieces
+        active.glintAt = originWorkshopGlintAnchor(at, visibleParts)
+        val bounds = originWorkshopTargetBounds(at, TARGET_RADIUS, pieces)
         controls?.showBoxes(player, active.id, originWorkshopInputBoxes(stage.name, bounds), REACH)
     }
 
