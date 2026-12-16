@@ -12,13 +12,13 @@ import org.joml.Vector3f
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 
-// A cage uses two centred rows in front of its highest beam. Sharing their depth keeps
-// the animated word below the offence even when viewed diagonally from the piles.
+// Both billboards share one anchor. Different depths let the reply cover the offence
+// when the viewer stands close to the piles and looks up at an angle.
 internal fun PilloryKind.impactAnchor(feet: Location): Location {
     fun front(distance: Double, height: Double) =
         feet.clone().add(feet.direction.multiply(distance)).add(.0, height, .0)
     return when (this) {
-        PilloryKind.STOCKS -> front(1.04, 1.85)
+        PilloryKind.STOCKS -> feet.clone().add(.0, 1.95, .0)
         PilloryKind.CAGE -> front(1.12, 3.08)
         PilloryKind.HANGING -> front(.34, 4.93)
         PilloryKind.DUNK -> front(.56, 3.53)
@@ -26,11 +26,7 @@ internal fun PilloryKind.impactAnchor(feet: Location): Location {
     }
 }
 
-// Stack both cage displays on one billboard plane. A world-space gap shrinks when looking up.
-internal fun PilloryKind.noticeAnchor(feet: Location): Location =
-    if (this == PilloryKind.STOCKS) feet.clone().add(.0, 2.65, .0) else impactAnchor(feet)
-
-internal val PilloryKind.noticeLift: Float get() = if (this == PilloryKind.STOCKS) 0f else .60f
+internal val PilloryKind.noticeLift: Float get() = if (this == PilloryKind.STOCKS) .82f else .60f
 
 internal fun relicImpactAnchor(feet: Location) =
     feet.clone().add(feet.direction.multiply(.15)).add(.0, 1.30, .0)

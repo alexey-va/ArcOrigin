@@ -273,7 +273,7 @@ internal class OriginPillory(
             if (kind.mounted && !sit(player, kind, at)) return false
             visuals.show(kind, at.clone(), player, record.stains)
             if (!hasTargets) showSupplies()
-            val notice = renderer.spawnText(kind.noticeAnchor(at), settings.notice(record))
+            val notice = renderer.spawnText(kind.impactAnchor(at), settings.notice(record))
             notices[kind] = notice
             notice.apply {
                 billboard = Display.Billboard.CENTER

@@ -66,17 +66,27 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "the stock reply stays over the head with space below the offence from the diagonal approach" {
+        val feet = Location(null, -27.0, 68.0, 5.5, -90f, 0f)
+        val kind = PilloryKind.STOCKS
+        val anchor = kind.impactAnchor(feet)
+        anchor.x shouldBe feet.x
+        anchor.z shouldBe feet.z
+        (anchor.y - feet.y in 1.90..2.0) shouldBe true
+        // Tallest paper at peak scale, then leave a readable gap under the last line.
+        (kind.noticeLift - (.154 + .30 * 1.16) >= .25) shouldBe true
+        (anchor.y - feet.y + kind.noticeLift in 2.65..2.80) shouldBe true
+    }
+
     "both cages keep the hit above the roof and below the offence from the plaza" {
         for (kind in listOf(PilloryKind.CAGE, PilloryKind.HANGING)) {
             val base = Location(null, -25.0, 68.0, 1.0, -90f, 0f)
             val frame = originPilloryFrame(kind, base)
             val roof = frame.maxOf { it.at.y + it.height / 2 }
             val impact = kind.impactAnchor(base)
-            val notice = kind.noticeAnchor(base)
             (impact.y > roof + .65) shouldBe true
             val crown = frame.filter { it.at.y + it.height / 2 > roof - .20 }
             (impact.x > crown.maxOf { it.at.x + it.depth / 2 }) shouldBe true
-            notice shouldBe impact
             // Rise + tallest glyph background + tilted ends of the longest line.
             (kind.noticeLift > .14 + 1.16 * .25 + .12 && kind.noticeLift <= .60f) shouldBe true
             base.y shouldBe 68.0

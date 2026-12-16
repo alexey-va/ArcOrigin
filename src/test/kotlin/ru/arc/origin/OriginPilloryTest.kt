@@ -74,7 +74,9 @@ class OriginPilloryTest : StringSpec({
             f.target.location shouldBe f.settings.feet.getValue(PilloryKind.STOCKS)
             f.notices.single() shouldBe "Offender\n" + "▌".repeat(12) + " 0%\n" + record.opener + "\n<red>обокрал новичка"
             verify { f.texts.single().viewRange = 48f / 64f }
-            verify { f.texts.single().transformation = match { it.translation.y == 0f } }
+            val anchor = PilloryKind.STOCKS.impactAnchor(f.target.location)
+            verify { f.renderer.spawnText(anchor, any()) }
+            verify { f.texts.single().transformation = match { it.translation.y == .82f && it.scale.y == 1.36f } }
             f.plain(f.target.nextActionBar()!!) shouldContain "1:00"
             f.viewer.nextActionBar() shouldBe null
             f.step(1000)
@@ -886,7 +888,7 @@ private class PilloryFixture : AutoCloseable {
     val texts = mutableListOf<PacketTextDisplay>()
     val announcements = mutableListOf<UUID>()
     val visuals = mockk<OriginPilloryVisuals>(relaxed = true)
-    private val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+    val renderer = mockk<PaperPacketDisplays>(relaxed = true)
     val carry = PilloryCarry(renderer)
 
     init {
