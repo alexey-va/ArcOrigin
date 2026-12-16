@@ -40,6 +40,31 @@ class OriginShiftEntryTest : StringSpec({
         }
     }
 
+    "the assigned furniture merchant has separate buttons for work and shopping" {
+        var starts = 0
+        var shopping = 0
+        fun open(master: OriginMaster, vendor: Int?) = originDeskScreen(
+            OriginDeskJob.WORKSHOP, false, policy,
+            activate = { starts++ },
+            furnitureShop = if (master.hostsFurnitureShop(vendor)) ({ shopping++ }) else null,
+        )
+
+        val merchant = open(OriginMaster.MILENA, 458)
+        merchant.buttons.map { it.id.value } shouldBe listOf("workshop_start", "workshop_shop")
+        merchant.buttons.map { plain.serialize(it.label) } shouldBe listOf("Выйти на смену", "Магазин мебели")
+        merchant.buttons.last().onClick.handle(mockk<PaperDialogClickContext>())
+        starts shouldBe 0
+        shopping shouldBe 1
+        merchant.buttons.first().onClick.handle(mockk<PaperDialogClickContext>())
+        starts shouldBe 1
+        shopping shouldBe 1
+
+        open(OriginMaster.MILENA, null).buttons.last().id.value shouldBe "desk_later"
+        open(OriginMaster.MILENA, 459).buttons.last().id.value shouldBe "desk_later"
+        open(OriginMaster.LARS, 459).buttons.last().id.value shouldBe "workshop_shop"
+        OriginMaster.IRIS.hostsFurnitureShop(402) shouldBe false
+    }
+
     "the guild keeps hand-in first and removes directions for closed workshops" {
         val selected = mutableListOf<String>()
         val screen = originGuildScreen(true, true) { selected += it }

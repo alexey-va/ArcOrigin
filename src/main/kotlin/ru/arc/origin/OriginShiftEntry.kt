@@ -31,7 +31,7 @@ internal enum class OriginDeskJob(val code: String, val title: String, val instr
 
 internal fun originDeskScreen(
     job: OriginDeskJob, working: Boolean, policy: OriginSideJobRewardPolicy,
-    activate: () -> Unit, secondary: () -> Unit = {}, minutes: Long = 10L,
+    activate: () -> Unit, secondary: () -> Unit = {}, minutes: Long = 10L, furnitureShop: (() -> Unit)? = null,
 ): PaperDialogScreen {
     val endless = job == OriginDeskJob.CHARMS || job == OriginDeskJob.GUILD
     val craft = job == OriginDeskJob.WORKSHOP
@@ -55,11 +55,13 @@ internal fun originDeskScreen(
         if (working && endless) add(originEntryButton("${job.code}_finish", "Закончить смену", 0xFF8275, activate))
         else if (working) add(originEntryButton("waiter_continue", "Моя смена", 0x9BD48D, activate))
         else add(originEntryButton("${job.code}_start", "Выйти на смену", 0x9BD48D, activate))
-        when (job) {
-            OriginDeskJob.CHARMS -> add(originEntryButton("charms_catalog", "Каталог чар", action = secondary))
-            OriginDeskJob.WAITER -> add(originEntryButton("waiter_deposit", "Сдать продукты", action = secondary))
-            else -> add(originEntryButton("desk_later", "Не сейчас"))
+        val otherService = when (job) {
+            OriginDeskJob.CHARMS -> originEntryButton("charms_catalog", "Каталог чар", action = secondary)
+            OriginDeskJob.WAITER -> originEntryButton("waiter_deposit", "Сдать продукты", action = secondary)
+            OriginDeskJob.WORKSHOP -> furnitureShop?.let { originEntryButton("workshop_shop", "Магазин мебели", action = it) }
+            OriginDeskJob.GUILD -> null
         }
+        add(otherService ?: originEntryButton("desk_later", "Не сейчас"))
     }
     return PaperDialogScreen(id = "shift.${job.code}", title = title, body = originEntryBody(job.instruction, rows, notes), buttons = buttons, columns = 2)
 }

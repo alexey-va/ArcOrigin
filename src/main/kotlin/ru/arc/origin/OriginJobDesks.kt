@@ -40,7 +40,10 @@ internal object OriginJobDesks : PluginModule {
             if (x != null && y != null && z != null && x.isFinite() && y.isFinite() && z.isFinite()) JobPoint(x, y, z) else null
         } else null
         val minutes = OriginDiningModule.waiterMinutes()
-        val desks = OriginJobDeskListener(plugin.sideJobRewardPolicy, pottery, minutes)
+        val catalog = ConfigManager.ofModule(plugin.legacyDataPath, "items-catalog.yml")
+        val furnitureVendor = catalog.integer("furniture-recipes.vendor-npc", 0)
+            .takeIf { it > 0 && catalog.bool("enabled", false) }
+        val desks = OriginJobDeskListener(plugin.sideJobRewardPolicy, pottery, minutes, furnitureVendor)
         listener = desks
         plugin.server.pluginManager.registerEvents(desks, plugin)
     }
@@ -61,6 +64,8 @@ internal enum class OriginMaster(val npcId: Int, id: String, val job: OriginDesk
 
     val uuid: UUID = UUID.fromString(id)
     val sharedDesk get() = this == GRIGORY || this == MATEO
+
+    fun hostsFurnitureShop(vendorNpcId: Int?): Boolean = job == OriginDeskJob.WORKSHOP && npcId == vendorNpcId
 }
 
 private const val DESK_CLICK = "arc-origin-contract-desk-click"
@@ -69,6 +74,7 @@ internal class OriginJobDeskListener(
     private val policy: OriginSideJobRewardPolicy,
     private val pottery: JobPoint?,
     private val minutes: Long,
+    private val furnitureVendor: Int?,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
 ) : Listener, AutoCloseable {
     private var open = true
@@ -82,9 +88,20 @@ internal class OriginJobDeskListener(
         return player.world.uid == entity.world.uid && player.location.distanceSquared(entity.location) <= 4.5 * 4.5
     }
 
+    // The catalog's NPC vendor opens its shop at HIGHEST. Give the worker's menu the click first.
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    fun onWorkshopClick(event: NPCRightClickEvent) {
+        val master = OriginMaster.entries.firstOrNull { it.npcId == event.npc.id && it.job == OriginDeskJob.WORKSHOP } ?: return
+        onMasterClick(event, master)
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onClick(event: NPCRightClickEvent) {
-        val master = OriginMaster.entries.firstOrNull { it.npcId == event.npc.id } ?: return
+        val master = OriginMaster.entries.firstOrNull { it.npcId == event.npc.id && it.job != OriginDeskJob.WORKSHOP } ?: return
+        onMasterClick(event, master)
+    }
+
+    private fun onMasterClick(event: NPCRightClickEvent, master: OriginMaster) {
         val player = event.clicker
         if (!near(player, master, event.npc)) return
         when (master.job) {
@@ -116,11 +133,25 @@ internal class OriginJobDeskListener(
         if (pending.remove(npc.id, event) && npc.data().get<Any>(DESK_CLICK) === event) npc.data().remove(DESK_CLICK)
     }
 
+    private fun canOpenFurnitureShop(master: OriginMaster): Boolean {
+        if (!master.hostsFurnitureShop(furnitureVendor)) return false
+        val plugins = Bukkit.getPluginManager()
+        return plugins.isPluginEnabled("ItemsAdder") &&
+            (plugins.isPluginEnabled("EconomyShopGUI-Premium") || plugins.isPluginEnabled("EconomyShopGUI"))
+    }
+
     private fun show(player: Player, master: OriginMaster) {
         fun present(action: () -> Unit) {
             val npc = if (open) CitizensAPI.getNPCRegistry().getById(master.npcId) else null
             if (npc != null && near(player, master, npc)) action()
             else if (player.isOnline) player.sendActionBar(waiterText("Подойди к мастеру ещё раз"))
+        }
+        fun openFurnitureShop() {
+            present {
+                if (!canOpenFurnitureShop(master) || !player.performCommand("shop Furniture")) {
+                    player.sendMessage(waiterText("Магазин мебели сейчас недоступен."))
+                }
+            }
         }
         val id = player.uniqueId
         val job = master.job
@@ -155,7 +186,7 @@ internal class OriginJobDeskListener(
                 if (master == OriginMaster.MATEO) player.performCommand("arc contracts open food_orders")
                 if (master == OriginMaster.IRIS) player.performCommand("arc help enchants")
             }
-        }, minutes = minutes)
+        }, minutes = minutes, furnitureShop = if (canOpenFurnitureShop(master)) ::openFurnitureShop else null)
         OriginMenus.beginDialogFlow(player)
         OriginMenus.openDialog(player, screen)
     }
