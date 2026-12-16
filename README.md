@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.98`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.100`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -31,14 +31,20 @@ ARC must provide `arc-origin-api` 0.1.3. ARC authenticates `/pillory` with
 `arc.origin.pillory.admin` (op by default) and resolves the online player on the
 current backend. ArcOrigin reserves the destination for 20 seconds during a
 transfer and commits a 1–60 minute sentence to the world only after placement.
-A reconnect restores the original deadline. Only first placement triggers the
-network invitation. The prisoner sees a personal countdown.
+A reconnect restores the original deadline. Placement is silent by default.
+Add `--announce` to invite the network on first placement only. The prisoner
+sees a personal countdown.
 
-Use `/pillory stocks|cage|hanging Player [minutes] offence`, `/pillory list` or
-`/pillory release Player`. The public reason is limited to 64 characters.
-A spectator left-clicks either pile to pick up a single prop and left-clicks
-an occupied fixture to throw it. The prop never enters inventory. Removing
-the last visible fixture clears the piles, held props and flights.
+Use `/pillory Player` to choose the place, public offence (1–64 characters)
+and duration, or `/pillory stocks|cage|hanging Player [minutes] [--announce] offence`.
+Right-click a prisoner to move them to a free place, keeping their deadline,
+reason, opener and stains. Use `/pillory list` or `/pillory release Player`.
+
+The three places face the plaza from the bank wall. The displays have a
+48-block view range. Either mouse button picks up a prop from a glowing pile.
+Left-click an occupied fixture to throw it. The prop never enters inventory.
+The overhead meter fills in 12 manure hits. Six tomato stains fit separately.
+Removing the last visible fixture clears the piles, held props and flights.
 
 ## Controlled NPC movement
 

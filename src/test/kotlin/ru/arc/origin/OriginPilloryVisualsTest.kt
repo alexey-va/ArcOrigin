@@ -28,11 +28,27 @@ class OriginPilloryVisualsTest : StringSpec({
             for ((p, rotated) in front.zip(west)) {
                 rotated.at.near(JobPoint(2 - p.at.z, 67 + p.at.y, -3 + p.at.x), 1e-8) shouldBe true
                 (abs(rotated.yaw - p.yaw + Math.PI / 2) < 1e-8) shouldBe true
-                // The unconnected vanilla iron bar occupies only the centre two texels.
-                val width = if (p.material == Material.IRON_BARS) p.width / 8 else p.width
-                val eyes = if (kind == PilloryKind.HANGING) 2.6 else 1.62
+                val eyes = if (kind == PilloryKind.HANGING) 2.67 else 1.62
                 if (p.at.z >= 0 && abs(p.at.y - eyes) <= p.height / 2)
-                    (abs(p.at.x) - width / 2 > .28) shouldBe true
+                    (abs(p.at.x) - p.width / 2 > .28) shouldBe true
+            }
+        }
+    }
+
+    "both cages have solid one-texel bars spanning the floor and roof" {
+        for (kind in listOf(PilloryKind.CAGE, PilloryKind.HANGING)) {
+            val parts = originPilloryFrame(kind, Location(null, .0, .0, .0))
+            val hanging = kind == PilloryKind.HANGING
+            val floor = parts.single { it.key == if (hanging) "deck" else "sill1" }
+            val roof = parts.single { it.key == if (hanging) "roof" else "lintel" }
+            val bars = parts.filter { it.key.startsWith("gate") || it.key.startsWith("bar") || it.key.startsWith("back") }
+            bars.size shouldBe (if (hanging) 15 else 19)
+            for (bar in bars) {
+                bar.material shouldBe Material.POLISHED_ANDESITE
+                bar.width shouldBe .0625
+                bar.depth shouldBe .0625
+                (bar.at.y - bar.height / 2 <= floor.at.y + floor.height / 2) shouldBe true
+                (bar.at.y + bar.height / 2 >= roof.at.y - roof.height / 2) shouldBe true
             }
         }
     }
@@ -76,6 +92,8 @@ class OriginPilloryVisualsTest : StringSpec({
         for (item in PilloryThrow.entries) {
             val pile = originPilloryPile(item, Location(null, .0, .0, .0))
             pile.all { keys.add(it.key) } shouldBe true
+            pile.map { it.glow }.distinct() shouldBe listOf(if (item == PilloryThrow.TOMATO) 0xFF5746 else 0xE2A257)
+            originPilloryItem(item).all { it.glow == null } shouldBe true
             (pile.size <= 24) shouldBe true
             pile.minOf { it.at.y - it.height / 2 } shouldBe .0
             (pile.maxOf { it.at.y + it.height / 2 } in .65..0.74) shouldBe true
@@ -222,7 +240,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val marks = OriginPilloryStains(renderer, kind, at, prisoner)
                 val saved = mutableListOf<PilloryThrow>()
                 for (item in PilloryThrow.entries) {
-                    repeat(3) {
+                    repeat(item.stainLimit()) {
                         saved += item
                         marks.add(item) shouldBe saved
                     }
@@ -231,7 +249,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     displays.size shouldBe count
                 }
                 val total = displays.size
-                (total in 1..28) shouldBe true
+                (total in 29..64) shouldBe true
                 val first = originPilloryStain(kind, PilloryThrow.TOMATO, 0)
                 val shirt = displays.first()
                 val fixed = displays[first.worn.size]

@@ -15,8 +15,11 @@ import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerMoveEvent
@@ -34,6 +37,8 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.PaperDialogClickContext
+import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.nio.file.Files
@@ -48,10 +53,11 @@ class OriginPilloryTest : StringSpec({
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "1", "<red>обокрал", "новичка") shouldContain "1:00"
             val record = f.game.sentences.single()
-            f.announcements shouldBe listOf(f.target.uniqueId)
+            f.announcements.size shouldBe 0
             f.game.shown(PilloryKind.STOCKS) shouldBe true
             f.target.location shouldBe f.settings.feet.getValue(PilloryKind.STOCKS)
-            f.notices.single() shouldBe record.opener + "\n<red>обокрал новичка"
+            f.notices.single() shouldBe "▌".repeat(12) + " 0%\n" + record.opener + "\n<red>обокрал новичка"
+            verify { f.texts.single().viewRange = 48f / 64f }
             f.plain(f.target.nextActionBar()!!) shouldContain "1:00"
             f.viewer.nextActionBar() shouldBe null
             f.step(1000)
@@ -69,6 +75,43 @@ class OriginPilloryTest : StringSpec({
             f.world.persistentDataContainer.has(record.kind.key) shouldBe false
             verify(exactly = 1) { f.visuals.clearSupplies() }
         }
+    }
+
+    "chat is opt-in and a standalone announcement flag is never displayed as part of the offence" {
+        f.assign("stocks", "--announce") shouldContain "64"
+        f.announcements.size shouldBe 0
+        for (args in listOf(
+            arrayOf("5", "--announce", "обокрал", "новичка"),
+            arrayOf("обокрал", "новичка", "--announce"),
+            arrayOf("--announce", "5", "обокрал новичка"),
+        )) {
+            f.assign("stocks", *args) shouldContain "5:00"
+            f.game.sentences.single().crime shouldBe "обокрал новичка"
+            f.announcements shouldBe listOf(f.target.uniqueId)
+            f.announcements.clear()
+            f.release()
+        }
+        f.assign("cage", "упомянул --announce") shouldContain "5:00"
+        f.announcements.size shouldBe 0
+    }
+
+    "the same overhead meter follows manure hits without counting tomato stains or an extra timer" {
+        f.assign("stocks", "Флуд")
+        val stains = mutableListOf(PilloryThrow.TOMATO)
+        every { f.visuals.tick(any()) } answers {
+            firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains)
+        }
+        val notice = f.texts.single()
+        f.step(50)
+        verify(exactly = 0) { notice.text(any()) }
+        for (percent in listOf(8, 17, 25, 33, 42, 50, 58, 67, 75, 83, 92, 100)) {
+            stains += PilloryThrow.MANURE
+            f.step(50)
+            verify { notice.text(match { f.plain(it).substringBefore('\n') == "▌".repeat(12) + " $percent%" }) }
+        }
+        f.step(1000)
+        verify(exactly = 12) { notice.text(any()) }
+        f.texts.size shouldBe 1
     }
 
     "does not take a place on invalid input, blocked ground or an unresolved target" {
@@ -119,15 +162,15 @@ class OriginPilloryTest : StringSpec({
             f.game.onQuit(quit)
             f.release() shouldContain f.target.name
             f.game.active(record.id) shouldBe false
-            f.announcements.size shouldBe 2
+            f.announcements.size shouldBe 0
             f.game.sentences.size shouldBe 1
         }
     }
 
     "reload restores the world record without a second public announcement and drops invalid data" {
         failOnUnsupportedMockBukkitOperation {
-            f.assign("stocks", "10", "Обман") shouldContain "10:00"
-            val marks = listOf(PilloryThrow.TOMATO, PilloryThrow.MANURE, PilloryThrow.TOMATO)
+            f.assign("stocks", "10", "Обман", "--announce") shouldContain "10:00"
+            val marks = List(12) { PilloryThrow.MANURE } + List(6) { PilloryThrow.TOMATO }
             every { f.visuals.tick(any()) } answers {
                 firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, marks)
             }
@@ -140,6 +183,7 @@ class OriginPilloryTest : StringSpec({
             f.game = f.createGame()
             f.step(30_000)
             f.game.sentences.single() shouldBe previous
+            f.notices.last().substringBefore('\n') shouldBe "▌".repeat(12) + " 100%"
             verify { f.visuals.show(PilloryKind.STOCKS, any(), f.target, marks) }
             f.game.shown(previous.kind) shouldBe true
             f.world.persistentDataContainer.has(PilloryKind.CAGE.key) shouldBe false
@@ -181,7 +225,7 @@ class OriginPilloryTest : StringSpec({
     "remote arrival is reserved by UUID, expires quietly and can be released before travel" {
         failOnUnsupportedMockBukkitOperation {
             val arriving = PlayerMock(f.paper.server, "Traveller")
-            fun request() = f.game.execute("Mod", "ru", arrayOf("stocks", arriving.name, "1", "Флуд"), arriving.uniqueId)
+            fun request() = f.game.execute("Mod", "ru", arrayOf("stocks", arriving.name, "1", "--announce", "Флуд"), arriving.uniqueId)
             request().transfer() shouldBe true
             f.game.active(arriving.uniqueId) shouldBe true
             f.game.execute("Mod", "ru", arrayOf("list"), null).message() shouldContain "В пути"
@@ -199,6 +243,13 @@ class OriginPilloryTest : StringSpec({
             f.announcements shouldBe listOf(arriving.uniqueId)
             f.game.sentences.single().until shouldBe f.now + 60_000
             f.game.shown(PilloryKind.STOCKS) shouldBe true
+            f.game.execute("Mod", "ru", arrayOf("release", arriving.name), null)
+            val quiet = PlayerMock(f.paper.server, "Quiet")
+            f.game.execute("Mod", "ru", arrayOf("cage", quiet.name, "1", "Флуд"), quiet.uniqueId).transfer() shouldBe true
+            f.paper.server.addPlayer(quiet)
+            f.step(2000)
+            f.game.shown(PilloryKind.CAGE) shouldBe true
+            f.announcements shouldBe listOf(arriving.uniqueId)
         }
     }
 
@@ -214,6 +265,137 @@ class OriginPilloryTest : StringSpec({
             f.release()
             chair.isValid shouldBe false
             f.target.vehicle shouldBe null
+        }
+    }
+
+    "an admin can move a stained prisoner through all three places without a new sentence" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "2", "--announce", "обокрал", "новичка")
+            f.manage().isCancelled shouldBe false
+            f.dialog shouldBe null
+            f.canManage = true
+            f.manage(EquipmentSlot.OFF_HAND).isCancelled shouldBe false
+            f.dialog shouldBe null
+            f.manage().isCancelled shouldBe true
+            val menu = checkNotNull(f.dialog)
+            menu.buttons.map { it.id.value } shouldBe listOf("pillory_cage", "pillory_hanging")
+            val original = f.game.sentences.single()
+            val stains = List(12) { PilloryThrow.MANURE }
+            every { f.visuals.tick(any()) } answers {
+                firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains)
+            }
+            f.step(18_000)
+            every { f.visuals.tick(any()) } returns Unit
+            f.choose("hanging")
+            val expected = original.copy(kind = PilloryKind.HANGING, stains = stains)
+            f.game.sentences.single() shouldBe expected
+            f.notices.last().substringBefore('\n') shouldBe "▌".repeat(12) + " 100%"
+            f.game.inPlace(f.target, expected.kind) shouldBe true
+            val seat = f.target.vehicle as ArmorStand
+            f.world.persistentDataContainer.has(PilloryKind.STOCKS.key) shouldBe false
+            f.world.persistentDataContainer.get(expected.kind.key, PersistentDataType.STRING) shouldBe expected.encode()
+            verify { f.visuals.show(PilloryKind.HANGING, any(), f.target, stains) }
+            f.manage()
+            f.choose("cage")
+            f.target.vehicle shouldBe null
+            seat.isValid shouldBe false
+            f.game.sentences.single() shouldBe expected.copy(kind = PilloryKind.CAGE)
+            f.choose("cage", menu)
+            f.game.sentences.single().kind shouldBe PilloryKind.CAGE
+            f.manage()
+            f.choose("stocks")
+            f.game.sentences.single() shouldBe original.copy(stains = stains)
+            f.choose("hanging", menu)
+            f.game.sentences.single().kind shouldBe PilloryKind.STOCKS
+            f.announcements shouldBe listOf(f.target.uniqueId)
+            f.step(102_000)
+            f.game.sentences.size shouldBe 0
+            f.target.location shouldBe f.settings.exit
+        }
+    }
+
+    "a vetoed change restores the original place even while all teleports are denied" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "2", "Флуд")
+            val original = f.game.sentences.single()
+            f.canManage = true
+            f.manage()
+            var vetoes = 0
+            f.paper.server.pluginManager.registerEvents(object : Listener {
+                @EventHandler
+                fun veto(event: PlayerTeleportEvent) {
+                    if (event.player == f.target) {
+                        vetoes++
+                        event.isCancelled = true
+                    }
+                }
+            }, f.paper.createSimplePlugin("PilloryVeto"))
+            f.choose("cage")
+            f.step(1500)
+            vetoes shouldBe 1
+            f.game.seated(f.target) shouldBe original
+            f.world.persistentDataContainer.get(original.kind.key, PersistentDataType.STRING) shouldBe original.encode()
+        }
+    }
+
+    "switching rechecks admin rights and reservations, rolls back failed seating and ignores stale menus" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("cage", "Флуд")
+            val original = f.game.sentences.single()
+            f.canManage = true
+            f.manage()
+            f.canManage = false
+            f.choose("stocks")
+            f.game.sentences.single() shouldBe original
+            f.canManage = true
+            val other = f.paper.server.addPlayer("Second")
+            f.assignTo(other, "stocks", "Флуд")
+            f.choose("stocks")
+            f.game.seated(f.target) shouldBe original
+            f.game.seated(other)?.kind shouldBe PilloryKind.STOCKS
+            f.manage()
+            checkNotNull(f.dialog).buttons.map { it.id.value } shouldBe listOf("pillory_hanging")
+            every { f.visuals.show(PilloryKind.HANGING, any(), any(), any()) } throws IllegalStateException("render failure")
+            f.choose("hanging")
+            f.target.vehicle shouldBe null
+            f.game.seated(f.target) shouldBe original
+            f.game.inPlace(f.target, original.kind) shouldBe true
+            f.world.persistentDataContainer.has(PilloryKind.HANGING.key) shouldBe false
+            f.manage()
+            f.release()
+            f.choose("hanging")
+            f.game.active(f.target.uniqueId) shouldBe false
+            f.game.seated(other)?.kind shouldBe PilloryKind.STOCKS
+        }
+    }
+
+    "right clicking either pile takes once and cannot throw toward a player, including the follow-up swing" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
+                f.viewer.gameMode = mode
+                for (item in PilloryThrow.entries) {
+                    f.aimAtPile(item)
+                    val floor = f.settings.piles.getValue(item).block.getRelative(BlockFace.DOWN)
+                    for (action in listOf(Action.RIGHT_CLICK_BLOCK, Action.RIGHT_CLICK_AIR)) {
+                        for (hand in listOf(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+                            val event = PlayerInteractEvent(f.viewer, action, null,
+                                if (action == Action.RIGHT_CLICK_BLOCK) floor else null, BlockFace.UP, hand)
+                            f.game.spectators.onBlock(event)
+                            event.useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
+                            f.carry.held(f.viewer.uniqueId) shouldBe item
+                        }
+                    }
+                    f.aimAtTarget()
+                    f.game.spectators.onUse(PlayerInteractEntityEvent(f.viewer, f.target, EquipmentSlot.HAND))
+                    f.swing()
+                    f.carry.held(f.viewer.uniqueId) shouldBe item
+                    f.step(1500)
+                    f.swing()
+                    f.carry.held(f.viewer.uniqueId) shouldBe null
+                }
+            }
+            verify(exactly = 4) { f.visuals.throwAt(any(), any(), any(), any()) }
         }
     }
 
@@ -277,12 +459,12 @@ class OriginPilloryTest : StringSpec({
             val id = f.viewer.uniqueId
             f.aimAtPile(PilloryThrow.TOMATO)
             val ground = f.settings.piles.getValue(PilloryThrow.TOMATO).block.getRelative(BlockFace.DOWN)
+            f.world.obstruction = RayTraceResult(f.viewer.eyeLocation.toVector())
             f.game.spectators.onBlock(PlayerInteractEvent(f.viewer, Action.RIGHT_CLICK_BLOCK, null,
                 ground, BlockFace.UP, EquipmentSlot.HAND))
             f.swing()
             f.carry.held(id) shouldBe null
             f.step(150)
-            f.world.obstruction = RayTraceResult(f.viewer.eyeLocation.toVector())
             f.swing()
             f.carry.held(id) shouldBe null
             f.world.obstruction = null
@@ -310,11 +492,12 @@ private class PilloryFixture : AutoCloseable {
     val world = OddJobWorld().also {
         it.name = "rc_origin_spawn"
         paper.server.addWorld(it)
-        it.getChunkAt(0, 1)
-        it.getChunkAt(1, 1)
     }
     val target = paper.server.addPlayer("Offender")
+    var canManage = false
+    var dialog: PaperDialogScreen? = null
     val viewer = object : PlayerMock(paper.server, "Viewer") {
+        override fun hasPermission(name: String) = if (name == "arc.origin.pillory.admin") canManage else super.hasPermission(name)
         override fun getBodyYaw() = location.yaw
         override fun getPitch() = location.pitch
         override fun getHeight() = if (isSneaking) 1.5 else 1.8
@@ -329,6 +512,7 @@ private class PilloryFixture : AutoCloseable {
     val scheduler = TestTaskScheduler()
     var now = 1_800_000_000_000L
     val notices = mutableListOf<String>()
+    val texts = mutableListOf<PacketTextDisplay>()
     val announcements = mutableListOf<UUID>()
     val visuals = mockk<OriginPilloryVisuals>(relaxed = true)
     private val renderer = mockk<PaperPacketDisplays>(relaxed = true)
@@ -336,17 +520,28 @@ private class PilloryFixture : AutoCloseable {
 
     init {
         for (at in settings.feet.values + settings.piles.values + settings.exit) {
+            world.getChunkAt(at.blockX shr 4, at.blockZ shr 4)
             at.block.getRelative(BlockFace.DOWN).type = Material.GRANITE
         }
         every { renderer.spawnText(any(), any()) } answers {
             notices += plain(secondArg())
-            mockk<PacketTextDisplay>(relaxed = true)
+            mockk<PacketTextDisplay>(relaxed = true).also(texts::add)
         }
         every { renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true) }
     }
     var game = createGame()
     fun createGame() = OriginPillory(world, settings, renderer, { announcements.add(it.uniqueId) },
-        LifecycleTaskScope(scheduler), { now }, visuals, carry, busy = { false }).also { it.open() }
+        LifecycleTaskScope(scheduler), { now }, visuals, carry, busy = { false },
+        openMenu = { _, screen -> dialog = screen }).also { it.open() }
+
+    fun manage(hand: EquipmentSlot = EquipmentSlot.HAND): PlayerInteractEntityEvent {
+        viewer.teleport(target.location.clone().add(2.0, .0, .0))
+        return PlayerInteractEntityEvent(viewer, target, hand).also(game::onInteractEntity)
+    }
+    fun choose(kind: String, screen: PaperDialogScreen = checkNotNull(dialog)) {
+        val context = mockk<PaperDialogClickContext> { every { player } returns viewer }
+        screen.buttons.single { it.id.value == "pillory_$kind" }.onClick.handle(context)
+    }
 
     fun step(millis: Long) { now += millis; scheduler.tick() }
     fun plain(text: Component) = PlainTextComponentSerializer.plainText().serialize(text)

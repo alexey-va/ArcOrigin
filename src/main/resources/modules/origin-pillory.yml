@@ -1,27 +1,30 @@
-# Feet on the south-east edge of the Origin plaza. Positive Z faces south.
+# Bank wall, mirrored about the two bells at Z=1. Face east, towards the plaza.
 enabled: false
 world: rc_origin_spawn
-stocks: "19.5,67,25.5"
-cage: "15.5,67,25.5"
-hanging: "10.5,67,25.5"
-tomato: "17.5,67,22.5"
-manure: "13.5,67,22.5"
-exit: "15.0,67,20.5"
-yaw: 180
+stocks: "-25,67,5.5"
+cage: "-25,67,-3.5"
+hanging: "-25,67,1"
+tomato: "-22.25,67,3.25"
+manure: "-22.25,67,-1.25"
+exit: "-20,67,1"
+yaw: -90
 
 # One public notice shared by everyone on the plaza. A new sentence gets a different opener.
 openers:
   - "Этот гнусный червь"
-  - "Эта сточная крыса"
+  - "Этот мерзкий гад"
   - "Этот гнилой ублюдок"
-  - "Эта грязная мразь"
+  - "Этот жалкий подонок"
   - "Этот кусок дерьма"
-  - "Эта вонючая гнида"
+  - "Этот жалкий выродок"
 
 ru:
   stocks: "Колодки"
   cage: "Позорная клетка"
   hanging: "Подвесная клетка"
+  place-current: "Сейчас"
+  place-occupied: "Занято"
+  place-changed: "<gray>Игрок уже сменил место или освобождён."
   notice: "<#ffbb72><opener>\n<white><crime>"
   timer: "<#ffcd76><kind> <gray>· <white>До свободы <time>"
   freed: "<#92e2ac>Ты на свободе!"
@@ -37,11 +40,14 @@ ru:
   duplicate: "<gray>Игрок уже отбывает наказание."
   duration: "<gray>Укажи целое число минут от 1 до 60."
   reason: "<gray>Укажи проступок для всех на площади (1–64 знака)."
-  usage: "<#ffcd76>/pillory stocks|cage|hanging\n  <white>Ник <gray>[минуты] <white>проступок\n<#ffcd76>/pillory release <white>Ник\n<#ffcd76>/pillory list"
+  usage: "<#ffcd76>/pillory <white>Ник\n<#ffcd76>/pillory stocks|cage|hanging\n  <white>Ник <gray>[минуты] [--announce] <white>проступок\n<#ffcd76>/pillory release <white>Ник\n<#ffcd76>/pillory list"
 en:
   stocks: "Stocks"
   cage: "Cage of shame"
   hanging: "Hanging cage"
+  place-current: "Current"
+  place-occupied: "Occupied"
+  place-changed: "<gray>The player has already moved or been released."
   notice: "<#ffbb72><opener>\n<white><crime>"
   timer: "<#ffcd76><kind> <gray>· <white>Free in <time>"
   freed: "<#92e2ac>You're free!"
@@ -57,4 +63,4 @@ en:
   duplicate: "<gray>The player is already serving a sentence."
   duration: "<gray>Enter a whole number from 1 to 60 minutes."
   reason: "<gray>Enter a public offence (1–64 characters)."
-  usage: "<#ffcd76>/pillory stocks|cage|hanging\n  <white>Player <gray>[minutes] <white>offence\n<#ffcd76>/pillory release <white>Player\n<#ffcd76>/pillory list"
+  usage: "<#ffcd76>/pillory <white>Player\n<#ffcd76>/pillory stocks|cage|hanging\n  <white>Player <gray>[minutes] [--announce] <white>offence\n<#ffcd76>/pillory release <white>Player\n<#ffcd76>/pillory list"

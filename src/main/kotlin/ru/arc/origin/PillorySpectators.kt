@@ -23,17 +23,57 @@ import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import java.util.UUID
 
-/** An empty hand can only take a prop. The next aimed swing consumes exactly that prop. */
+private const val PILE_REACH = 4.5
+
+internal fun originPilloryPileBounds(at: Location): OriginWorkshopAabb {
+    val sideways = at.yaw % 180f != 0f
+    val x = if (sideways) .66 else .72
+    val z = if (sideways) .72 else .66
+    return OriginWorkshopAabb(at.x - x, at.y, at.z - z, at.x + x, at.y + .78, at.z + z)
+}
+
+/** Either click takes a prop. Only a left click aimed at a prisoner can throw it. */
 internal class PillorySpectators(
     private val game: OriginPillory,
     private val visuals: OriginPilloryVisuals,
     private val carry: PilloryCarry,
     private val clock: () -> Long,
 ) : Listener {
+    private enum class Click { ATTACK, PICKUP, OFF_HAND }
+
     private val nextThrow = mutableMapOf<UUID, Long>()
     private val nextHit = mutableMapOf<PilloryKind, Long>()
     private val ignoreSwing = mutableMapOf<UUID, Long>()
     private var nextCleanup = 0L
+    private val piles = game.settings.piles.mapValues { originPilloryPileBounds(it.value) }
+    private val boxes = buildMap {
+        for ((item, bounds) in piles) putAll(originWorkshopInputBoxes(item.name, bounds))
+    }
+    private var pilePlugin: ArcOriginPlugin? = null
+    private var controls: OriginJobControls? = null
+    private var viewers = mutableSetOf<UUID>()
+    private var nextControls = 0L
+
+    fun bindPiles(plugin: ArcOriginPlugin) {
+        pilePlugin = plugin
+    }
+
+    // With both hands empty an air miss sends no use packet. Project the same input boxes into native reach.
+    private fun updateControls() {
+        val plugin = pilePlugin ?: return
+        val nearby = mutableSetOf<UUID>()
+        for (at in game.settings.piles.values) for (player in game.world.getNearbyPlayers(at, 6.0)) {
+            val id = player.uniqueId
+            if (id in nearby || Bukkit.getPlayer(id) !== player || !near(player) || game.seated(player) != null) continue
+            if (player.eyeLocation.distanceSquared(at) > 36.0) continue
+            val input = controls ?: OriginJobControls(plugin, plugin.propDisplays()) { interact(it, Click.PICKUP) }
+                .also { controls = it }
+            nearby.add(id)
+            if (!input.current(player)) input.showBoxes(player, id, boxes, PILE_REACH)
+        }
+        for (id in viewers) if (id !in nearby) controls?.clear(id)
+        viewers = nearby
+    }
 
     private fun near(player: Player) = player.world.uid == game.world.uid && !player.isDead &&
         player.gameMode != GameMode.SPECTATOR && player.location.distanceSquared(game.settings.exit) <= 17 * 17
@@ -45,6 +85,11 @@ internal class PillorySpectators(
             return
         }
         if (game.sentences.isEmpty() || !near(event.player)) return
+        if (controls?.owns(event.player, event.attacked) == true) {
+            // Let the native control receive this attack even when swapping a held prop.
+            ignoreNextSwing(event.player)
+            return
+        }
         val target = event.attacked as? Player
         if (target != null && game.seated(target) != null) {
             event.isCancelled = true
@@ -78,6 +123,12 @@ internal class PillorySpectators(
     fun onBlock(event: PlayerInteractEvent) {
         if (event.action.isRightClick) {
             ignoreNextSwing(event.player)
+            val click = when (event.hand) {
+                EquipmentSlot.HAND -> Click.PICKUP
+                EquipmentSlot.OFF_HAND -> Click.OFF_HAND
+                else -> return
+            }
+            if (interact(event.player, click)) event.isCancelled = true
             return
         }
         if (event.hand != EquipmentSlot.HAND || !event.action.isLeftClick) return
@@ -95,24 +146,32 @@ internal class PillorySpectators(
         if (game.seated(event.player) != null) event.isCancelled = true else interact(event.player)
     }
 
-    private fun interact(player: Player): Boolean {
+    private fun interact(player: Player, click: Click = Click.ATTACK): Boolean {
         if (game.sentences.isEmpty() || !near(player) || game.seated(player) != null) return false
         val now = clock()
         if (game.sentences.none { game.shown(it.kind) && it.until > now }) return false
         val eye = player.eyeLocation
         val ray = eye.direction
         val origin = eye.toVector()
-        for ((item, at) in game.settings.piles) {
-            if (eye.distanceSquared(at) > 36.0) continue
-            val hit = BoundingBox.of(at.toVector().add(Vector(0.0, .39, 0.0)), .72, .39, .66)
-                .rayTrace(origin, ray, 4.5) ?: continue
-            if (blocked(eye, ray, hit.hitPosition.distance(origin))) return false
-            if (carry.held(player.uniqueId) != item) {
-                carry.take(player, item)
-                player.playSound(eye, Sound.ENTITY_ITEM_PICKUP, .44f, if (item == PilloryThrow.TOMATO) 1.18f else .7f)
+        val from = eye.jobPoint()
+        val aim = JobPoint(ray.x, ray.y, ray.z)
+        var depth = PILE_REACH
+        var pile: PilloryThrow? = null
+        for ((item, bounds) in piles) {
+            depth = originWorkshopRayAabbHit(from, aim, bounds, depth) ?: continue
+            pile = item
+        }
+        if (pile != null) {
+            if (blocked(eye, ray, depth)) return false
+            val held = carry.held(player.uniqueId)
+            if (click == Click.OFF_HAND) return held == pile
+            if (held != pile) {
+                carry.take(player, pile)
+                player.playSound(eye, Sound.ENTITY_ITEM_PICKUP, .44f, if (pile == PilloryThrow.TOMATO) 1.18f else .7f)
             }
             return true
         }
+        if (click != Click.ATTACK) return false
         val item = carry.held(player.uniqueId) ?: return false
         var nearest = 100.0
         var selected: PillorySentence? = null
@@ -151,6 +210,10 @@ internal class PillorySpectators(
 
     fun tick() {
         val now = clock()
+        if (now >= nextControls) {
+            nextControls = now + 100
+            updateControls()
+        }
         if (now >= nextCleanup) {
             nextCleanup = now + 500
             nextThrow.values.removeIf { it <= now }
@@ -167,6 +230,7 @@ internal class PillorySpectators(
     fun drop(id: UUID) {
         nextThrow.remove(id)
         ignoreSwing.remove(id)
+        if (viewers.remove(id)) controls?.clear(id)
         carry.drop(id)
     }
 
@@ -175,5 +239,14 @@ internal class PillorySpectators(
         nextHit.clear()
         ignoreSwing.clear()
         carry.clear()
+        nextControls = 0L
+        val input = controls ?: return
+        controls = null
+        try {
+            viewers.forEach(input::clear)
+        } finally {
+            viewers.clear()
+            input.close()
+        }
     }
 }

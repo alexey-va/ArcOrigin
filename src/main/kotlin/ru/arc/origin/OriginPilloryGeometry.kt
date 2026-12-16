@@ -18,15 +18,19 @@ private class PilloryModel(private val feet: Location) {
     val timber = Material.STRIPPED_DARK_OAK_WOOD
     val board = Material.STRIPPED_SPRUCE_WOOD
     val band = Material.POLISHED_BLACKSTONE
-    val rivet = Material.POLISHED_ANDESITE
+    val steel = Material.POLISHED_ANDESITE
     fun box(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double,
             turn: Double = .0, tilt: Double = .0) {
         val at = JobPoint(feet.x + c * x + s * z, feet.y + y, feet.z - s * x + c * z)
         parts.add(JobPart(key, at, mat, w, h, d, yaw + turn, pitch = tilt))
     }
+    // A solid one-texel bar stays visible without the multipart block's neighbour states.
+    fun bar(key: String, x: Double, y: Double, z: Double, height: Double) =
+        box(key, steel, x, y, z, .0625, height, .0625)
+
     fun lock(x: Double, y: Double, z: Double) {
-        for (side in listOf(-1, 1)) box("hook$side", rivet, x + side * .073, y + .14, z, .044, .125, .045)
-        box("loop", rivet, x, y + .22, z, .19, .035, .045)
+        for (side in listOf(-1, 1)) box("hook$side", steel, x + side * .073, y + .14, z, .044, .125, .045)
+        box("loop", steel, x, y + .22, z, .19, .035, .045)
         box("brass", Material.GOLD_BLOCK, x, y, z, .256, .19, .106)
         box("keyhole", band, x, y + .018, z + .057, .065, .061, .016)
         box("slot", band, x, y - .033, z + .057, .031, .041, .016)
@@ -44,7 +48,7 @@ internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart
                 box("jaw$face$side", board, side * .653, 1.498, z, .634, .104, .128)
                 box("strap$face$side", band, side * .906, 1.362, face * .273, .116, .394, .048)
                 for (y in listOf(1.236, 1.484)) {
-                    box("bolt$face$side-$y", rivet, side * .906, y, face * .308, .057, .057, .028)
+                    box("bolt$face$side-$y", steel, side * .906, y, face * .308, .057, .057, .028)
                 }
             }
         }
@@ -59,7 +63,7 @@ internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart
             // Upright player arms hang down against the torso. Cuffs leave both hands free below them.
             for (face in listOf(-1, 1)) {
                 box("cuff$side$face", band, side * .369, .902, face * .145, .292, .139, .051)
-                box("stud$side$face", rivet, side * .367, .902, face * .176, .061, .061, .024)
+                box("stud$side$face", steel, side * .367, .902, face * .176, .061, .061, .024)
             }
             box("hinge$side", band, side * .509, .902, .0, .046, .124, .314)
             box("anchor$side", band, x, .972, .0, .275, .144, .354)
@@ -82,15 +86,11 @@ internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart
             box("side-sill$side", board, edge, .077, .0, .17, .138, 1.5)
             box("rail$side", band, .0, .974, edge, 1.52, .083, .118)
             box("side-rail$side", band, edge, .974, .0, .118, .083, 1.52)
-            for (i in -2..2) {
-                // Keep the face visible from the plaza and the view clear from inside.
-                if (side < 0 || i != 0) {
-                    val x = i * .273 + if (side > 0) i.compareTo(0) * .093 else .0
-                    box("bar$side-$i", Material.IRON_BARS, x, 1.165, edge, .49, 2.05, .49)
-                }
-                box("side-bar$side-$i", Material.IRON_BARS, edge, 1.165, i * .286, .49, 2.05, .49)
-            }
+            // Equal gaps up to each post, with a wider opening in front of the face.
+            for (x in listOf(.366, .577)) bar("gate$side-$x", side * x, 1.165, .85, 2.05)
+            for (i in -2..2) bar("bar$side-$i", edge, 1.165, i * .262, 2.05)
         }
+        for (i in -2..2) bar("back$i", i * .262, 1.165, -.85, 2.05)
         box("lintel", board, .0, 2.233, .0, 1.866, .132, 1.866)
         box("cornice", timber, .0, 2.337, .0, 2.012, .076, 2.012)
         box("hasp", band, .0, .954, .928, .16, .156, .075)
@@ -99,7 +99,7 @@ internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart
         // A braced cantilever. The two chains meet under the iron band, clear of the occupant.
         val post = 1.34
         box("stone", Material.STONE_BRICKS, post, .119, .0, .714, .238, 1.44)
-        box("plinth", rivet, post, .296, .0, .621, .116, 1.321)
+        box("plinth", steel, post, .296, .0, .621, .116, 1.321)
         box("mast", timber, post, 2.118, .0, .316, 3.528, .342)
         box("boot", band, post, .438, .0, .394, .168, .421)
         box("band", band, post, 3.18, .0, .355, .155, .384)
@@ -107,7 +107,7 @@ internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart
         box("arm", timber, .688, 4.015, .0, 2.026, .292, .355)
         for (x in listOf(.0, post)) {
             box("strap$x", band, x, 4.018, .0, .231, .361, .419)
-            box("pin$x", rivet, x, 4.018, .0, .094, .094, .464)
+            box("pin$x", steel, x, 4.018, .0, .094, .094, .464)
         }
         box("hanger", Material.IRON_CHAIN, .0, 3.746, .0, .855, .294, .855)
         box("eye", band, .0, 3.639, .0, .164, .118, .166)
@@ -127,12 +127,12 @@ internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart
             for (end in listOf(-1, 1)) {
                 box("stile$side$end", band, x, 2.117, .063 + end * .783, .099, 1.764, .108)
             }
-            box("gate$side", Material.IRON_BARS, side * .354, 2.117, .846, .51, 1.77, .51)
+            bar("gate$side", side * .354, 2.117, .846, 1.77)
             box("waist$side", band, .0, 1.981, .063 + side * .783, 1.352, .076, .081)
             box("rail$side", band, x, 1.981, .063, .082, .076, 1.573)
-            for (i in -2..2) box("bar$side-$i", Material.IRON_BARS, x, 2.117, .063 + .262 * i, .48, 1.77, .48)
+            for (i in -2..2) bar("bar$side-$i", x, 2.117, .063 + .254 * i, 1.77)
         }
-        for (i in -1..1) box("back$i", Material.IRON_BARS, .321 * i, 2.117, -.72, .48, 1.77, .48)
+        for (i in -1..1) bar("back$i", .321 * i, 2.117, -.72, 1.77)
         box("hasp", band, .0, 1.953, .902, .149, .151, .076)
         lock(.0, 1.755, .957)
     }
@@ -174,7 +174,7 @@ internal fun originPilloryPile(item: PilloryThrow, floor: Location): List<JobPar
         val at = if (tomato) p.at.offset(-.144, .536, .036) else p.at.offset(.0, .607, .0)
         box("top-${p.key}", p.material, at.x, at.y, at.z, p.width, p.height, p.depth)
     }
-}.parts
+}.parts.map { it.copy(glow = if (item == PilloryThrow.TOMATO) 0xFF5746 else 0xE2A257) }
 
 internal fun originPilloryItem(item: PilloryThrow): List<JobPart> = if (item == PilloryThrow.TOMATO) listOf(
     JobPart("fruit", JobPoint(.0, .0, .0), Material.RED_CONCRETE, .253, .226, .253),

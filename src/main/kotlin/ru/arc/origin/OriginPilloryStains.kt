@@ -12,7 +12,12 @@ import org.joml.Vector3f
 import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 
-internal enum class PillorySurface { SHIRT, HEAD, SLEEVE }
+internal enum class PillorySurface { SHIRT, HEAD, SLEEVE, FOREARM, FACE, HAIR, BACK, RIGHT_LEG, LEFT_LEG }
+
+internal fun PilloryThrow.stainLimit(): Int = when (this) {
+    PilloryThrow.MANURE -> 12
+    PilloryThrow.TOMATO -> 6
+}
 
 internal data class PilloryStain(
     val surface: PillorySurface,
@@ -20,15 +25,22 @@ internal data class PilloryStain(
     val fixed: List<OriginWorkshopWorkpiecePiece> = emptyList(),
 )
 
-/** Geometry in limb coordinates. The two colours occupy different patches even at full coverage. */
+/** In limb space. Later splashes spread underneath the first flecks, without replacing them. */
 internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: Int): PilloryStain {
+    require(index in 0 until item.stainLimit())
     val tomato = item == PilloryThrow.TOMATO
+    val seated = kind == PilloryKind.HANGING
+    // The exposed forearms below the stocks sit inside the iron cuffs, even in a chestplate.
+    val arm = if (kind == PilloryKind.STOCKS) PillorySurface.FOREARM else PillorySurface.SLEEVE
     val side = if (tomato) -1 else 1
     val base = if (tomato) Material.RED_CONCRETE else Material.BROWN_CONCRETE
     val edge = if (tomato) Material.RED_WOOL else Material.PACKED_MUD
     val fleck = if (tomato) Material.MOSS_BLOCK else Material.HAY_BLOCK
     fun pixel(mat: Material, x: Double, y: Double, z: Double, w: Float, h: Float, d: Float) =
         OriginWorkshopWorkpiecePiece(OriginWorkshopPoint(side * x, y, z), OriginWorkshopGamePartSize(w, h, d), mat)
+    fun patch(surface: PillorySurface, vararg pieces: OriginWorkshopWorkpiecePiece) =
+        PilloryStain(surface, pieces.toList())
+    val soil = Material.SOUL_SOIL
     return when (index) {
         0 -> {
             // The stocks cover the upper chest. Show the spill just below the lower board.
@@ -73,7 +85,7 @@ internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: In
                 pixel(fleck, .222, .117, .281, .023f, .028f, .014f),
             ))
         }
-        else -> {
+        2 -> {
             val y = if (kind == PilloryKind.STOCKS) -.204 else if (tomato) -.069 else -.122
             PilloryStain(PillorySurface.SLEEVE, if (tomato) listOf(
                 pixel(edge, .342, y, .133, .136f, .073f, .048f),
@@ -85,6 +97,65 @@ internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: In
                 pixel(base, .284, y + .061, .132, .038f, .037f, .037f),
             ))
         }
+        3 -> if (tomato) patch(PillorySurface.RIGHT_LEG,
+            pixel(base, .031, -.232, .157, .139f, .113f, .081f),
+            pixel(edge, -.008, -.317, .158, .047f, .117f, .088f),
+        ) else patch(PillorySurface.SHIRT,
+            pixel(soil, -.042, -.255, .12, .369f, .384f, .041f),
+            pixel(base, .104, -.376, .124, .235f, .393f, .041f),
+            pixel(edge, -.098, -.471, .1315, .171f, .247f, .033f),
+            pixel(base, -.144, -.598, .131, .053f, .144f, .047f),
+        )
+        4 -> if (tomato) patch(arm,
+            pixel(edge, -.347, -.511, .139, .144f, .075f, .065f),
+            pixel(base, -.302, -.535, .14, .068f, .092f, .073f),
+        ) else patch(PillorySurface.FACE,
+            pixel(soil, -.018, .406, .248, .421f, .125f, .046f),
+            pixel(base, .131, .381, .253, .199f, .16f, .064f),
+            pixel(edge, .078, .322, .252, .063f, .108f, .076f),
+            pixel(fleck, .146, .425, .284, .088f, .026f, .019f),
+        )
+        // A single thick block can wrap the forearm or shin and be visible on both sides.
+        5 -> if (tomato) patch(PillorySurface.LEFT_LEG,
+            pixel(base, -.039, -.489, .156, .123f, .108f, .089f),
+            pixel(edge, .012, -.436, .155, .074f, .063f, .1f),
+        ) else patch(arm,
+            pixel(base, -.318, -.228, .0, .166f, .528f, .292f),
+            pixel(soil, -.425, -.178, -.002, .137f, .402f, .282f),
+            pixel(edge, -.362, -.461, .003, .127f, .213f, .311f),
+        )
+        // On a seated player the soles face the crowd. Continue each splash around the toe.
+        6 -> patch(PillorySurface.LEFT_LEG,
+            pixel(base, -.01, -.239, .0, .203f, .378f, .313f),
+            pixel(soil, .083, -.367, .0, .147f, .328f, .332f),
+            pixel(edge, .02, if (seated) -.609 else -.558, .001, .155f, if (seated) .335f else .233f, .374f),
+        )
+        7 -> patch(PillorySurface.BACK,
+            pixel(soil, .037, -.253, -.124, .383f, .417f, .048f),
+            pixel(base, -.115, -.38, -.13, .229f, .434f, .052f),
+            pixel(edge, .063, -.514, -.135, .111f, .296f, .058f),
+        )
+        8 -> patch(arm,
+            pixel(soil, .333, -.247, .0, .178f, .545f, .28f),
+            pixel(base, .412, -.148, -.002, .169f, .399f, .301f),
+            pixel(edge, .305, -.294, .1225, .071f, .21f, .057f),
+        )
+        9 -> patch(PillorySurface.RIGHT_LEG,
+            pixel(soil, .012, -.283, .0, .193f, .456f, .319f),
+            pixel(edge, -.085, -.217, -.001, .144f, .296f, .332f),
+            pixel(base, -.031, if (seated) -.591 else -.527, .0, .179f, if (seated) .362f else .234f, .379f),
+        )
+        10 -> patch(PillorySurface.HAIR,
+            pixel(soil, -.036, .273, -.241, .423f, .359f, .132f),
+            pixel(base, .224, .315, -.058, .162f, .266f, .479f),
+            pixel(edge, -.233, .276, .018, .133f, .362f, .408f),
+            pixel(base, -.262, .159, .151, .089f, .173f, .165f),
+        )
+        else -> patch(PillorySurface.FACE,
+            pixel(base, -.101, .097, .249, .261f, .113f, .05f),
+            pixel(soil, .065, .061, .252, .202f, .092f, .04f),
+            pixel(edge, -.159, .062, .253, .071f, .123f, .066f),
+        )
     }
 }
 
@@ -94,12 +165,21 @@ internal data class PilloryPose(
     val helmet: Boolean = false, val chestplate: Boolean = false,
 ) {
     fun on(surface: PillorySurface, item: PilloryThrow = PilloryThrow.TOMATO): OriginWorkshopCarryPose {
-        val head = surface == PillorySurface.HEAD
-        val sleeve = surface == PillorySurface.SLEEVE
+        val head = surface == PillorySurface.HEAD || surface == PillorySurface.FACE || surface == PillorySurface.HAIR
+        val sleeve = surface == PillorySurface.SLEEVE || surface == PillorySurface.FOREARM
         val texel = .9375 / 16
+        val yaw = Math.toRadians(-(if (head) headYaw else bodyYaw).toDouble()).toFloat()
+        if (surface == PillorySurface.RIGHT_LEG || surface == PillorySurface.LEFT_LEG) {
+            // HumanoidModel rotates each leg about its own hip, after moving the hips back on sneak.
+            val side = if (surface == PillorySurface.LEFT_LEG) 1f else -1f
+            val turn = Quaternionf().rotationY(yaw)
+            val hip = turn.transform(Vector3f(side * 1.9f, 0f, if (crouching) -4f else 0f))
+            val height = .9375 * 1.501 - 12 * texel - if (crouching) .125 else .0
+            if (seated) turn.rotateZYX(side * .07853982f, side * .31415927f, -1.4137167f)
+            return OriginWorkshopCarryPose(OriginWorkshopPoint(hip.x * texel, height, hip.z * texel), turn)
+        }
         val pivot = .9375 * 1.501 - if (sleeve) 2 * texel else .0
         val drop = if (crouching) .125 + (if (head) 4.2 else 3.2) * texel else .0
-        val yaw = Math.toRadians(-(if (head) headYaw else bodyYaw).toDouble()).toFloat()
         val tilt = when {
             head -> Math.toRadians(pitch.toDouble()).toFloat()
             seated && sleeve -> -.62831855f
@@ -109,8 +189,10 @@ internal data class PilloryPose(
         // Shift the whole patch in limb space, including its wrap over the side of the helmet.
         val turn = Quaternionf().rotationYXZ(yaw, tilt, 0f)
         val offset = when {
-            head && helmet -> Vector3f(if (item == PilloryThrow.TOMATO) -.041f else .041f, 0f, .038f)
-            !head && chestplate -> Vector3f(0f, 0f, .045f)
+            helmet && surface == PillorySurface.HEAD -> Vector3f(if (item == PilloryThrow.TOMATO) -.041f else .041f, 0f, .038f)
+            helmet && surface == PillorySurface.FACE -> Vector3f(0f, 0f, .038f)
+            chestplate && surface == PillorySurface.BACK -> Vector3f(0f, 0f, -.045f)
+            chestplate && (surface == PillorySurface.SLEEVE || surface == PillorySurface.SHIRT) -> Vector3f(0f, 0f, .045f)
             else -> Vector3f()
         }
         turn.transform(offset)
@@ -148,7 +230,7 @@ internal class OriginPilloryStains(
 
     fun add(item: PilloryThrow): List<PilloryThrow>? {
         val index = marks.count { it.item == item }
-        if (index >= 3) return null
+        if (index >= item.stainLimit()) return null
         val stain = originPilloryStain(kind, item, index)
         val pending = mutableListOf<PacketDisplay>()
         fun prop(parts: List<OriginWorkshopWorkpiecePiece>) =
@@ -170,7 +252,7 @@ internal class OriginPilloryStains(
                 // A passenger is anchored above the head. Its transformed surface can be well below it.
                 it.displayWidth = 0f
                 it.displayHeight = 0f
-                it.viewRange = 14f / 64f
+                it.viewRange = PILLORY_VIEW_RANGE
                 it.brightness = Display.Brightness(15, 15)
                 it.pauseWhenNotObserved = false
             }

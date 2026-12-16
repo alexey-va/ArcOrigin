@@ -59,6 +59,7 @@ class PilloryCarryTest : StringSpec({
             player.isSneaking = true
             carry.tick()
             displays.forEach {
+                verify { it.viewRange = 48f / 64f }
                 verify(exactly = 1) { it.attachTo(player) }
                 verify(exactly = 0) { it.teleport(any()) }
                 verify(exactly = 2) { it.transformation = any() }

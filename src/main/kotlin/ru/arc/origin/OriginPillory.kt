@@ -24,6 +24,7 @@ import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
@@ -35,8 +36,10 @@ import ru.arc.logging.ArcLogging.warn
 import ru.arc.network.NetworkPlayerName
 import ru.arc.origin.api.ArcOriginPillory
 import ru.arc.origin.api.ArcOriginPillory.Result
+import ru.arc.origin.menu.OriginMenus
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.PaperDialogScreen
 import java.util.UUID
 import kotlin.math.abs
 
@@ -51,8 +54,12 @@ internal class OriginPillory(
     private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer),
     carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
+    private val openMenu: (Player, PaperDialogScreen) -> Unit = { player, screen ->
+        OriginMenus.beginDialogFlow(player)
+        OriginMenus.openDialog(player, screen)
+    },
 ) : Listener, ArcOriginPillory, AutoCloseable {
-    private data class Arrival(val actor: String, val deadline: Long, val minutes: Int)
+    private data class Arrival(val actor: String, val deadline: Long, val minutes: Int, val broadcast: Boolean)
     private val incoming = mutableMapOf<PilloryKind, Arrival>()
     private val places = mutableMapOf<PilloryKind, PillorySentence>()
     val sentences: Collection<PillorySentence> get() = places.values
@@ -99,11 +106,14 @@ internal class OriginPillory(
         }
         val kind = PilloryKind.entries.firstOrNull { it.id == action } ?: return reply("usage")
         val name = args.getOrNull(1)?.let(NetworkPlayerName::parseOrNull)?.value ?: return reply("usage")
-        val first = args.getOrNull(2)
+        val options = args.drop(2)
+        val words = options.filterNot { it == "--announce" }
+        val broadcast = words.size != options.size
+        val first = words.firstOrNull()
         val timed = first != null && first.removePrefix("-").all(Char::isDigit)
         val minutes = if (timed) first.toIntOrNull() else 5
         if (minutes == null || minutes !in 1..60) return reply("duration")
-        val crime = args.drop(if (timed) 3 else 2).joinToString(" ").trim()
+        val crime = words.drop(if (timed) 1 else 0).joinToString(" ").trim()
         if (!validPilloryText(crime)) return reply("reason")
         if (targetId == null) return reply("missing")
         if (sentences.any { it.id == targetId || it.name.equals(name, true) }) return reply("duplicate")
@@ -116,15 +126,15 @@ internal class OriginPillory(
         if (player == null) {
             if (Bukkit.getPlayerExact(name) != null) return reply("missing")
             places[kind] = record
-            incoming[kind] = Arrival(actor, now + 20_000, minutes)
+            incoming[kind] = Arrival(actor, now + 20_000, minutes, broadcast)
             startTimer()
             return Result(true, text("pending", record))
         }
-        val error = admit(actor, player, record)
+        val error = admit(actor, player, record, broadcast)
         return if (error == null) reply("row", record) else reply(error)
     }
 
-    private fun admit(actor: String, player: Player, record: PillorySentence): String? {
+    private fun admit(actor: String, player: Player, record: PillorySentence, broadcast: Boolean): String? {
         val id = player.uniqueId
         if (id != record.id || !player.name.equals(record.name, true) || !player.isOnline ||
             player.isDead || player.gameMode == GameMode.SPECTATOR) return "missing"
@@ -138,7 +148,7 @@ internal class OriginPillory(
         storage.set(lastOpener, PersistentDataType.STRING, record.opener)
         startTimer()
         info("ORIGIN_PILLORY action=assign by={} player={} kind={} until={} crime={}", actor, id, record.kind, record.until, record.crime)
-        runCatching { announce(player) }.onFailure { warn("ORIGIN_PILLORY phase=ANNOUNCE_FAILED player=$id", it) }
+        if (broadcast) runCatching { announce(player) }.onFailure { warn("ORIGIN_PILLORY phase=ANNOUNCE_FAILED player=$id", it) }
         return null
     }
 
@@ -173,20 +183,21 @@ internal class OriginPillory(
         var moved = false
         var ready = false
         try {
-            moved = player.teleport(at.clone())
+            // Rebuilding an existing place after a cancelled transfer need not teleport again.
+            moved = (places[kind]?.id == record.id && atPlace(player, at)) || player.teleport(at.clone())
             if (!moved || !atPlace(player, at)) return false
             if (kind != PilloryKind.CAGE && player.isSneaking) player.isSneaking = false
             if (hanging && !sit(player, at)) return false
             visuals.show(kind, at.clone(), player, record.stains)
             if (notices.isEmpty()) visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
             val bottom = if (hanging) 4.42 else 2.65
-            val notice = renderer.spawnText(at.clone().add(0.0, bottom, 0.0), settings.line("notice", sentence = record))
+            val notice = renderer.spawnText(at.clone().add(0.0, bottom, 0.0), settings.notice(record))
             notices[kind] = notice
             notice.apply {
                 billboard = Display.Billboard.CENTER
                 isShadowed = true
                 backgroundColor = Color.fromARGB(140, 0, 0, 0)
-                viewRange = 14f / 64f
+                viewRange = PILLORY_VIEW_RANGE
                 lineWidth = 112
                 transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(1.36f), Quaternionf())
             }
@@ -231,7 +242,7 @@ internal class OriginPillory(
             player.teleport(settings.exit.clone())
     }
 
-    private fun hide(kind: PilloryKind) {
+    private fun hide(kind: PilloryKind, moving: Boolean = false) {
         val notice = notices.remove(kind)
         if (kind == PilloryKind.HANGING) {
             val carrier = chair
@@ -240,7 +251,7 @@ internal class OriginPillory(
         }
         notice?.remove()
         visuals.hide(kind)
-        if (notices.isEmpty()) {
+        if (!moving && notices.isEmpty()) {
             spectators.clear()
             visuals.clearSupplies()
         }
@@ -290,6 +301,7 @@ internal class OriginPillory(
         val updated = record.copy(stains = stains.toList())
         places[kind] = updated
         world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, updated.encode())
+        if (stains.lastOrNull() == PilloryThrow.MANURE) notices[kind]?.text(settings.notice(updated))
     }
 
     /** At most three UUIDs, including rejoin, respawn and module reload. */
@@ -301,7 +313,7 @@ internal class OriginPillory(
             return
         }
         incoming[kind]?.let {
-            val error = admit(it.actor, player, record.copy(until = now + it.minutes * 60_000L))
+            val error = admit(it.actor, player, record.copy(until = now + it.minutes * 60_000L), it.broadcast)
             if (error != null) release(record, error)
             return
         }
@@ -312,7 +324,10 @@ internal class OriginPillory(
             return
         }
         if (kind in notices) hide(kind)
-        if (world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4) && !seat(record, player)) release(record, "unavailable")
+        if (!world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4)) return
+        if (!safe(at, kind == PilloryKind.HANGING)) return release(record, "unavailable")
+        // A temporary teleport veto during recovery must not erase a committed sentence.
+        seat(record, player)
     }
 
     internal fun inPlace(player: Player, kind: PilloryKind): Boolean {
@@ -372,7 +387,63 @@ internal class OriginPillory(
 
     @EventHandler
     fun onInteractEntity(event: PlayerInteractEntityEvent) {
-        if (seated(event.player) != null) event.isCancelled = true
+        val admin = event.player
+        if (seated(admin) != null) {
+            event.isCancelled = true
+            return
+        }
+        if (event.hand != EquipmentSlot.HAND || notices.isEmpty()) return
+        val player = event.rightClicked as? Player ?: return
+        val record = seated(player) ?: return
+        if (!canMove(admin, player)) return
+        event.isCancelled = true
+        val notice = notices.getValue(record.kind)
+        val language = admin.locale().language
+        openMenu(admin, pilloryPlaceDialog(settings, record, places.keys, language, clock()) { actor, kind ->
+            if (actor !== admin || !canMove(actor, player)) return@pilloryPlaceDialog
+            // Hits replace the record. A release, move or reconnect also replaces the scene.
+            val current = seated(player)
+            if (current == null || notices[current.kind] !== notice || !inPlace(player, current.kind)) {
+                actor.sendMessage(settings.line("place-changed", language))
+                return@pilloryPlaceDialog
+            }
+            move(actor, player, current, kind)
+        })
+    }
+
+    private fun canMove(admin: Player, player: Player) =
+        admin !== player && admin.isOnline && !admin.isDead && player.isOnline && !player.isDead &&
+            admin.world.uid == world.uid && player.world.uid == world.uid && seated(admin) == null &&
+            admin.hasPermission("arc.origin.pillory.admin") && admin.canSee(player) &&
+            admin.location.distanceSquared(player.location) <= 36.0
+
+    private fun move(admin: Player, player: Player, current: PillorySentence, kind: PilloryKind) {
+        val language = admin.locale().language
+        places[kind]?.let {
+            admin.sendMessage(settings.line("taken", language, it))
+            return
+        }
+        if (!safe(settings.feet.getValue(kind), kind == PilloryKind.HANGING)) {
+            admin.sendMessage(settings.line("unsafe", language))
+            return
+        }
+        // Keep the original reservation and world record until the replacement is visible.
+        val next = current.copy(kind = kind)
+        hide(current.kind, moving = true)
+        if (!seat(next, player)) {
+            if (player.isOnline && !player.isDead && !seat(current, player)) {
+                warn("ORIGIN_PILLORY phase=RESTORE_PENDING player={} kind={}", current.id, current.kind)
+            }
+            admin.sendMessage(settings.line("unsafe", language))
+            return
+        }
+        places.remove(current.kind)
+        places[kind] = next
+        val storage = world.persistentDataContainer
+        storage.set(kind.key, PersistentDataType.STRING, next.encode())
+        storage.remove(current.kind.key)
+        admin.sendActionBar(settings.line("row", language, next, clock()))
+        info("ORIGIN_PILLORY action=move by={} player={} from={} to={}", admin.name, current.id, current.kind, kind)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

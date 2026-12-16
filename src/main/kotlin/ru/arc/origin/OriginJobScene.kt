@@ -98,6 +98,7 @@ internal class OriginJobScene(
     private val world: World,
     private val frameTicks: Int,
     private val viewer: UUID? = null,
+    private val displayRange: Float = 14f / 64f,
 ) : AutoCloseable {
     private val displays = mutableMapOf<String, PacketDisplay>()
     var parts = emptyList<JobPart>()
@@ -130,7 +131,7 @@ internal class OriginJobScene(
         isVisibleByDefault = viewer == null
         if (viewer != null) showTo(viewer)
         brightness = Display.Brightness(15, 15)
-        viewRange = 14f / 64f
+        viewRange = displayRange
         return this
     }
 

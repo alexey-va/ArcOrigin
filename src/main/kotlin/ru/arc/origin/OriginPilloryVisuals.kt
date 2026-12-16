@@ -5,6 +5,9 @@ import org.bukkit.Sound
 import org.bukkit.entity.Player
 import ru.arc.paper.display.PaperPacketDisplays
 
+// Native display range is expressed in multiples of 64 blocks. Interaction keeps its own reach.
+internal const val PILLORY_VIEW_RANGE = 48f / 64f
+
 /** The frames are shared and stationary. Each throw owns only its transient packet displays. */
 internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) : AutoCloseable {
     private class Flight(
@@ -21,7 +24,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
     private var piles: OriginJobScene? = null
 
     fun supplies(tomatoes: Location, manure: Location) {
-        val scene = piles ?: OriginJobScene(renderer, requireNotNull(tomatoes.world), frameTicks = 0)
+        val scene = piles ?: OriginJobScene(renderer, requireNotNull(tomatoes.world), frameTicks = 0, displayRange = PILLORY_VIEW_RANGE)
         scene.render(originPilloryPile(PilloryThrow.TOMATO, tomatoes) + originPilloryPile(PilloryThrow.MANURE, manure))
         piles = scene
     }
@@ -33,7 +36,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
 
     fun show(kind: PilloryKind, feet: Location, player: Player, stains: List<PilloryThrow> = emptyList()) {
         hide(kind)
-        val frame = OriginJobScene(renderer, requireNotNull(feet.world), frameTicks = 0)
+        val frame = OriginJobScene(renderer, requireNotNull(feet.world), frameTicks = 0, displayRange = PILLORY_VIEW_RANGE)
         frame.render(originPilloryFrame(kind, feet))
         val marks = OriginPilloryStains(renderer, kind, feet.clone(), player)
         frames[kind] = Frame(frame, marks)
@@ -67,7 +70,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
         val world = from.world ?: return
         if (kind !in frames || world != impact.world) return
         val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
-        val scene = OriginJobScene(renderer, world, frameTicks = 1)
+        val scene = OriginJobScene(renderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
         scene.render(motion.frame(0))
         flights += Flight(kind, motion, impact.clone(), scene)
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)

@@ -115,6 +115,9 @@ internal class OriginJobControls(
         return controls.intercept(state.key, player)
     }
 
+    fun owns(player: Player, entity: org.bukkit.entity.Entity) =
+        shown[player.uniqueId]?.let { controls.ownsNative(it.key, entity) } == true
+
     fun show(player: Player, order: UUID, targets: List<JobPart>, reach: Double) {
         val boxes = targets.filter { it.target != null }.associate { it.key to it.controlBounds() }
         showBoxes(player, order, boxes, reach)

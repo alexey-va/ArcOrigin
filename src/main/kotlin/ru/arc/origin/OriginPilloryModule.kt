@@ -1,6 +1,8 @@
 package ru.arc.origin
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
@@ -17,6 +19,7 @@ import ru.arc.origin.api.ArcOriginPilloryAudience
 import ru.arc.text.LocaleCatalog
 import ru.arc.text.LocalizedMiniMessage
 import java.util.UUID
+import kotlin.math.roundToInt
 
 internal enum class PilloryKind {
     STOCKS, CAGE, HANGING;
@@ -42,6 +45,7 @@ internal object OriginPilloryModule : PluginModule {
         })
         game = host
         try {
+            host.spectators.bindPiles(plugin)
             host.open()
             plugin.server.pluginManager.registerEvents(host, plugin)
             plugin.server.pluginManager.registerEvents(host.spectators, plugin)
@@ -94,6 +98,19 @@ internal class PillorySettings(source: Config, world: World) {
     fun opener(previous: String?, occupied: Collection<PillorySentence>): String =
         openers.filter { line -> line != previous && occupied.none { it.opener == line } }.random()
 
+    fun notice(record: PillorySentence): Component {
+        val total = PilloryThrow.MANURE.stainLimit()
+        val filled = record.stains.count { it == PilloryThrow.MANURE }.coerceAtMost(total)
+        val header = Component.text()
+        repeat(filled) { index ->
+            val color = TextColor.lerp(index.toFloat() / (total - 1), TextColor.color(0xB87335), TextColor.color(0xFFCF70))
+            header.append(Component.text("▌", color))
+        }
+        return header.append(Component.text("▌".repeat(total - filled), TextColor.color(0x73767E)))
+            .append(Component.text(" ${(100.0 * filled / total).roundToInt()}%", NamedTextColor.WHITE))
+            .appendNewline().append(line("notice", sentence = record)).build()
+    }
+
     private val text = LocalizedMiniMessage(listOf("ru", "en").associateWith { language ->
         val messages = source.map<String>(language)
         object : LocaleCatalog {
@@ -132,8 +149,11 @@ internal data class PillorySentence(
             val id = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: return null
             val name = NetworkPlayerName.parseOrNull(parts[1]) ?: return null
             val until = parts[2].toLongOrNull()?.takeIf { it > now && it <= now + 3_600_000 } ?: return null
-            val marks = parts.getOrNull(5).orEmpty().take(6).mapNotNull { mark ->
-                PilloryThrow.entries.find { it.mark == mark }
+            val marks = buildList<PilloryThrow> {
+                for (mark in parts.getOrNull(5).orEmpty().take(PilloryThrow.entries.sumOf { it.stainLimit() })) {
+                    val item = PilloryThrow.entries.find { it.mark == mark } ?: continue
+                    if (count { it == item } < item.stainLimit()) add(item)
+                }
             }
             return PillorySentence(kind, id, name.value, until, parts[3], parts[4], marks)
         }
