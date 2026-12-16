@@ -40,7 +40,8 @@ On return, the player resumes in the original place or another free one.
 If all three are occupied, the timer stays paused until a place opens.
 Placement is silent by default.
 Add `--announce` to invite the network on first placement only. The prisoner
-sees a personal countdown.
+gets a private message and a countdown above the screen. The stage shows their
+name in place of the usual nameplate and pauses PlayerParticles while seated.
 
 Use `/pillory Player` to choose the place, public offence (1–64 characters)
 and duration, or `/pillory stocks|cage|hanging|dunk|spin Player [minutes] [--announce] offence`.
@@ -59,8 +60,11 @@ except for the administrator's move action. A miss flies up to ten blocks or to
 the first wall. Select the same pile again, change slots or wait 12 seconds to
 clear the prop. The prop never enters inventory. Hitting the target beside the
 dunk tank with a tomato tips the chair, splashes the
-rider into the water and raises them back up. Only direct hits on the prisoner
-leave stains and reduce health and time. A direct hit on the spinning chair's
+rider into the water and raises them back up. Visitors can hit each other near
+the stage without losing health. Their stains last 30 seconds from the last hit.
+Prisoners keep their stains on Spawn for 15 minutes after release, including
+across reconnects. Only hits on prisoners reduce health and time.
+A direct hit on the spinning chair's
 rider also turns the seat through one complete revolution.
 The player's name sits above a meter that fills in 12 manure hits.
 Six tomato stains fit separately. Each hit removes one second and half a heart,

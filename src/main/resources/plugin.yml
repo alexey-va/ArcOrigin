@@ -9,6 +9,7 @@ softdepend:
   - Citizens
   - Denizen
   - ItemsAdder
+  - PlayerParticles
   - packetevents
   - RedisEconomy
 permissions:

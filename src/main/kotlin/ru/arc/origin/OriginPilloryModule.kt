@@ -16,6 +16,7 @@ import ru.arc.logging.ArcLogging.info
 import ru.arc.network.NetworkPlayerName
 import ru.arc.origin.api.ArcOriginPillory
 import ru.arc.origin.api.ArcOriginPilloryAudience
+import ru.arc.paper.api.ArcNameplateClaim
 import ru.arc.text.LocaleCatalog
 import ru.arc.text.LocalizedMiniMessage
 import java.util.UUID
@@ -52,7 +53,7 @@ internal object OriginPilloryModule : PluginModule {
         val world = checkNotNull(Bukkit.getWorld(OriginDiningLayout.WORLD))
         val host = OriginPillory(world, PillorySettings(source, world), plugin.propDisplays(), announce = { player ->
             plugin.server.servicesManager.load(ArcOriginPilloryAudience::class.java)?.announce(player)
-        })
+        }, particles = PilloryParticles(plugin))
         game = host
         try {
             host.spectators.bindPiles(plugin)
@@ -60,6 +61,7 @@ internal object OriginPilloryModule : PluginModule {
             plugin.server.pluginManager.registerEvents(host, plugin)
             plugin.server.pluginManager.registerEvents(host.spectators, plugin)
             plugin.server.servicesManager.register(ArcOriginPillory::class.java, host, plugin, ServicePriority.Normal)
+            plugin.server.servicesManager.register(ArcNameplateClaim::class.java, host, plugin, ServicePriority.Normal)
             info("ORIGIN_PILLORY phase=READY world={} places={} active={}", world.name, host.settings.feet.size, host.sentences.size)
         } catch (failure: Exception) {
             shutdown()
@@ -74,6 +76,7 @@ internal object OriginPilloryModule : PluginModule {
     override fun shutdown() {
         val old = game ?: return
         game = null
+        Bukkit.getServicesManager().unregister(ArcNameplateClaim::class.java, old)
         Bukkit.getServicesManager().unregister(ArcOriginPillory::class.java, old)
         HandlerList.unregisterAll(old)
         HandlerList.unregisterAll(old.spectators)
@@ -191,14 +194,16 @@ internal data class PillorySentence(
             val id = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: return null
             val name = NetworkPlayerName.parseOrNull(parts[1]) ?: return null
             val until = parts[2].toLongOrNull()?.takeIf { it > now && it <= now + 3_600_000 } ?: return null
-            val marks = buildList<PilloryThrow> {
-                for (mark in parts.getOrNull(5).orEmpty().take(PilloryThrow.entries.sumOf { it.stainLimit() })) {
-                    val item = PilloryThrow.entries.find { it.mark == mark } ?: continue
-                    if (count { it == item } < item.stainLimit()) add(item)
-                }
-            }
+            val marks = readPilloryStains(parts.getOrNull(5).orEmpty())
             return PillorySentence(kind, id, name.value, until, parts[3], parts[4], marks)
         }
+    }
+}
+
+internal fun readPilloryStains(raw: String) = buildList<PilloryThrow> {
+    for (mark in raw.take(PilloryThrow.entries.sumOf { it.stainLimit() })) {
+        val item = PilloryThrow.entries.find { it.mark == mark } ?: continue
+        if (count { it == item } < item.stainLimit()) add(item)
     }
 }
 

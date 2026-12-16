@@ -39,6 +39,7 @@ import ru.arc.network.NetworkPlayerName
 import ru.arc.origin.api.ArcOriginPillory
 import ru.arc.origin.api.ArcOriginPillory.Result
 import ru.arc.origin.menu.OriginMenus
+import ru.arc.paper.api.ArcNameplateClaim
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.PaperDialogScreen
@@ -56,16 +57,19 @@ internal class OriginPillory(
     private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::retort, settings.monologue, settings::hitLine),
     carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
+    private val particles: PilloryParticles? = null,
     private val moveChair: (ArmorStand, Location) -> Boolean = { carrier, destination -> carrier.teleport(destination) },
     private val openMenu: (Player, PaperDialogScreen) -> Unit = { player, screen ->
         OriginMenus.beginDialogFlow(player)
         OriginMenus.openDialog(player, screen)
     },
-) : Listener, ArcOriginPillory, AutoCloseable {
+) : Listener, ArcOriginPillory, ArcNameplateClaim, AutoCloseable {
     private data class Arrival(val actor: String, val deadline: Long, val minutes: Int, val broadcast: Boolean)
     private val incoming = mutableMapOf<PilloryKind, Arrival>()
     private val places = mutableMapOf<PilloryKind, PillorySentence>()
     private val paused = PilloryPauses(world.persistentDataContainer)
+    private val countdowns = PilloryCountdowns(settings)
+    private val splashes = PillorySplashes(world, renderer)
     private val waiting = linkedSetOf<UUID>()
     val sentences: Collection<PillorySentence> get() = places.values
     private val lastOpener = NamespacedKey("arcorigin", "pillory_last_opener")
@@ -82,6 +86,7 @@ internal class OriginPillory(
         val storage = world.persistentDataContainer
         val now = clock()
         paused.load()
+        splashes.load(now)
         for (kind in PilloryKind.entries) {
             val raw = storage.get(kind.key, PersistentDataType.STRING) ?: continue
             val record = PillorySentence.read(kind, raw, now)
@@ -95,11 +100,13 @@ internal class OriginPillory(
         }
         for (player in Bukkit.getOnlinePlayers()) if (paused[player.uniqueId] != null) waiting += player.uniqueId
         resumeWaiting(now)
-        if (hasTargets || places.isNotEmpty() || waiting.isNotEmpty()) startTimer()
+        if (hasTargets || places.isNotEmpty() || waiting.isNotEmpty() || splashes.active) startTimer()
     }
 
     private fun showSupplies() =
         visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
+
+    override fun owns(targetId: UUID) = sentences.any { it.id == targetId && it.kind in notices }
 
     override fun active(playerId: UUID): Boolean {
         val now = clock()
@@ -124,6 +131,7 @@ internal class OriginPillory(
                 ?: paused.find(args[1]) ?: return reply("absent")
             if (paused[record.id] != null) {
                 paused.remove(record.id)
+                leaveStains(record, now)
                 waiting.remove(record.id)
                 stopIfIdle()
                 info("ORIGIN_PILLORY action=release by={} player={} kind=paused", actor, record.id)
@@ -194,7 +202,19 @@ internal class OriginPillory(
         places.remove(record.kind)
         world.persistentDataContainer.remove(record.kind.key)
         hide(record.kind)
+        endSession(record.id)
         stopIfIdle()
+    }
+
+    private fun endSession(id: UUID) {
+        countdowns.remove(id)
+        particles?.release(id)
+    }
+
+    private fun leaveStains(record: PillorySentence, now: Long) {
+        if (record.stains.isEmpty()) return
+        splashes.released(record, now)
+        startTimer()
     }
 
     internal fun anchor(record: PillorySentence) = settings.feet.getValue(record.slot)
@@ -291,7 +311,9 @@ internal class OriginPillory(
                 transformation = Transformation(Vector3f(0f, kind.noticeLift, 0f), Quaternionf(), Vector3f(1.36f), Quaternionf())
             }
             spectators.drop(record.id)
-            player.sendActionBar(settings.line("timer", player.locale().language, record, clock()))
+            splashes.detach(record.id)
+            countdowns.show(player, record, clock())
+            particles?.suppress(player)
             ready = true
             return Placement.SEATED
         } catch (failure: Exception) {
@@ -300,6 +322,7 @@ internal class OriginPillory(
         } finally {
             if (moved && !ready) {
                 hide(kind)
+                endSession(record.id)
                 val destination = if (kind in places && safe(settings.exit)) settings.exit.clone() else before
                 if (player.isOnline && !player.isDead) {
                     if (!player.teleport(destination)) warn("ORIGIN_PILLORY phase=RETURN_REFUSED player={}", record.id)
@@ -318,19 +341,24 @@ internal class OriginPillory(
         world.persistentDataContainer.remove(record.kind.key)
         val seated = record.kind in notices
         hide(record.kind)
+        leaveStains(record, clock())
         stopIfIdle()
         info("ORIGIN_PILLORY action=release by={} player={} kind={}", by, record.id, record.kind)
-        if (!seated) return
-        val player = Bukkit.getPlayer(record.id) ?: return
-        if (player.world.uid != world.uid || player.isDead) return
-        player.sendActionBar(settings.line("freed", player.locale().language))
-        if (safe(settings.exit) && player.location.distanceSquared(anchor(record)) <= 9.0)
-            player.teleport(settings.exit.clone())
+        try {
+            if (!seated) return
+            val player = Bukkit.getPlayer(record.id) ?: return
+            if (player.world.uid != world.uid || player.isDead) return
+            player.sendActionBar(settings.line("freed", player.locale().language))
+            if (safe(settings.exit) && player.location.distanceSquared(anchor(record)) <= 9.0)
+                player.teleport(settings.exit.clone())
+        } finally {
+            endSession(record.id)
+        }
     }
 
     private fun stopIfIdle() {
         if (waiting.isNotEmpty()) nextUpdate = 0L
-        else if (places.isEmpty() && settings.relic == null) {
+        else if (places.isEmpty() && settings.relic == null && !splashes.active) {
             ticker?.cancel()
             ticker = null
         }
@@ -375,6 +403,12 @@ internal class OriginPillory(
                     }
                 }
             }
+            for (record in sentences) {
+                if (!shown(record.kind)) continue
+                val player = Bukkit.getPlayer(record.id) ?: continue
+                countdowns.show(player, record, now)
+                particles?.suppress(player)
+            }
             if (hasTargets) {
                 try {
                     spectators.tick()
@@ -388,6 +422,19 @@ internal class OriginPillory(
                 }
                 // Removing a fixture also clears its flights, so release only after flight iteration.
                 expire(now)
+            }
+            if (splashes.active) {
+                splashes.tick(now, ::owns)
+                if (!splashes.active) stopIfIdle()
+            }
+        }
+    }
+
+    internal fun throwAtPlayer(thrower: Player, target: Player, item: PilloryThrow, from: Location, impact: Location) {
+        visuals.throwAtPlayer(item, from, impact) {
+            if (Bukkit.getPlayer(thrower.uniqueId) === thrower && thrower.world.uid == world.uid &&
+                spectators.canTargetPlayer(thrower, target) && target.boundingBox.expand(.15).contains(impact.toVector())) {
+                splashes.hit(target.uniqueId, item, clock())
             }
         }
     }
@@ -446,6 +493,7 @@ internal class OriginPillory(
         // Ordinary damage is blocked on the stage. Never kill a player or heal an already lower value.
         val health = player.health
         if (health > 1.0) player.health = (health - 1.0).coerceAtLeast(1.0)
+        if (updated.until > clock()) countdowns.show(player, updated, clock())
         if (kind == PilloryKind.SPIN && updated.until > clock()) startMotion(kind)
         if (record.stains != stains && stains.lastOrNull() == PilloryThrow.MANURE) notices[kind]?.text(settings.notice(updated))
     }
@@ -472,7 +520,6 @@ internal class OriginPillory(
         val at = anchor(record)
         if (kind in notices && inPlace(player, kind)) {
             if (!safe(at, kind.mounted)) return release(record, "unavailable")
-            player.sendActionBar(settings.line("timer", player.locale().language, record, now))
             return
         }
         if (kind in notices) hide(kind)
@@ -611,6 +658,7 @@ internal class OriginPillory(
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         val player = event.player
+        splashes.detach(player.uniqueId)
         if (waiting.remove(player.uniqueId)) stopIfIdle()
         val record = sentences.firstOrNull { it.id == player.uniqueId } ?: return
         if (shown(record.kind)) player.persistentDataContainer.set(savedPlace, PersistentDataType.STRING, record.slot.id)
@@ -646,6 +694,9 @@ internal class OriginPillory(
             world.persistentDataContainer.remove(record.kind.key)
         }
         waiting.clear()
+        countdowns.close()
+        particles?.close()
+        splashes.close()
         notices.keys.toList().forEach { hide(it, moving = true) }
         spectators.clear()
         visuals.close()

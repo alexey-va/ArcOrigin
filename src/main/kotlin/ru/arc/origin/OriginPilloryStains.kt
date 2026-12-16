@@ -26,10 +26,10 @@ internal data class PilloryStain(
 )
 
 /** In limb space. Later splashes spread underneath the first flecks, without replacing them. */
-internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: Int): PilloryStain {
+internal fun originPilloryStain(kind: PilloryKind?, item: PilloryThrow, index: Int): PilloryStain {
     require(index in 0 until item.stainLimit())
     val tomato = item == PilloryThrow.TOMATO
-    val seated = kind.mounted
+    val seated = kind?.mounted == true
     // The exposed forearms below the stocks sit inside the iron cuffs, even in a chestplate.
     val arm = if (kind == PilloryKind.STOCKS) PillorySurface.FOREARM else PillorySurface.SLEEVE
     val side = if (tomato) -1 else 1
@@ -63,7 +63,7 @@ internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: In
                 PilloryKind.STOCKS -> (if (tomato) 1.24 else 1.303) to .262
                 PilloryKind.CAGE -> .974 to .909
                 PilloryKind.HANGING -> 1.981 to .8865
-                PilloryKind.DUNK, PilloryKind.SPIN -> return PilloryStain(PillorySurface.SHIRT, worn)
+                PilloryKind.DUNK, PilloryKind.SPIN, null -> return PilloryStain(PillorySurface.SHIRT, worn)
             }
             val x = if (tomato) .279 else if (low) .423 else .218
             PilloryStain(PillorySurface.SHIRT, worn, listOf(
@@ -204,7 +204,7 @@ internal data class PilloryPose(
 /** A hit adds a bounded set of passengers. The small spill on the rail stays in the frame's space. */
 internal class OriginPilloryStains(
     private val renderer: PaperPacketDisplays,
-    private val kind: PilloryKind,
+    private val kind: PilloryKind?,
     private val feet: Location,
     private val player: Player,
 ) : AutoCloseable {
@@ -224,7 +224,8 @@ internal class OriginPilloryStains(
         val helmet: ItemStack? = gear.helmet
         val chestplate: ItemStack? = gear.chestplate
         return PilloryPose(player.bodyYaw, player.yaw, player.pitch,
-            kind == PilloryKind.CAGE && player.pose == Pose.SNEAKING, kind.mounted,
+            (kind == null || kind == PilloryKind.CAGE) && player.pose == Pose.SNEAKING,
+            kind?.mounted ?: player.isInsideVehicle,
             helmet != null && Tag.ITEMS_HEAD_ARMOR.isTagged(helmet.type),
             chestplate != null && Tag.ITEMS_CHEST_ARMOR.isTagged(chestplate.type))
     }

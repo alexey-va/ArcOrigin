@@ -45,8 +45,8 @@ internal class PillorySpectators(
     private data class PileClick(val item: PilloryThrow, val until: Long)
 
     private val nextThrow = mutableMapOf<UUID, Long>()
-    // The permanent prop has its own cooldown and never occupies a sentencing slot.
-    private val nextHit = mutableMapOf<PilloryKind?, Long>()
+    // Each player has a separate cooldown. Null is reserved for the permanent prop.
+    private val nextHit = mutableMapOf<UUID?, Long>()
     private val ignoreSwing = mutableMapOf<UUID, Gesture>()
     private val pileClicks = mutableMapOf<UUID, PileClick>()
     private var nextCleanup = 0L
@@ -83,6 +83,11 @@ internal class PillorySpectators(
     private fun near(player: Player) = player.world.uid == game.world.uid && !player.isDead &&
         player.gameMode != GameMode.SPECTATOR && player.location.distanceSquared(game.settings.exit) <= 17 * 17
 
+    internal fun canTargetPlayer(thrower: Player, target: Player) =
+        target.uniqueId != thrower.uniqueId && Bukkit.getPlayer(target.uniqueId) === target &&
+            !target.hasMetadata("NPC") && near(target) && !target.isInvisible && thrower.canSee(target) &&
+            !game.active(target.uniqueId)
+
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
         if (game.seated(event.player) != null) {
@@ -101,18 +106,16 @@ internal class PillorySpectators(
             return
         }
         val target = event.attacked as? Player
-        if (target != null && game.seated(target) != null) {
+        val held = carry.held(event.player.uniqueId)
+        if (target != null && (game.seated(target) != null || held != null && canTargetPlayer(event.player, target))) {
             event.isCancelled = true
-            interact(event.player)
-            ignoreNextSwing(event.player)
-        } else {
+            if (held != null) launch(event.player, held, event.player.eyeLocation)
+        } else if (held != null) {
             // A real entity between the viewer and a virtual fixture owns the hit.
-            carry.held(event.player.uniqueId)?.let {
-                event.isCancelled = true
-                launch(event.player, it, event.player.eyeLocation, event.attacked)
-            }
-            ignoreNextSwing(event.player)
+            event.isCancelled = true
+            launch(event.player, held, event.player.eyeLocation, event.attacked)
         }
+        ignoreNextSwing(event.player)
     }
 
     private fun ignoreNextSwing(player: Player, consumedUse: Boolean = false) {
@@ -129,7 +132,8 @@ internal class PillorySpectators(
         }
         if (event.hand != EquipmentSlot.HAND) return
         val target = event.rightClicked as? Player
-        val holding = carry.held(player.uniqueId) != null
+        val held = carry.held(player.uniqueId)
+        val holding = held != null
         // Keep the admin's move menu and other entities' own interactions. An additional use-item
         // packet or swing can follow the same click, even when the real slot contains an item.
         val pile = controls?.owns(player, event.rightClicked) == true
@@ -139,8 +143,12 @@ internal class PillorySpectators(
             interact(player)
             return
         }
-        if (holding && target != null && game.seated(target) != null &&
-            !player.hasPermission("arc.origin.pillory.admin") && interact(player)) event.isCancelled = true
+        if (held == null || target == null || game.seated(player) != null) return
+        if (game.seated(target) != null) {
+            if (player.hasPermission("arc.origin.pillory.admin")) return
+        } else if (!canTargetPlayer(player, target)) return
+        event.isCancelled = true
+        launch(player, held, player.eyeLocation)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -231,7 +239,7 @@ internal class PillorySpectators(
         return true
     }
 
-    private fun launch(player: Player, item: PilloryThrow, eye: Location, bystander: Entity? = null) {
+    private fun launch(player: Player, item: PilloryThrow, eye: Location, blocker: Entity? = null) {
         val fromHand = originPilloryRelease(player)
         carry.drop(player.uniqueId)
         val now = clock()
@@ -240,8 +248,8 @@ internal class PillorySpectators(
         val wall = game.world.rayTraceBlocks(eye, ray, 10.0, FluidCollisionMode.NEVER, true)
         var nearest = wall?.hitPosition?.distance(origin) ?: 10.0
         fun miss() = visuals.miss(item, fromHand, eye.clone().add(ray.clone().multiply(nearest)))
-        if (bystander != null) {
-            bystander.boundingBox.rayTrace(origin, ray, nearest)?.let { nearest = it.hitPosition.distance(origin) }
+        if (blocker != null) {
+            blocker.boundingBox.rayTrace(origin, ray, nearest)?.let { nearest = it.hitPosition.distance(origin) }
             return miss()
         }
         var selected: PillorySentence? = null
@@ -272,10 +280,22 @@ internal class PillorySpectators(
                 board = null
             }
         }
+        var passerby: Player? = null
+        for (candidate in game.world.getNearbyPlayers(eye, 10.0)) {
+            val contact = candidate.boundingBox.rayTrace(origin, ray, nearest) ?: continue
+            if (!canTargetPlayer(player, candidate)) continue
+            nearest = contact.hitPosition.distance(origin)
+            passerby = candidate
+        }
         game.settings.relic?.let { PilloryRelic.hit(it, eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z), nearest) }?.let { distance ->
             nearest = distance
             if (distance < .8 || cooling(player, null, now)) return miss()
             visuals.throwAtRelic(item, fromHand, eye.clone().add(ray.clone().multiply(distance)))
+            return
+        }
+        if (passerby != null) {
+            if (nearest < .8 || cooling(player, passerby.uniqueId, now)) return miss()
+            game.throwAtPlayer(player, passerby, item, fromHand, eye.clone().add(ray.clone().multiply(nearest)))
             return
         }
         val record = selected ?: return miss()
@@ -287,7 +307,7 @@ internal class PillorySpectators(
         val centre = board ?: game.bodyCentre(record)
         val direction = centre.toVector().subtract(origin)
         val distance = direction.length()
-        if (distance !in .8..10.0 || blocked(eye, direction, distance) || cooling(player, kind, now)) return miss()
+        if (distance !in .8..10.0 || blocked(eye, direction, distance) || cooling(player, record.id, now)) return miss()
         if (hitBoard) {
             visuals.throwAtBoard(fromHand, centre) { game.dunk(record.id) }
         } else {
@@ -297,10 +317,10 @@ internal class PillorySpectators(
         }
     }
 
-    private fun cooling(player: Player, kind: PilloryKind?, now: Long): Boolean {
-        if ((nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[kind] ?: 0L) > now) return true
+    private fun cooling(player: Player, target: UUID?, now: Long): Boolean {
+        if ((nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[target] ?: 0L) > now) return true
         nextThrow[player.uniqueId] = now + 1200
-        nextHit[kind] = now + 250
+        nextHit[target] = now + 250
         return false
     }
 
@@ -316,6 +336,7 @@ internal class PillorySpectators(
         if (now >= nextCleanup) {
             nextCleanup = now + 500
             nextThrow.values.removeIf { it <= now }
+            nextHit.values.removeIf { it <= now }
             ignoreSwing.values.removeIf { it.until <= now }
             pileClicks.values.removeIf { it.until <= now }
             for (id in carry.holders) if (Bukkit.getPlayer(id)?.let(::near) != true) drop(id)

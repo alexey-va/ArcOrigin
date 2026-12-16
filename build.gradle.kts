@@ -64,6 +64,7 @@ dependencies {
         exclude(group = "*", module = "*")
     }
     compileOnly("com.github.LoneDev6:api-itemsadder:3.6.1")
+    compileOnly("dev.esophose:playerparticles:8.13") { isTransitive = false }
     compileOnly("ru.ruscrafting.thirdparty:rediseconomy:4.5.12")
     implementation("de.tr7zw:item-nbt-api:2.15.7")
     implementation("com.google.code.gson:gson:2.11.0")
@@ -89,6 +90,7 @@ dependencies {
         exclude(group = "*", module = "*")
     }
     testImplementation("com.github.LoneDev6:api-itemsadder:3.6.1")
+    testImplementation("dev.esophose:playerparticles:8.13") { isTransitive = false }
     testImplementation("ru.ruscrafting.thirdparty:rediseconomy:4.5.12")
     testImplementation("de.tr7zw:item-nbt-api:2.15.7")
     testImplementation("com.google.code.gson:gson:2.11.0")

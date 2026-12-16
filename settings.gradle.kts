@@ -9,6 +9,9 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         mavenCentral()
+        maven("https://repo.rosewooddev.io/repository/public/") {
+            content { includeGroup("dev.esophose") }
+        }
         maven("https://maven.citizensnpcs.co/repo") {
             content { includeGroup("net.citizensnpcs"); includeGroup("com.denizenscript") }
         }

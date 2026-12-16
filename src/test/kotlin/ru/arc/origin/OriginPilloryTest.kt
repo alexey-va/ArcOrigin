@@ -79,17 +79,29 @@ class OriginPilloryTest : StringSpec({
             val anchor = PilloryKind.STOCKS.impactAnchor(f.target.location)
             verify { f.renderer.spawnText(anchor, any()) }
             verify { f.texts.single().transformation = match { it.translation.y == .82f && it.scale.y == 1.36f } }
-            f.plain(f.target.nextActionBar()!!) shouldContain "1:00"
+            f.game.owns(f.target.uniqueId) shouldBe true
+            f.game.owns(f.viewer.uniqueId) shouldBe false
+            f.plain(f.target.nextComponentMessage()!!) shouldContain "1:00"
+            val bar = f.target.activeBossBars().single()
+            f.plain(bar.name()) shouldContain "1:00"
+            bar.progress() shouldBe 1f
+            f.viewer.activeBossBars().none() shouldBe true
+            f.target.sendActionBar(Component.text("Other HUD"))
             f.viewer.nextActionBar() shouldBe null
             f.step(1000)
             f.notices.size shouldBe 1
-            f.plain(f.target.nextActionBar()!!) shouldContain "0:59"
+            f.plain(bar.name()) shouldContain "0:59"
+            f.target.nextComponentMessage() shouldBe null
+            f.plain(f.target.nextActionBar()!!) shouldBe "Other HUD"
             val start = f.target.location
             PlayerMoveEvent(f.target, start, start.clone().add(1.0, .0, .0)).also(f.game::onMove).isCancelled shouldBe true
             PlayerTeleportEvent(f.target, start, f.settings.exit.clone()).also(f.game::onTeleport).isCancelled shouldBe true
             f.step(58_999)
             f.game.active(record.id) shouldBe true
+            f.plain(bar.name()) shouldContain "0:01"
             f.step(1)
+            f.game.owns(f.target.uniqueId) shouldBe false
+            f.target.activeBossBars().none() shouldBe true
             f.game.sentences.size shouldBe 0
             f.scheduler.timerCount() shouldBe 1
             f.target.location shouldBe f.settings.exit
@@ -195,6 +207,107 @@ class OriginPilloryTest : StringSpec({
         f.game.sentences.single() shouldBe other
         f.target.location shouldBe f.settings.exit
         f.world.persistentDataContainer.has(PilloryKind.STOCKS.key) shouldBe false
+    }
+
+    "release leaves clothing marks for fifteen minutes across a reload, independently of street splashes" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assignTo(f.viewer, "cage", "1", "Флуд")
+            val bar = f.viewer.activeBossBars().single()
+            val id = f.viewer.uniqueId
+            val mud = PilloryThrow.MANURE
+            val red = PilloryThrow.TOMATO
+            val blocks = mutableListOf<PacketBlockDisplay>()
+            every { f.renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true).also(blocks::add) }
+            every { f.visuals.tick(any()) } answers {
+                firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.CAGE, listOf(mud))
+            }
+            f.step(50)
+            f.plain(bar.name()) shouldContain "0:59"
+            every { f.visuals.tick(any()) } returns Unit
+            f.release(f.viewer)
+            f.viewer.activeBossBars().none() shouldBe true
+            f.step(1)
+            val worn = originPilloryStain(null, mud, 0).worn.size
+            blocks.size shouldBe worn
+            blocks.forEach { display -> verify { display.attachTo(f.viewer); display.hideFrom(id) } }
+            f.restart()
+            blocks.forEach { display -> verify(exactly = 1) { display.remove() } }
+            f.step(899_998)
+            blocks.size shouldBe 2 * worn
+            val last = blocks.last()
+            verify(exactly = 0) { last.remove() }
+            f.target.teleport(f.viewer.location.clone().add(3.0, .0, .0))
+            var hit: (() -> Unit)? = null
+            every { f.visuals.throwAtPlayer(any(), any(), any(), any()) } answers { hit = lastArg() }
+            f.game.throwAtPlayer(f.target, f.viewer, red, f.target.eyeLocation, f.viewer.eyeLocation)
+            checkNotNull(hit).invoke()
+            f.step(1)
+            verify(exactly = 1) { last.remove() }
+            val fresh = blocks.last()
+            verify(exactly = 0) { fresh.remove() }
+            f.step(29_998)
+            verify(exactly = 0) { fresh.remove() }
+            f.step(1)
+            blocks.forEach { display -> verify(exactly = 1) { display.remove() } }
+            f.world.persistentDataContainer.keys.none { it.key.startsWith("pillory_stains_") } shouldBe true
+        }
+    }
+
+    "a new hit on the exact expiry tick never renews the previous set of street stains" {
+        failOnUnsupportedMockBukkitOperation {
+            val id = f.viewer.uniqueId
+            val blocks = mutableListOf<PacketBlockDisplay>()
+            every { f.renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true).also(blocks::add) }
+            PillorySplashes(f.world, f.renderer).use { stains ->
+                stains.hit(id, PilloryThrow.TOMATO, f.now)
+                stains.tick(f.now) { false }
+                val old = blocks.toList()
+                old.isNotEmpty() shouldBe true
+                stains.hit(id, PilloryThrow.MANURE, f.now + 30_000)
+                stains.tick(f.now + 30_000) { false }
+                old.forEach { display -> verify(exactly = 1) { display.remove() } }
+                blocks.size - old.size shouldBe originPilloryStain(null, PilloryThrow.MANURE, 0).worn.size
+            }
+        }
+    }
+
+    "a temporary display failure retries independently and does not lose the expiry deadline" {
+        failOnUnsupportedMockBukkitOperation {
+            val blocks = mutableListOf<PacketBlockDisplay>()
+            every { f.renderer.spawnBlock(any(), any()) } throws IllegalStateException("viewer unavailable")
+            PillorySplashes(f.world, f.renderer).use { stains ->
+                stains.hit(f.viewer.uniqueId, PilloryThrow.MANURE, f.now)
+                stains.tick(f.now) { false }
+                stains.active shouldBe true
+                every { f.renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true).also(blocks::add) }
+                stains.tick(f.now + 4_999) { false }
+                blocks.isEmpty() shouldBe true
+                stains.tick(f.now + 5_000) { false }
+                blocks.isNotEmpty() shouldBe true
+                stains.tick(f.now + 30_000) { false }
+                stains.active shouldBe false
+                blocks.forEach { display -> verify(exactly = 1) { display.remove() } }
+            }
+        }
+    }
+
+    "a visitor who dodges the shot or leaves before impact stays clean and takes no damage" {
+        failOnUnsupportedMockBukkitOperation {
+            f.aimAtTarget()
+            f.target.teleport(f.viewer.location.clone().add(3.0, .0, .0))
+            val initial = f.viewer.health
+            var hit: (() -> Unit)? = null
+            every { f.visuals.throwAtPlayer(any(), any(), any(), any()) } answers { hit = lastArg() }
+            for (shift in listOf(2.0, -2.0)) {
+                f.game.throwAtPlayer(f.target, f.viewer, PilloryThrow.MANURE, f.target.eyeLocation, f.viewer.eyeLocation)
+                f.viewer.teleport(f.viewer.location.clone().add(shift, .0, .0))
+                checkNotNull(hit).invoke()
+                f.step(350)
+            }
+            verify(exactly = 0) { f.renderer.spawnBlock(any(), any()) }
+            f.viewer.health shouldBe initial
+            f.game.sentences.isEmpty() shouldBe true
+        }
     }
 
     "does not take a place on invalid input, blocked ground or an unresolved target" {
@@ -924,7 +1037,7 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "a bystander and a cooldown use the prop without scoring an extra hit or damaging anyone" {
+    "native attack and use throw at the player in front of the stocks without a second hit or damage" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "Флуд")
             val other = f.paper.server.addPlayer("Bystander")
@@ -939,22 +1052,129 @@ class OriginPilloryTest : StringSpec({
             f.swing()
             f.carry.held(f.viewer.uniqueId) shouldBe null
             other.health shouldBe before
+            verify(exactly = 1) {
+                f.visuals.throwAtPlayer(PilloryThrow.TOMATO, any(), match { it.distance(eye) in 1.4..2.0 }, any())
+            }
+            verify(exactly = 0) { f.visuals.miss(any(), any(), any()) }
             verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
             f.step(300)
             f.take(PilloryThrow.MANURE)
             f.aimAtTarget()
-            val use = PlayerInteractEntityEvent(f.viewer, f.target, EquipmentSlot.HAND)
-            f.game.spectators.onUse(use)
-            use.isCancelled shouldBe true
             f.swing()
             f.carry.held(f.viewer.uniqueId) shouldBe null
-            f.step(300)
+            verify(exactly = 1) { f.visuals.miss(PilloryThrow.MANURE, any(), any()) }
+            f.step(900)
+            f.canManage = true
+            f.viewer.gameMode = GameMode.CREATIVE
             f.take(PilloryThrow.MANURE)
             f.aimAtTarget()
+            val use = PlayerInteractEntityEvent(f.viewer, other, EquipmentSlot.HAND)
+            f.game.spectators.onUse(use)
+            f.game.onInteractEntity(use)
+            use.isCancelled shouldBe true
+            f.dialog shouldBe null
+            f.click(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND)
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.MANURE, any(), any(), any()) }
+            other.health shouldBe before
+            f.step(1200)
+            f.canManage = false
+            other.teleport(eye.clone().add(eye.direction.multiply(8.0)).subtract(.0, 1.0, .0))
+            f.take(PilloryThrow.MANURE)
+            f.aimAtTarget()
+            val prisonerUse = PlayerInteractEntityEvent(f.viewer, f.target, EquipmentSlot.HAND)
+            f.game.spectators.onUse(prisonerUse)
+            prisonerUse.isCancelled shouldBe true
             f.swing()
             f.carry.held(f.viewer.uniqueId) shouldBe null
             verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any()) }
-            verify(exactly = 2) { f.visuals.miss(any(), any(), any()) }
+            verify(exactly = 1) { f.visuals.miss(any(), any(), any()) }
+        }
+    }
+
+    "a clicked visitor in front of a pile takes the throw before the pile receives input" {
+        failOnUnsupportedMockBukkitOperation {
+            val other = f.paper.server.addPlayer("Near")
+            val pile = f.settings.piles.getValue(PilloryThrow.TOMATO)
+            other.teleport(f.settings.exit.clone().add(pile.toVector().subtract(f.settings.exit.toVector()).multiply(.5)))
+            f.take(PilloryThrow.MANURE)
+            f.aimAtPile(PilloryThrow.TOMATO)
+            val use = PlayerInteractEntityEvent(f.viewer, other, EquipmentSlot.HAND)
+            f.game.spectators.onUse(use)
+            use.isCancelled shouldBe true
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.MANURE, any(), any(), any()) }
+            f.step(1200)
+            f.take(PilloryThrow.TOMATO)
+            f.game.spectators.onAttack(PrePlayerAttackEntityEvent(f.viewer, other, true))
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.TOMATO, any(), any(), any()) }
+        }
+    }
+
+    "air throws stop at the nearest visible player or wall and ignore spectators" {
+        failOnUnsupportedMockBukkitOperation {
+            val near = f.paper.server.addPlayer("Near")
+            near.teleport(f.settings.exit.clone().add(5.0, .0, .0))
+            f.target.teleport(f.settings.exit.clone().add(8.0, .0, .0))
+            val aim = f.target.location.add(.0, 1.3, .0)
+            f.take(PilloryThrow.TOMATO)
+            f.aim(aim)
+            val eye = f.viewer.eyeLocation
+            f.click(Action.RIGHT_CLICK_AIR)
+            verify(exactly = 1) {
+                f.visuals.throwAtPlayer(PilloryThrow.TOMATO, any(), match { it.distance(eye) in 4.6..4.8 }, any())
+            }
+            f.step(1200)
+            near.isInvisible = true
+            f.take(PilloryThrow.MANURE)
+            f.aim(aim)
+            f.swing()
+            verify(exactly = 1) {
+                f.visuals.throwAtPlayer(PilloryThrow.MANURE, any(), match { it.distance(eye) in 7.6..7.8 }, any())
+            }
+            f.step(1200)
+            f.take(PilloryThrow.TOMATO)
+            f.aim(aim)
+            val wall = eye.clone().add(eye.direction.multiply(2.0))
+            f.world.obstruction = RayTraceResult(wall.toVector())
+            f.swing()
+            verify(exactly = 1) { f.visuals.miss(any(), any(), match { it.distanceSquared(wall) < .0001 }) }
+            f.world.obstruction = null
+            f.step(300)
+            f.target.gameMode = GameMode.SPECTATOR
+            f.take(PilloryThrow.TOMATO)
+            f.aim(aim)
+            f.swing()
+            verify(exactly = 1) { f.visuals.miss(any(), any(), match { it.distance(eye) in 9.99..10.01 }) }
+            verify(exactly = 2) { f.visuals.throwAtPlayer(any(), any(), any(), any()) }
+        }
+    }
+
+    "two visitors can throw at each other in the same tick and keep ordinary clicks with empty hands" {
+        failOnUnsupportedMockBukkitOperation {
+            val other = object : PlayerMock(f.paper.server, "Other") {
+                override fun getBodyYaw() = location.yaw
+            }.also(f.paper.server::addPlayer)
+            val at = f.settings.exit.clone().add(2.0, .0, .0)
+            other.teleport(at.setDirection(f.settings.exit.toVector().subtract(at.toVector())))
+            f.aim(other.eyeLocation)
+            val attack = PrePlayerAttackEntityEvent(f.viewer, other, true)
+            f.game.spectators.onAttack(attack)
+            attack.isCancelled shouldBe false
+            val use = PlayerInteractEntityEvent(f.viewer, other, EquipmentSlot.HAND)
+            f.game.spectators.onUse(use)
+            use.isCancelled shouldBe false
+            f.step(300)
+            f.take(PilloryThrow.TOMATO)
+            f.aim(other.eyeLocation)
+            f.carry.take(other, PilloryThrow.MANURE, f.now)
+            f.swing()
+            f.game.spectators.onSwing(PlayerArmSwingEvent(other, EquipmentSlot.HAND))
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.TOMATO, any(), any(), any()) }
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.MANURE, any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.miss(any(), any(), any()) }
+            f.carry.holders.isEmpty() shouldBe true
         }
     }
 
@@ -1065,6 +1285,7 @@ private class PilloryFixture : AutoCloseable {
     var canManage = false
     var dialog: PaperDialogScreen? = null
     val viewer = object : PlayerMock(paper.server, "Viewer") {
+        override fun getYaw() = location.yaw
         override fun hasPermission(name: String) = if (name == "arc.origin.pillory.admin") canManage else super.hasPermission(name)
         override fun getBodyYaw() = location.yaw
         override fun getPitch() = location.pitch

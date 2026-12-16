@@ -20,7 +20,7 @@ internal class OriginPilloryVisuals(
         val motion: OriginPilloryMotion,
         val impact: Location,
         val scene: OriginJobScene,
-        val boardHit: (() -> Unit)?,
+        val onContact: (() -> Unit)?,
         val relicTarget: PilloryRelicScene?,
         var age: Int = 0,
         var led: Boolean = false,
@@ -72,7 +72,7 @@ internal class OriginPilloryVisuals(
         frame.scene.render(originPilloryFrame(kind, feet, tick))
         // Lead the moving rider once, including throws already airborne when a cycle starts.
         for (flight in flights) {
-            if (flight.kind != kind || flight.boardHit != null || flight.led || flight.age >= flight.motion.hitTick) continue
+            if (flight.kind != kind || flight.onContact != null || flight.led || flight.age >= flight.motion.hitTick) continue
             val contact = tick - 1 + flight.motion.hitTick - flight.age
             val travel = kind.chairPosition(feet, contact).subtract(kind.chairPosition(feet, tick - 1))
             flight.impact.add(travel)
@@ -113,7 +113,11 @@ internal class OriginPilloryVisuals(
         launch(null, item, from, impact, null)
     }
 
-    fun boardPending() = flights.any { it.boardHit != null && it.age < it.motion.hitTick }
+    fun throwAtPlayer(item: PilloryThrow, from: Location, impact: Location, onHit: () -> Unit) {
+        launch(null, item, from, impact, onHit)
+    }
+
+    fun boardPending() = flights.any { it.kind == PilloryKind.DUNK && it.onContact != null && it.age < it.motion.hitTick }
 
     fun throwAtBoard(from: Location, impact: Location, onHit: () -> Unit) {
         launch(PilloryKind.DUNK, PilloryThrow.TOMATO, from, impact, onHit)
@@ -121,14 +125,14 @@ internal class OriginPilloryVisuals(
 
     private fun launch(
         kind: PilloryKind?, item: PilloryThrow, from: Location, impact: Location,
-        boardHit: (() -> Unit)?, relicTarget: PilloryRelicScene? = null,
+        onContact: (() -> Unit)?, relicTarget: PilloryRelicScene? = null,
     ) {
         val world = from.world ?: return
         if (world != impact.world || kind != null && kind !in frames) return
         val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
         val scene = OriginJobScene(renderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
         scene.render(motion.frame(0))
-        flights += Flight(kind, motion, impact.clone(), scene, boardHit, relicTarget)
+        flights += Flight(kind, motion, impact.clone(), scene, onContact, relicTarget)
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
     }
 
@@ -148,12 +152,10 @@ internal class OriginPilloryVisuals(
             flight.scene.render(frame)
             if (flight.age == flight.motion.hitTick) {
                 val kind = flight.kind
-                if (kind == null) {
-                    flight.relicTarget?.hit(flight.motion.item, flight.impact)
-                } else frames[kind]?.let { target ->
-                    if (flight.boardHit != null) {
-                        flight.boardHit.invoke()
-                    } else {
+                when {
+                    flight.onContact != null -> flight.onContact.invoke()
+                    kind == null -> flight.relicTarget?.hit(flight.motion.item, flight.impact)
+                    else -> frames[kind]?.let { target ->
                         val stains = target.stains.add(flight.motion.item) ?: target.stains.snapshot()
                         onHit(kind, stains)
                         target.impact.show(flight.motion.item, flight.impact)
