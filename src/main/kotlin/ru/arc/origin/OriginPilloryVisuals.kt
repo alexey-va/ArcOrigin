@@ -38,6 +38,7 @@ internal class OriginPilloryVisuals(
         val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue)
         relic = prop
         prop.open(name)
+        prop.muted = frames.isNotEmpty()
     }
 
     fun supplies(tomatoes: Location, manure: Location) {
@@ -61,6 +62,7 @@ internal class OriginPilloryVisuals(
         frames[kind] = Frame(frame, marks, PilloryImpact(renderer, feet, kind, retortLine, hitLine))
         try {
             stains.forEach { marks.add(it) }
+            relic?.muted = true
         } catch (failure: Exception) {
             hide(kind)
             throw failure
@@ -86,6 +88,7 @@ internal class OriginPilloryVisuals(
             it.impact.close()
             it.stains.close()
             it.scene.close()
+            if (frames.isEmpty()) relic?.muted = false
         }
         flights.removeIf { flight ->
             if (flight.kind != kind) false else {

@@ -9,6 +9,8 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import ru.arc.paper.display.PacketBlockDisplay
@@ -307,17 +309,19 @@ class OriginPilloryVisualsTest : StringSpec({
                 val player = feet.clone().add(.0, .0, 4.0)
                 val body = player.clone().add(.32, 1.31, .0)
                 visuals.show(PilloryKind.CAGE, player, pilloryPrisoner(player))
+                reactions().isEmpty() shouldBe true
                 visuals.throwAt(PilloryKind.CAGE, mud, body.clone().add(4.0, .0, .0), body)
                 repeat(duration) { tick() }
-                reactions() shouldBe listOf("Я уже умер!", "▼", "Хлюп!")
+                reactions() shouldBe listOf("Хлюп!")
                 repeat(26) { tick() }
-                reactions() shouldBe listOf("Я уже умер!", "▼", "Я вам покажу!", "▼")
+                reactions() shouldBe listOf("Я вам покажу!", "▼")
                 replies shouldBe listOf(true to null, false to null)
                 repeat(45) { tick() }
                 reactions() shouldBe listOf("Я вам покажу!", "▼")
                 tick()
                 labels shouldBe idle
 
+                visuals.hide(PilloryKind.CAGE)
                 visuals.throwAtRelic(PilloryThrow.TOMATO, hand, head)
                 repeat(duration) { tick() }
                 reactions() shouldBe listOf("Получай!")
@@ -328,7 +332,6 @@ class OriginPilloryVisualsTest : StringSpec({
                 hits shouldBe listOf(PilloryKind.CAGE to listOf(mud))
                 labels shouldBe idle
 
-                visuals.hide(PilloryKind.CAGE)
                 repeat(30 * 20 - 24 - 1) { tick() }
                 (live - clean).size shouldBe 2
                 tick()
@@ -337,6 +340,67 @@ class OriginPilloryVisualsTest : StringSpec({
                 visuals.throwAtRelic(mud, hand, head)
                 repeat(2) { visuals.close() }
                 labels.size shouldBe 0
+                live.size shouldBe 0
+            }
+        }
+    }
+
+    "the first prisoner silences the relic until the last leaves, even mid-story or mid-hit" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use {
+                val world = mockk<World>(relaxed = true)
+                val feet = Location(world, -24.38, 67.0, -4.18, -90f, 0f)
+                val cage = feet.clone().add(-3.0, 1.0, .0)
+                val stocks = cage.clone().add(.0, .0, 9.0)
+                every { world.getNearbyPlayers(feet, 10.0) } returns listOf(mockk<Player>())
+                val live = mutableSetOf<Int>()
+                val renderer = trackingPilloryRenderer(live)
+                val labels = mutableListOf<PacketTextDisplay>()
+                every { renderer.spawnText(any(), any()) } answers {
+                    mockk<PacketTextDisplay>(relaxed = true).also(labels::add)
+                }
+                val visuals = OriginPilloryVisuals(renderer, { _, _ -> error("stale retort") },
+                    listOf(listOf("Начало", "Конец"))) { _, _ -> "Хлюп!" }
+                fun ticks(count: Int) = repeat(count) { visuals.tick() }
+                visuals.relic(feet, "addscoren")
+                val title = labels.single()
+                val bones = live.toSet()
+                ticks(200)
+                labels.size shouldBe 3
+                visuals.show(PilloryKind.CAGE, cage, pilloryPrisoner(cage))
+                verify { title.isVisibleByDefault = false }
+                labels.drop(1).forEach { verify(exactly = 1) { it.remove() } }
+                visuals.show(PilloryKind.STOCKS, stocks, pilloryPrisoner(stocks))
+                visuals.hide(PilloryKind.CAGE)
+                ticks(210)
+                verify(exactly = 0) { title.isVisibleByDefault = true }
+                val head = PilloryRelic.head(feet)
+                val hand = head.clone().add(4.0, .0, .0)
+                val mud = PilloryThrow.MANURE
+                val contact = OriginPilloryMotion(mud, hand.jobPoint(), head.jobPoint()).hitTick
+                visuals.throwAtRelic(mud, hand, head)
+                ticks(contact + 30)
+                labels.size shouldBe 3
+                visuals.hide(PilloryKind.STOCKS)
+                verify(exactly = 1) { title.isVisibleByDefault = true }
+                (bones - live).size shouldBe 0
+                (live - bones).size shouldBe 1
+                ticks(199)
+                labels.size shouldBe 3
+                ticks(1)
+                labels.size shouldBe 5
+
+                visuals.throwAtRelic(mud, hand, head)
+                ticks(contact + 25)
+                val word = labels.last()
+                labels.size shouldBe 6
+                visuals.show(PilloryKind.CAGE, cage, pilloryPrisoner(cage))
+                verify(exactly = 1) { word.remove() }
+                visuals.hide(PilloryKind.CAGE)
+                ticks(30)
+                labels.size shouldBe 6
+                verify(exactly = 2) { world.playSound(any<Location>(), Sound.ENTITY_SKELETON_AMBIENT, any<Float>(), any<Float>()) }
+                visuals.close()
                 live.size shouldBe 0
             }
         }

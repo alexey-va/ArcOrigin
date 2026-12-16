@@ -24,6 +24,16 @@ internal class PilloryRelicScene(
     private val story = PilloryMonologue(monologue)
     private var title: PacketTextDisplay? = null
     private var age = -1
+    var muted = false
+        set(value) {
+            if (field == value) return
+            field = value
+            title?.isVisibleByDefault = !value
+            if (value) {
+                story.interrupt()
+                impact.close()
+            }
+        }
 
     fun open(name: String) {
         scene.show(PilloryRelic.frame(at, 0, marks))
@@ -49,13 +59,15 @@ internal class PilloryRelicScene(
         marks.addLast(item)
         age = 0
         scene.show(PilloryRelic.frame(this.at, age, marks))
-        impact.show(item, at)
+        if (!muted) impact.show(item, at)
     }
 
     fun tick() {
-        impact.tick()
-        story.tick { at.world?.getNearbyPlayers(at, 10.0)?.isNotEmpty() == true }?.let {
-            impact.mutter(it, PilloryRelic.head(at))
+        if (!muted) {
+            impact.tick()
+            story.tick { at.world?.getNearbyPlayers(at, 10.0)?.isNotEmpty() == true }?.let {
+                impact.mutter(it, PilloryRelic.head(at))
+            }
         }
         if (age < 0) return
         when (++age) {
