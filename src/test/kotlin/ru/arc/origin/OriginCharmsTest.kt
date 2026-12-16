@@ -38,7 +38,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 private val benchReader = JobPoint(46.65, 71.0, -35.6)
-private val grinderReader = JobPoint(42.74, 71.0, -35.97)
+private val scribeReader = JobPoint(42.74, 71.0, -35.97)
 internal val jobClickActions = listOf(
     Action.LEFT_CLICK_BLOCK to Action.LEFT_CLICK_AIR,
     Action.RIGHT_CLICK_BLOCK to Action.RIGHT_CLICK_AIR,
@@ -59,36 +59,21 @@ class OriginCharmsTest : StringSpec({
 
     "glint follows the requested book and stops on aim or transfer, then follows the actual item" {
         val book = OriginCharmsCase(layout, CharmOrder.MINER, Random(2))
-        val eye = JobPoint(42.07, 72.62, -35.8)
-        val aim = checkNotNull(book.glint(null, eye))
+        val aim = checkNotNull(book.glint(null))
         aim.x shouldBe layout.bench.bays[book.requested].x
-        book.glint((book.requested + 1) % 3, eye) shouldBe aim
-        book.glint(book.requested, eye) shouldBe null
+        book.glint((book.requested + 1) % 3) shouldBe aim
+        book.glint(book.requested) shouldBe null
         book.tap(book.requested) shouldBe true
-        book.glint(null, eye)?.x shouldBe layout.bench.lapis.x
-        book.glint(CHARM_LAPIS, eye) shouldBe null
+        book.glint(null)?.x shouldBe layout.bench.lapis.x
+        book.glint(CHARM_LAPIS) shouldBe null
         book.tap(CHARM_LAPIS) shouldBe true
-        book.glint(null, eye) shouldBe null
+        book.glint(null) shouldBe null
         repeat(layout.transfer) { book.advance() }
-        book.glint(null, eye)?.x shouldBe layout.bench.work.x
-        book.glint(CHARM_ITEM, eye) shouldBe null
+        book.glint(null)?.x shouldBe layout.bench.work.x
+        book.glint(CHARM_ITEM) shouldBe null
         book.tap(CHARM_ITEM) shouldBe true
-        book.glint(null, eye) shouldBe null
-        val wheel = OriginCharmsCase(layout, CharmOrder.MINER, Random(2), grinding = true)
-        for (i in 0 until 96) {
-            (wheel.glint(null, eye) != null) shouldBe wheel.canStrike
-            if (wheel.canStrike) {
-                wheel.glint(null, eye) shouldBe layout.grinder.wheel
-                wheel.glint(null, JobPoint(42.07, 72.62, -33.80)) shouldBe null
-                wheel.tap(CHARM_GRIND) shouldBe true
-                wheel.glint(null, eye) shouldBe null
-                break
-            }
-            wheel.advance()
-        }
-        wheel.hits shouldBe 1
+        book.glint(null) shouldBe null
     }
-
 
     "disabled by default and restricted to the configured Spawn hall and its floor" {
         val spawn = charmConfig().apply { setBoolean("enabled", true) }
@@ -106,7 +91,7 @@ class OriginCharmsTest : StringSpec({
         layout.contains(layout.table.offset(dy = 5.0)) shouldBe false
         layout.contains(JobPoint(48.5, 71.0, -28.7)) shouldBe true
         layout.contains(benchReader) shouldBe true
-        layout.contains(grinderReader) shouldBe true
+        layout.contains(scribeReader) shouldBe true
     }
 
     "the shared L fits between the window wall, the stair post and the open aisle" {
@@ -225,121 +210,85 @@ class OriginCharmsTest : StringSpec({
         case.parts().single { it.target == CHARM_ITEM }.at shouldBe helmet.at
     }
 
-    "the stone is reachable from the floor on the left of the table and keeps a fixed centre" {
-        val case = OriginCharmsCase(layout, CharmOrder.MINER, Random(9), grinding = true)
-        val eye = grinderReader.offset(dy = 1.62)
-        val stone = case.focus()
-        val base = layout.grinder.furniture
-        val left = base.minOf { it.at.x - it.width / 2 }
-        val right = base.maxOf { it.at.x + it.width / 2 }
-        val benchLeft = layout.bench.furniture.minOf { it.at.x - it.width / 2 }
-        (stone.x in left..right && right < benchLeft) shouldBe true
-        (abs(base.minOf { it.at.y - it.height / 2 } - grinderReader.y) < 1e-6) shouldBe true
-        eye.near(stone, layout.reach) shouldBe true
-        repeat(12) {
-            case.focus() shouldBe stone
-            val hit = case.parts().mapNotNull { part ->
-                part.hit(eye, stone - eye, layout.reach)?.let { it to part }
-            }.minBy { it.first }.second
-            hit.target shouldBe CHARM_GRIND
-            case.advance()
+    "scribing accepts either page first, finishes each stroke once and hands over only a closed book" {
+        for (key in listOf("ink", "page", "last-page", "give-book")) {
+            TextUtils.plain(layout.line(key)).includesJobClickButtons() shouldBe true
         }
-    }
-
-    "the hub, gauge and movement agree on reach at both edges of the pointer" {
-        CharmFixture(layout).use { f ->
-            f.complete(f.start())
-            f.clock.tick(layout.result + layout.frame.toLong())
-            val case = checkNotNull(f.game.currentCase(f.id))
-            val near = JobPoint(42.07, 71.0, -33.95)
-            val outside = JobPoint(42.07, 71.0, -33.80)
-            val scale = layout.grinder.tapTargets.single { it.key == "gr-scale" }.at
-            f.aim(case.focus(), near)
-            case.awaitGauge(true) { f.clock.tick(layout.frame.toLong()) }
-            f.aim(scale, outside)
-            val eye = f.player.eyeLocation.jobPoint()
-            eye.near(case.focus(), layout.reach) shouldBe false
-            eye.near(scale, layout.reach) shouldBe true
-            val elapsed = case.elapsed
-            f.clock.tick(20)
-            case.elapsed shouldBe elapsed
-            case.glint(null, eye) shouldBe null
-            f.strike(scale, outside)
-            case.hits shouldBe 0
-            f.strike(case.focus(), near)
-            case.hits shouldBe 1
-            case.awaitGauge(false) { f.clock.tick(layout.frame.toLong()) }
-            case.awaitGauge(true) { f.clock.tick(layout.frame.toLong()) }
-            f.strike(scale, near)
-            case.hits shouldBe 2
-            f.swap(false) shouldBe true
-        }
-    }
-
-    "the stone counts only one hit per green pass and enables handover ten ticks after the second hit" {
-        TextUtils.plain(layout.line("grind")).includesJobClickButtons() shouldBe true
-        val case = OriginCharmsCase(layout, CharmOrder.DIVER, Random(11), grinding = true)
-        val stoneKeys = case.parts().map { it.key }.filter { it.startsWith("gr-stone") }
-        fun outline(): Color {
-            val lit = case.parts().filter { it.glow != null }
-            lit.map { it.key } shouldBe stoneKeys
-            return Color.fromRGB(checkNotNull(lit.map { it.glow }.distinct().single()))
-        }
-        case.stage shouldBe CharmStage.GRIND
-        case.hits shouldBe 0
-        outline()
-        case.awaitGauge(false, case::advance)
-        val waiting = outline()
-        case.tap(CHARM_GRIND) shouldBe false
-        case.tap(CHARM_LAPIS) shouldBe false
-        case.hits shouldBe 0
-        case.awaitGauge(true, case::advance)
-        val onGreen = outline()
-        (onGreen.red + onGreen.green + onGreen.blue > waiting.red + waiting.green + waiting.blue) shouldBe true
-        case.tap(CHARM_GRIND) shouldBe true
-        case.hits shouldBe 1
-        outline()
-        case.tap(CHARM_GRIND) shouldBe false
-        case.advance()
-        case.green shouldBe true
-        case.tap(CHARM_GRIND) shouldBe false
-        case.hits shouldBe 1
-        case.awaitGauge(false, case::advance)
-        case.tap(CHARM_GRIND) shouldBe false
-        case.hits shouldBe 1
-        case.awaitGauge(true, case::advance)
-        case.tap(CHARM_GRIND) shouldBe true
-        case.hits shouldBe 2
-        repeat((10 + layout.frame - 1) / layout.frame) {
-            case.stage shouldBe CharmStage.GRIND
-            case.parts().none { it.target == CHARM_ITEM } shouldBe true
-            case.parts().none { it.glow != null } shouldBe true
-            case.tap(CHARM_GRIND) shouldBe false
+        for (first in 0..1) {
+            val case = OriginCharmsCase(layout, CharmOrder.DIVER, scribing = true)
+            case.stage shouldBe CharmStage.INK
+            case.glint(null) shouldBe layout.scribe.ink
+            case.glint(CHARM_INK) shouldBe null
+            case.tap(CHARM_PAGE) shouldBe false
+            case.tap(CHARM_INK) shouldBe true
+            case.tap(CHARM_INK) shouldBe false
             case.tap(CHARM_ITEM) shouldBe false
-            case.advance()
+            for (index in listOf(first, 1 - first)) {
+                case.stage shouldBe CharmStage.PAGE
+                val targets = case.parts().mapNotNull { it.target }.toSet()
+                if (index == first) {
+                    targets shouldBe setOf(CHARM_PAGE, CHARM_PAGE + 1)
+                    case.glint(null) shouldBe layout.scribe.page(0)
+                } else {
+                    targets shouldBe setOf(CHARM_PAGE + index)
+                    case.tap(CHARM_PAGE + first) shouldBe false
+                    case.glint(null) shouldBe layout.scribe.page(index)
+                }
+                case.glint(CHARM_PAGE + index) shouldBe null
+                case.tap(CHARM_PAGE + index) shouldBe true
+                repeat(WRITE_TICKS / layout.frame) {
+                    case.stage shouldBe CharmStage.WRITING
+                    case.glint(null) shouldBe null
+                    case.tap(CHARM_PAGE + 1 - index) shouldBe false
+                    case.parts().all { it.target == null } shouldBe true
+                    case.advance()
+                }
+            }
+            repeat(BIND_TICKS / layout.frame) {
+                case.stage shouldBe CharmStage.BINDING
+                case.glint(null) shouldBe null
+                case.tap(CHARM_ITEM) shouldBe false
+                case.advance()
+            }
+            case.stage shouldBe CharmStage.HANDOVER
+            case.glint(CHARM_ITEM) shouldBe null
+            case.parts().mapNotNull { it.target }.toSet() shouldBe setOf(CHARM_ITEM)
+            case.tap(CHARM_ITEM) shouldBe true
+            case.tap(CHARM_ITEM) shouldBe false
+            case.parts() shouldBe layout.scribe.idle
         }
-        case.stage shouldBe CharmStage.HANDOVER
-        val handover = case.parts()
-        val item = handover.single { it.target == CHARM_ITEM }
-        item.key shouldBe "gr-item"
-        case.focus() shouldBe item.at
-        handover.filter { it.glow != null } shouldBe listOf(item)
-        repeat(12) { case.advance() }
-        case.stage shouldBe CharmStage.HANDOVER
-        case.tap(CHARM_ITEM) shouldBe true
-        case.stage shouldBe CharmStage.DELIVERED
-        case.parts().none { it.glow != null } shouldBe true
-        case.tap(CHARM_ITEM) shouldBe false
+    }
+
+    "the tilted sheets pick only the visible side of the spine even when viewed diagonally" {
+        val case = OriginCharmsCase(layout, CharmOrder.MINER, scribing = true)
+        case.tap(CHARM_INK) shouldBe true
+        val pages = case.parts().filter { it.target != null }
+        val desk = layout.scribe
+        for (eye in listOf(scribeReader.offset(dy = 1.62), JobPoint(41.35, 72.62, -35.90), JobPoint(43.83, 72.62, -36.1))) {
+            desk.facesReader(eye) shouldBe true
+            for (page in pages) {
+                for (u in listOf(-.48, .0, .48)) for (v in listOf(-.48, .0, .48)) {
+                    val delta = page.rotation().transform(org.joml.Vector3f(
+                        (page.width * u).toFloat(), (page.height * v).toFloat(), (page.depth * .5).toFloat()))
+                    val point = page.at.offset(delta.x.toDouble(), delta.y.toDouble(), delta.z.toDouble())
+                    val ray = point - eye
+                    pages.mapNotNull { p -> p.hit(eye, ray)?.let { it to p.target } }
+                        .minByOrNull { it.first }?.second shouldBe page.target
+                }
+            }
+        }
+        desk.facesReader(desk.book.offset(dz = -.7)) shouldBe false
+        pages.all { it.hit(benchReader.offset(dy = 1.62), it.at - benchReader.offset(dy = 1.62)) == null } shouldBe true
     }
 
     "public props remain on exit and are removed only when the room closes" {
         val fixture = CharmFixture(layout)
         fixture.use { f ->
-            val sharedParts = layout.bench.furniture + layout.grinder.furniture + layout.grinder.idle + layout.bench.idle
+            val sharedParts = layout.bench.furniture + layout.scribe.furniture + layout.scribe.idle + layout.bench.idle
             f.shared.map(f::position).groupingBy { it }.eachCount() shouldBe
                 sharedParts.map { it.at }.groupingBy { it }.eachCount()
             f.resting.map(f::position) shouldBe layout.bench.idle.map { it.at }
-            f.grinderResting.map(f::position) shouldBe layout.grinder.idle.map { it.at }
+            f.scribeResting.map(f::position) shouldBe layout.scribe.idle.map { it.at }
             f.shared.none { it is PacketTextDisplay } shouldBe true
             val case = f.start()
             val labels = f.handles.filterIsInstance<PacketTextDisplay>()
@@ -364,25 +313,36 @@ class OriginCharmsTest : StringSpec({
     "the right idle is restored when the order switches left, and F restores the left idle" {
         CharmFixture(layout).use { f ->
             val tableOrder = f.start()
-            tableOrder.grinding shouldBe false
+            tableOrder.scribing shouldBe false
             tableOrder.stage shouldBe CharmStage.BOOK
             f.resting.forEach { display -> verify(exactly = 1) { display.hideFrom(f.id) } }
-            f.grinderResting.forEach { display -> verify(exactly = 0) { display.hideFrom(f.id) } }
-            f.complete(tableOrder)
-            f.clock.tick(layout.result + layout.frame.toLong())
-            val grindingOrder = checkNotNull(f.game.currentCase(f.id))
-            grindingOrder.grinding shouldBe true
-            grindingOrder.stage shouldBe CharmStage.GRIND
+            f.scribeResting.forEach { display -> verify(exactly = 0) { display.hideFrom(f.id) } }
+            val completed = mutableListOf<UUID>()
+            repeat(3) { n ->
+                val order = checkNotNull(f.game.currentCase(f.id))
+                order.scribing shouldBe false
+                TextUtils.plain(f.player.bossBars.single().name()).contains("${n + 1}/3") shouldBe true
+                f.complete(order)
+                completed += order.id
+                f.clock.tick(layout.result + layout.frame.toLong())
+            }
+            val scribeOrder = checkNotNull(f.game.currentCase(f.id))
+            scribeOrder.scribing shouldBe true
+            scribeOrder.stage shouldBe CharmStage.INK
             f.resting.forEach { display -> verify(exactly = 1) { display.showTo(f.id) } }
-            f.grinderResting.forEach { display -> verify(exactly = 1) { display.hideFrom(f.id) } }
-            f.aim(grindingOrder.focus(), grinderReader)
+            f.scribeResting.forEach { display -> verify(exactly = 1) { display.hideFrom(f.id) } }
+            f.aim(scribeOrder.focus(), scribeReader)
+            f.strike(layout.scribe.ink, scribeReader, Action.RIGHT_CLICK_AIR)
+            f.clock.tick(layout.clickGap.toLong())
+            f.strike(layout.scribe.page(1), scribeReader, Action.LEFT_CLICK_BLOCK)
+            scribeOrder.stage shouldBe CharmStage.WRITING
             f.swap(false) shouldBe true
             f.clock.tick(100)
-            f.paid shouldBe listOf(tableOrder.id)
+            f.paid shouldBe completed
             f.game.currentCase(f.id) shouldBe null
             f.player.bossBars.isEmpty() shouldBe true
             f.resting.forEach { display -> verify(exactly = 1) { display.showTo(f.id) } }
-            f.grinderResting.forEach { display -> verify(exactly = 1) { display.showTo(f.id) } }
+            f.scribeResting.forEach { display -> verify(exactly = 1) { display.showTo(f.id) } }
             f.shared.forEach { display -> verify(exactly = 0) { display.remove() } }
             f.handles.forEach { display -> verify(exactly = 1) { display.remove() } }
             verify(exactly = 1) { f.pay.finish(f.id, any()) }
@@ -685,7 +645,7 @@ class OriginCharmsTest : StringSpec({
         }
     }
 
-    "Survival and Creative players can complete the whole alternating deck with either button and keep their inventory" {
+    "Survival and Creative players can complete three enchantments, three books and the next batch with either button and keep their inventory" {
         for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) for ((block, air) in jobClickActions) CharmFixture(layout).use { f ->
             failOnUnsupportedMockBukkitOperation {
                 f.player.gameMode = mode
@@ -699,7 +659,8 @@ class OriginCharmsTest : StringSpec({
                 val seen = mutableSetOf<CharmOrder>()
                 repeat(CharmOrder.entries.size) { index ->
                     val case = checkNotNull(f.game.currentCase(f.id))
-                    case.grinding shouldBe (index % 2 == 1)
+                    case.scribing shouldBe (index >= 3)
+                    TextUtils.plain(f.player.bossBars.single().name()).contains("${index % 3 + 1}/3") shouldBe true
                     seen += case.order
                     f.prepareHandover(case, block, air)
                     f.paid.size shouldBe index
@@ -708,7 +669,7 @@ class OriginCharmsTest : StringSpec({
                     f.handOver(case, if (index % 4 < 2) block else air)
                     f.swing()
                     f.clock.tick(layout.clickGap.toLong())
-                    f.aim(handover, if (case.grinding) grinderReader else benchReader)
+                    f.aim(handover, if (case.scribing) scribeReader else benchReader)
                     f.swing()
                     f.paid.size shouldBe index + 1
                     f.paid.last() shouldBe case.id
@@ -730,14 +691,13 @@ class OriginCharmsTest : StringSpec({
                 f.game.isWorking(f.id) shouldBe false
                 f.swap(false) shouldBe false
                 f.game.stop(f.player) shouldBe false
-                val grinderVisits = CharmOrder.entries.size / 2
                 for (display in f.resting) {
-                    verify(exactly = grinderVisits + 1) { display.hideFrom(f.id) }
-                    verify(exactly = grinderVisits + 1) { display.showTo(f.id) }
+                    verify(exactly = 2) { display.hideFrom(f.id) }
+                    verify(exactly = 2) { display.showTo(f.id) }
                 }
-                for (display in f.grinderResting) {
-                    verify(exactly = grinderVisits) { display.hideFrom(f.id) }
-                    verify(exactly = grinderVisits) { display.showTo(f.id) }
+                for (display in f.scribeResting) {
+                    verify(exactly = 1) { display.hideFrom(f.id) }
+                    verify(exactly = 1) { display.showTo(f.id) }
                 }
                 f.handles.forEach { display ->
                     verify(exactly = 1) { display.isVisibleByDefault = false }
@@ -753,15 +713,6 @@ class OriginCharmsTest : StringSpec({
 
 internal fun String.includesJobClickButtons() = contains("ЛКМ или ПКМ") || contains("ЛКМ/ПКМ")
 
-private fun OriginCharmsCase.awaitGauge(expected: Boolean, step: () -> Unit) {
-    repeat(100) {
-        if (green == expected) return
-        stage shouldBe CharmStage.GRIND
-        step()
-    }
-    green shouldBe expected
-}
-
 private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseable {
     private val paper = MockBukkitTestRuntime.open()
     val world = OddJobWorld().also { it.name = CHARMS_WORLD; paper.server.addWorld(it) }
@@ -774,7 +725,7 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
     val handles = mutableListOf<PacketDisplay>()
     val shared: List<PacketDisplay>
     val resting get() = shared.takeLast(layout.bench.idle.size)
-    val grinderResting: List<PacketDisplay>
+    val scribeResting: List<PacketDisplay>
     val paid = mutableListOf<UUID>()
     lateinit var admit: (Int) -> Unit
     var busy = false
@@ -791,8 +742,8 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
         }
         game.open()
         shared = handles.toList()
-        val grinderIdlePoints = layout.grinder.idle.map { it.at }.toSet()
-        grinderResting = shared.filter { position(it) in grinderIdlePoints }
+        val scribeIdlePoints = layout.scribe.idle.map { it.at }.toSet()
+        scribeResting = shared.filter { position(it) in scribeIdlePoints }
         handles.clear()
     }
 
@@ -848,20 +799,18 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
 
     fun prepareHandover(case: OriginCharmsCase, block: Action = Action.LEFT_CLICK_BLOCK, air: Action = Action.LEFT_CLICK_AIR) {
         game.currentCase(id) shouldBe case
-        if (case.grinding) {
-            // The gauge waits until the player reaches the second station.
-            clock.tick(20)
-            case.elapsed shouldBe 0
-            aim(case.focus(), grinderReader)
-            fun advance() = clock.tick(layout.frame.toLong())
-            case.awaitGauge(true, ::advance)
-            strike(case.focus(), grinderReader, block)
-            case.hits shouldBe 1
-            case.awaitGauge(false, ::advance)
-            case.awaitGauge(true, ::advance)
-            strike(case.focus(), grinderReader, air)
-            case.hits shouldBe 2
-            clock.tick(10)
+        if (case.scribing) {
+            clock.tick(layout.clickGap.toLong())
+            strike(layout.scribe.ink, scribeReader, block)
+            case.stage shouldBe CharmStage.PAGE
+            for (index in listOf(1, 0)) {
+                clock.tick(layout.clickGap.toLong())
+                strike(layout.scribe.page(index), scribeReader, air)
+                case.stage shouldBe CharmStage.WRITING
+                clock.tick(WRITE_TICKS.toLong())
+            }
+            case.stage shouldBe CharmStage.BINDING
+            clock.tick(BIND_TICKS.toLong())
         } else {
             val book = layout.bench.bays[case.requested]
             clock.tick(layout.clickGap.toLong())
@@ -874,7 +823,7 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
     }
 
     fun handOver(case: OriginCharmsCase, action: Action = Action.LEFT_CLICK_BLOCK) {
-        strike(case.focus(), if (case.grinding) grinderReader else benchReader, action)
+        strike(case.focus(), if (case.scribing) scribeReader else benchReader, action)
         case.stage shouldBe CharmStage.DELIVERED
     }
 

@@ -172,6 +172,26 @@ class OriginWaiterGameTest : StringSpec({
         f.game.awaitsTable("restaurant", f.now) shouldBe false
     }
 
+    "between dining updates the hint follows a valid guest and stops on aim or release" {
+        f.begin(remaining = 1)
+        val aside = Location(f.world, 5.0, 70.0, .0)
+        f.player.teleport(aside)
+        f.game.tick(f.now)
+        f.glints.clear()
+        f.scheduler.tick(9)
+        f.glints.isEmpty() shouldBe true
+        f.scheduler.tick(1)
+        val contact = f.glints.single()
+        f.glints.clear()
+        f.player.teleport(aside.clone().setDirection(contact.toVector().subtract(f.player.eyeLocation.toVector())))
+        f.scheduler.tick(10)
+        f.glints.isEmpty() shouldBe true
+        f.player.teleport(aside)
+        f.leased.remove(433)
+        f.scheduler.tick(10)
+        f.glints.isEmpty() shouldBe true
+    }
+
     "one shift guides its guest, ready dish and empty plate but waits through cooking, eating and washing" {
         f.begin(remaining = 1)
         val aside = Location(f.world, 5.0, 70.0, .0)

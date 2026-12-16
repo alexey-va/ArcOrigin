@@ -236,6 +236,7 @@ internal fun waiterTime(millis: Long): String {
 /** A seated guest has a real body, whereas the plate's clickable volume belongs to a separate Interaction. */
 internal fun waiterEntityGlint(player: Player, entity: Entity, dish: String, range: Double): Location? {
     val at = entity.location
+    if (at.world != player.world) return null
     val eye = player.eyeLocation
     val bounds = if (entity is LivingEntity) entity.boundingBox else {
         val radius = OriginDiningLayout.mealHitboxSize * .5
@@ -277,8 +278,10 @@ internal class OriginWaiterGame(
     private val updateKitchen: (List<Pair<OriginWaiterVenue, OriginWaiterJob>>, Long) -> Unit = { _, _ -> },
     private val inputPlugin: Plugin? = null,
 ) : AutoCloseable {
+    private data class Guidance(val job: OriginWaiterJob, val dispute: OriginWaiterDispute?, val entity: Entity?)
     private class Session(val venue: OriginWaiterVenue, var shift: OriginWorkShift, var remaining: Int) {
         val glint = OriginJobGlint()
+        var guidance: Guidance? = null
         var admitted = 0
         var nextDispute = 4
         var disputes = 0
@@ -311,14 +314,28 @@ internal class OriginWaiterGame(
 
     init {
         rewards.recover(setOf(OriginSideJobKind.WAITER))
+        var pulse = 0
         tasks.runTimer(1, 1) {
-        carry.tick()
-        val now = clock()
-        stations.tick(now)
-        brawl?.tick(now)
-        interventions.keys.toList().forEach { completeIntervention(it, now) }
-        actions.keys.toList().forEach { completeWorkAction(it, now) }
-    } }
+            carry.tick()
+            val now = clock()
+            stations.tick(now)
+            brawl?.tick(now)
+            interventions.keys.toList().forEach { completeIntervention(it, now) }
+            actions.keys.toList().forEach { completeWorkAction(it, now) }
+            if (++pulse >= OriginJobGlint.INTERVAL_TICKS) {
+                pulse = 0
+                sessions.forEach { (id, session) -> session.guidance?.let { cue ->
+                    val player = Bukkit.getPlayer(id)
+                    if (player != null && session.endedAt == null && now < session.shift.hardStopAt &&
+                        id !in actions && id !in interventions && progress.current(id, cue.job.id) === cue.job &&
+                        progress.dispute(id) === cue.dispute && (cue.dispute == null || brawl?.isReady(id) != false) &&
+                        glowing[id] === cue.entity && present(player, session.venue) && targetValid(cue.job.target)) {
+                        pulseTarget(player, session, cue, now)
+                    }
+                } }
+            }
+        }
+    }
 
     fun reserves(guestId: Int): Boolean = progress.entries().any { it.second.target.guestId == guestId }
     fun isWorking(playerId: UUID): Boolean = playerId in sessions
@@ -836,6 +853,20 @@ internal class OriginWaiterGame(
         return job
     }
 
+    /** Recheck aim between dining updates without resending the menu, station scene or outline. */
+    private fun pulseTarget(player: Player, session: Session, cue: Guidance, now: Long) {
+        val job = cue.job
+        if (cue.dispute == null && (now < job.readyAt || now >= job.expiresAt ||
+                ((job.stage == OriginWaiterStage.PICKUP || job.stage == OriginWaiterStage.DELIVER) && now >= job.freshUntil))) return
+        val entity = cue.entity
+        val contact = when {
+            entity == null -> stations.glintPoint(player, config.interactionRange)
+            entity.isValid -> waiterEntityGlint(player, entity, job.dish.id, config.interactionRange)
+            else -> null
+        }
+        if (contact != null) session.glint.guide(player, contact)
+    }
+
     private fun guide(player: Player) {
         val session = sessions[player.uniqueId] ?: return
         if (session.endedAt != null) return
@@ -880,17 +911,12 @@ internal class OriginWaiterGame(
             setGlow(entity, player, true)
             glowing[player.uniqueId] = entity
         }
-        if (job == null || action != null || intervening || approaching ||
-            (dispute == null && (now < job.readyAt || now >= job.expiresAt || job.stage == OriginWaiterStage.PAYOUT))) {
-            session.glint.clear()
-        } else {
-            val contact = when {
-                entity != null && entity.isValid -> waiterEntityGlint(player, entity, job.dish.id, config.interactionRange)
-                workstation.any { it.next } -> stations.glintPoint(player, config.interactionRange)
-                else -> null
-            }
-            if (contact != null) session.glint.guide(player, contact)
-        }
+        val cue = if (job != null && action == null && !intervening && !approaching &&
+            job.stage != OriginWaiterStage.PAYOUT && (entity != null || workstation.any { it.next })) {
+            Guidance(job, dispute, entity)
+        } else null
+        session.guidance = cue
+        if (cue != null) pulseTarget(player, session, cue, now) else session.glint.clear()
         val key = if (intervening) "dispute-intervening" else if (approaching) "dispute-approaching" else if (action != null) {
             if (action.action.startsWith("ingredient:")) "station-assemble" else "station-${action.action.substringAfter(':').lowercase()}"
         } else if (dispute != null) "guide-dispute-${dispute.stage.name.lowercase()}" else when (job?.stage) {

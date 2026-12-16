@@ -9,6 +9,7 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
+import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
@@ -57,12 +58,22 @@ internal data class JobPart(
     val fixed: Boolean = false,
     val pitch: Double = 0.0,
     val focusTarget: Int? = null,
+    val basePitch: Double = 0.0,
 ) {
     val block get() = depth > 0.0
     fun stack() = item?.invoke() ?: ItemStack(material)
 
+    // A leaf folds about the tilted spine. Picking and rendering must use the same local axes.
+    fun rotation(): Quaternionf = Quaternionf().rotateX(basePitch.toFloat()).rotateY(yaw.toFloat()).rotateX(pitch.toFloat())
+
+    private val tiltedBlock = if (target != null && block && basePitch != .0) {
+        Matrix4f().translation(at.x.toFloat(), at.y.toFloat(), at.z.toFloat()).rotate(rotation())
+            .scale(width.toFloat(), height.toFloat(), depth.toFloat()).translate(-.5f, -.5f, -.5f)
+    } else null
+
     fun hit(eye: JobPoint, ray: JobPoint, reach: Double = 4.5): Double? {
         if (target == null) return null
+        tiltedBlock?.let { return originWorkshopRayTransformedCube(eye, ray, it, reach) }
         if (label != null) {
             // Thin independent planes keep oblique edge clicks inside the correct compartment.
             val ink = OriginCharmsBench.inscription(at)
@@ -84,6 +95,12 @@ internal data class JobPart(
             val halfBay = OriginCharmsBench.BAY_WIDTH / 2 - .036
             return OriginWorkshopAabb(at.x - halfBay, at.y - .38, at.z - .038,
                 at.x + halfBay, ink.y + .214, ink.z + .014)
+        }
+        tiltedBlock?.let { matrix ->
+            val min = Vector3f()
+            val max = Vector3f()
+            matrix.transformAab(0f, 0f, 0f, 1f, 1f, 1f, min, max)
+            return OriginWorkshopAabb(min.x - .02, min.y - .02, min.z - .02, max.x + .02, max.y + .02, max.z + .02)
         }
         val r = width * .54 + .10
         val y = height * .54 + .10
@@ -112,7 +129,7 @@ internal class OriginJobScene(
         return Color.fromRGB(if (aimed && color == OriginJobFocus.NEXT) OriginJobFocus.NOW else color)
     }
 
-    /** Only an already lit part responds to aim. The timer owns the wheel's highlight. */
+    /** Only an already lit part responds to aim. */
     fun focus(target: Int?) {
         val previous = focused
         if (previous == target) return
@@ -188,7 +205,7 @@ internal class OriginJobScene(
                 display.glowColorOverride = outline(part)
             }
             val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), if (part.block) part.depth.toFloat() else 1f)
-            val rotation = Quaternionf().rotateY(part.yaw.toFloat()).rotateX(part.pitch.toFloat())
+            val rotation = part.rotation()
             val origin = Vector3f()
             if (part.block) {
                 rotation.transform(origin.set(scale).mul(-.5f))

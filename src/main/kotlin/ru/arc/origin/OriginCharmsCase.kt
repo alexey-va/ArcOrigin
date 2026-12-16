@@ -21,7 +21,7 @@ internal class OriginCharmsLayout(source: Config) {
     private val max = point(source.string("hall.max"))
     val table = point(source.string("hall.table"))
     val bench = OriginCharmsBench(table)
-    val grinder = OriginGrindstone(table)
+    val scribe = OriginScribeDesk(table)
     val reach = source.real("hall.reach", 3.75).coerceIn(2.0, 4.5)
     val frame = source.int("timing.frame-ticks", 2).coerceIn(1, 4)
     val transfer = source.int("timing.transfer-ticks", 20).coerceIn(12, 40)
@@ -53,42 +53,44 @@ internal enum class CharmOrder(val material: Material, val enchantment: () -> En
     val finishedStack = { enchantedStack(material, enchantment()) }
 }
 
-internal enum class CharmStage { BOOK, LAPIS, ENCHANTING, GRIND, HANDOVER, DELIVERED }
+internal enum class CharmStage { BOOK, LAPIS, ENCHANTING, INK, PAGE, WRITING, BINDING, HANDOVER, DELIVERED }
 internal const val CHARM_LAPIS = 3
 internal const val CHARM_ITEM = 4
-internal const val CHARM_GRIND = 5
+internal const val CHARM_INK = 5
+internal const val CHARM_PAGE = 6
+internal const val CHARM_BATCH = 3
+internal const val WRITE_TICKS = 16
+internal const val BIND_TICKS = 10
 
 /** Only the player's handover completes an order. The clock moves props and applies the visual enchantment. */
 internal class OriginCharmsCase(
     private val layout: OriginCharmsLayout,
     val order: CharmOrder,
     random: Random = Random.Default,
-    val grinding: Boolean = false,
+    val scribing: Boolean = false,
 ) {
     val id: UUID = UUID.randomUUID()
     val books = (CharmOrder.entries.filter { it != order }.shuffled(random).take(2) + order).shuffled(random)
     val requested = books.indexOf(order)
-    var hits = 0
+    var written = 0
         private set
-    private var cycleTick = 0
-    private val phase get() = cycleTick / 2.0
-    private var recoil = 0
-    private var touched = false
-    val green get() = stage == CharmStage.GRIND && hits < 2 && layout.grinder.green(phase)
-    val canStrike get() = green && !touched
-    var stage = if (grinding) CharmStage.GRIND else CharmStage.BOOK
+    var writing = -1
+        private set
+    var stage = if (scribing) CharmStage.INK else CharmStage.BOOK
         private set
     var elapsed = 0
         private set
     val animating get() = when (stage) {
         CharmStage.LAPIS -> elapsed < 8
-        CharmStage.ENCHANTING, CharmStage.GRIND -> true
-        CharmStage.DELIVERED -> !grinding && elapsed < 12
+        CharmStage.ENCHANTING, CharmStage.WRITING, CharmStage.BINDING -> true
+        CharmStage.DELIVERED -> !scribing && elapsed < 12
         else -> false
     }
     val progress get() = when (stage) {
-        CharmStage.GRIND -> hits * .33f
-        CharmStage.BOOK -> 0f
+        CharmStage.INK, CharmStage.BOOK -> 0f
+        CharmStage.PAGE -> .15f + written.countOneBits() * .25f
+        CharmStage.WRITING -> .15f + (written.countOneBits() + elapsed.toFloat() / WRITE_TICKS) * .25f
+        CharmStage.BINDING -> .65f + .10f * elapsed / BIND_TICKS
         CharmStage.LAPIS -> .33f
         CharmStage.ENCHANTING -> .5f + .25f * elapsed / layout.transfer
         CharmStage.HANDOVER -> .75f
@@ -112,11 +114,12 @@ internal class OriginCharmsCase(
                 reading = (elapsed / 8.0).coerceAtMost(1.0)
                 change(CharmStage.ENCHANTING)
             }
-            CharmStage.GRIND -> {
-                if (target != CHARM_GRIND || !canStrike) return false
-                touched = true
-                hits++
-                recoil = 10
+            CharmStage.INK -> if (target == CHARM_INK) change(CharmStage.PAGE) else return false
+            CharmStage.PAGE -> {
+                val index = target - CHARM_PAGE
+                if (index !in 0..1 || written and (1 shl index) != 0) return false
+                writing = index
+                change(CharmStage.WRITING)
             }
             CharmStage.HANDOVER -> if (target == CHARM_ITEM) change(CharmStage.DELIVERED) else return false
             else -> return false
@@ -126,40 +129,49 @@ internal class OriginCharmsCase(
 
     fun advance() {
         elapsed += layout.frame
-        if (stage == CharmStage.GRIND) {
-            recoil = (recoil - layout.frame).coerceAtLeast(0)
-            if (hits < 2) {
-                cycleTick = (cycleTick + layout.frame) % (2 * OriginGrindstone.CYCLE)
-                // Never count two clicks on one pass, even if they clear the normal click delay.
-                if (!green) touched = false
-            } else if (recoil == 0) change(CharmStage.HANDOVER)
+        when (stage) {
+            CharmStage.WRITING -> if (elapsed >= WRITE_TICKS) {
+                written = written or (1 shl writing)
+                writing = -1
+                change(if (written == 3) CharmStage.BINDING else CharmStage.PAGE)
+            }
+            CharmStage.BINDING -> if (elapsed >= BIND_TICKS) change(CharmStage.HANDOVER)
+            CharmStage.ENCHANTING -> if (elapsed >= layout.transfer) change(CharmStage.HANDOVER)
+            else -> Unit
         }
-        if (stage == CharmStage.ENCHANTING && elapsed >= layout.transfer) change(CharmStage.HANDOVER)
     }
 
-    fun facesReader(eye: JobPoint) = if (grinding) layout.grinder.facesReader(eye) else bench.facesReader(eye)
-    // Use the exposed hub as the working distance for both controls, never the back of the stone.
-    fun atGrinder(eye: JobPoint) = facesReader(eye) && eye.near(focus(), layout.reach)
-
+    fun facesReader(eye: JobPoint) = if (scribing) layout.scribe.facesReader(eye) else bench.facesReader(eye)
+    private val nextPage get() = if (written == 1) 1 else 0
     fun focus() = when (stage) {
         CharmStage.BOOK -> bench.bays[1]
         CharmStage.LAPIS -> bench.lapis
-        CharmStage.GRIND -> layout.grinder.wheel
-        else -> if (grinding) layout.grinder.work else bench.work
+        CharmStage.INK -> layout.scribe.ink
+        CharmStage.PAGE -> layout.scribe.page(nextPage)
+        CharmStage.WRITING -> layout.scribe.page(writing)
+        CharmStage.BINDING -> layout.scribe.book
+        else -> if (scribing) layout.scribe.work else bench.work
     }
 
-    /** The distance reference is the centre of the rack, but the glint belongs to the actual answer. */
-    fun glint(aimed: Int?, eye: JobPoint): JobPoint? = when (stage) {
+    /** Either blank page is valid. Guide one, then let the chosen leaf keep the player's attention. */
+    fun glint(aimed: Int?): JobPoint? = when (stage) {
         CharmStage.BOOK -> bench.bays[requested].offset(dy = -.12, dz = .15).takeUnless { aimed == requested }
         CharmStage.LAPIS -> bench.lapis.offset(dy = .10).takeUnless { aimed == CHARM_LAPIS }
-        CharmStage.GRIND -> layout.grinder.wheel.takeIf { canStrike && atGrinder(eye) }
+        CharmStage.INK -> layout.scribe.ink.takeUnless { aimed == CHARM_INK }
+        CharmStage.PAGE -> focus().takeIf { aimed == null }
         CharmStage.HANDOVER -> focus().offset(dz = .08).takeUnless { aimed == CHARM_ITEM }
-        CharmStage.ENCHANTING, CharmStage.DELIVERED -> null
+        else -> null
     }
 
     fun parts(): List<JobPart> = buildList {
-        if (grinding) {
-            addAll(if (stage == CharmStage.DELIVERED) layout.grinder.idle else layout.grinder.parts(phase, hits, recoil, order, canStrike))
+        if (scribing) {
+            val motion = when (stage) {
+                CharmStage.WRITING -> elapsed.toDouble() / WRITE_TICKS
+                CharmStage.BINDING -> elapsed.toDouble() / BIND_TICKS
+                else -> .0
+            }
+            addAll(if (stage == CharmStage.DELIVERED) layout.scribe.idle
+                else layout.scribe.parts(order, stage, written, writing, motion))
             return@buildList
         }
         val t = (elapsed.toDouble() / layout.transfer).coerceAtMost(1.0)
@@ -170,11 +182,12 @@ internal class OriginCharmsCase(
             else -> .0
         }
         val open = when(stage) {
-            CharmStage.BOOK, CharmStage.GRIND -> .0
+            CharmStage.BOOK -> .0
             CharmStage.LAPIS -> (elapsed / 8.0).coerceAtMost(1.0)
             CharmStage.ENCHANTING -> (reading + elapsed / 8.0).coerceAtMost(1.0)
             CharmStage.HANDOVER -> 1.0
             CharmStage.DELIVERED -> 1.0 - (elapsed / 10.0).coerceAtMost(1.0)
+            else -> error("Scribe step on the enchanting bench")
         }
         addAll(bench.volumes(books.takeUnless { stage == CharmStage.DELIVERED }, layout,
             if (stage == CharmStage.BOOK) -1 else requested, open, requested))

@@ -12,7 +12,7 @@ import org.bukkit.entity.Player
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class OriginJobGlintTest : FunSpec({
-    test("one viewer receives a short descending trail with a quiet interval and a bounded retarget") {
+    test("private pairs converge across the view, pause and stay bounded through retargets") {
         MockBukkitTestRuntime.open().use { runtime ->
             val stage = runtime.addSimpleWorld("studio")
             val who = mockk<Player>(relaxed = true)
@@ -23,37 +23,57 @@ class OriginJobGlintTest : FunSpec({
             every { who.isOnline } returns true
             every { who.isDead } returns false
             every { who.gameMode } returns GameMode.SURVIVAL
-            every { who.eyeLocation } returns Location(stage, 4.0, 65.0, 6.0)
+            val eye = Location(stage, 4.0, 65.0, 6.0, 180f, 0f)
+            every { who.eyeLocation } returns eye
             val starts = mutableListOf<Location>()
             val paths = mutableListOf<Particle.Trail>()
             every { who.spawnParticle(Particle.TRAIL, capture(starts), 1, .0, .0, .0, .0, capture(paths)) } returns Unit
             val glint = OriginJobGlint()
-            for (i in 0..64) {
+            for (i in 0 until 20) {
                 tick = i
                 glint.guide(who, aim)
+                starts.size shouldBe if (i < 10) 2 else 4
             }
-            starts.size shouldBe 3
-            val path = paths.first()
-            path.duration shouldBe 7
-            check(path.target.distance(aim) < .16)
-            check(kotlin.math.abs(starts.first().y - path.target.y - .26) < 1E-6)
+            paths.map { it.duration } shouldBe listOf(7, 9, 7, 9)
+            paths.take(2).map { it.color.asRGB() } shouldBe listOf(0xFFE59B, 0xFFBF65)
+            val end = paths.first().target
+            paths.all { it.target == end } shouldBe true
+            check(end.distance(aim) < .16 && end.z > aim.z)
+            check(starts[0].x > end.x && starts[1].x < end.x && starts[1].y > starts[0].y && starts[0].y > end.y)
+            check(starts[2].x < end.x && starts[3].x > end.x)
             aim shouldBe Location(stage, 4.0, 65.0, 4.0)
+            eye shouldBe Location(stage, 4.0, 65.0, 6.0, 180f, 0f)
+
             glint.clear()
-            tick = 65
-            glint.guide(who, aim)
-            starts.size shouldBe 3
-            tick = 74
-            glint.guide(who, aim.clone().add(1.0, .0, .0))
+            val next = aim.clone().add(1.0, .0, .0)
+            glint.guide(who, next)
             starts.size shouldBe 4
-            tick = 130
+            every { who.eyeLocation } returns Location(stage, next.x, next.y + 2.0, next.z, 90f, 90f)
+            for (i in 20..48 step 4) {
+                tick = i
+                glint.guide(who, next)
+            }
+            // Four-tick workstations round up to 12 ticks, never overlap the nine-tick tail.
+            starts.size shouldBe 10
+            check(starts[4].z < next.z && starts[5].z > next.z)
+            check(paths.drop(4).all { it.target.distance(next) < .20 })
+
+            tick = 60
             glint.guide(who, aim.clone().add(10.0, .0, .0))
             glint.guide(who, Location(null, 4.0, 65.0, 4.0))
+            glint.guide(who, who.eyeLocation)
+            every { who.isOnline } returns false
+            glint.guide(who, aim)
+            every { who.isOnline } returns true
+            every { who.isDead } returns true
+            glint.guide(who, aim)
+            every { who.isDead } returns false
             every { who.gameMode } returns GameMode.SPECTATOR
             glint.guide(who, aim)
-            starts.size shouldBe 4
+            starts.size shouldBe 10
             every { who.gameMode } returns GameMode.CREATIVE
             glint.guide(who, aim)
-            verify(exactly = 5) { who.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, any<Particle.Trail>()) }
+            verify(exactly = 12) { who.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, any<Particle.Trail>()) }
         }
     }
 })
