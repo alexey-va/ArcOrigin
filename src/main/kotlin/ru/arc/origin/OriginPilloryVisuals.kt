@@ -2,6 +2,7 @@ package ru.arc.origin
 
 import org.bukkit.Location
 import org.bukkit.Sound
+import org.bukkit.entity.Player
 import ru.arc.paper.display.PaperPacketDisplays
 
 /** The frames are shared and stationary. Each throw owns only its transient packet displays. */
@@ -14,7 +15,8 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
         var age: Int = 0,
     )
 
-    private val frames = mutableMapOf<PilloryKind, OriginJobScene>()
+    private class Frame(val scene: OriginJobScene, val stains: OriginPilloryStains)
+    private val frames = mutableMapOf<PilloryKind, Frame>()
     private val flights = mutableListOf<Flight>()
     private var piles: OriginJobScene? = null
 
@@ -29,21 +31,36 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
         piles = null
     }
 
-    fun show(kind: PilloryKind, feet: Location) {
+    fun show(kind: PilloryKind, feet: Location, player: Player, stains: List<PilloryThrow> = emptyList()) {
         hide(kind)
         val frame = OriginJobScene(renderer, requireNotNull(feet.world), frameTicks = 0)
         frame.render(originPilloryFrame(kind, feet))
-        frames[kind] = frame
+        val marks = OriginPilloryStains(renderer, kind, feet.clone(), player)
+        frames[kind] = Frame(frame, marks)
+        try {
+            stains.forEach { marks.add(it) }
+        } catch (failure: Exception) {
+            hide(kind)
+            throw failure
+        }
     }
 
     fun hide(kind: PilloryKind) {
-        frames.remove(kind)?.close()
+        frames.remove(kind)?.let {
+            it.stains.close()
+            it.scene.close()
+        }
         flights.removeIf { flight ->
             if (flight.kind != kind) false else {
                 flight.scene.close()
                 true
             }
         }
+    }
+
+    fun clearFlights() {
+        flights.forEach { it.scene.close() }
+        flights.clear()
     }
 
     fun throwAt(kind: PilloryKind, item: PilloryThrow, from: Location, impact: Location) {
@@ -56,7 +73,8 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
     }
 
-    fun tick() {
+    fun tick(onStains: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
+        frames.values.forEach { it.stains.tick() }
         if (flights.isEmpty()) return
         flights.removeIf { flight ->
             val frame = flight.motion.frame(++flight.age)
@@ -66,6 +84,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
             }
             flight.scene.render(frame)
             if (flight.age == flight.motion.hitTick) {
+                frames[flight.kind]?.stains?.add(flight.motion.item)?.let { onStains(flight.kind, it) }
                 val at = flight.impact
                 val world = requireNotNull(at.world)
                 if (flight.motion.item == PilloryThrow.TOMATO) {

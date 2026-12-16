@@ -14,6 +14,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
@@ -61,6 +62,16 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) = ignoreNextSwing(event.player)
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun onDrop(event: PlayerDropItemEvent) {
+        // The client sends a swing after Q too. Protect the real slot while a prop covers the hand.
+        ignoreNextSwing(event.player)
+        val id = event.player.uniqueId
+        if (carry.held(id) == null) return
+        event.isCancelled = true
+        carry.drop(id)
+    }
 
     // A Creative click on a virtual pile also reaches the solid ground underneath it.
     @EventHandler(priority = EventPriority.LOWEST)

@@ -25,7 +25,7 @@ internal enum class PilloryKind {
     val key = NamespacedKey("arcorigin", "pillory_$id")
 }
 
-internal enum class PilloryThrow { TOMATO, MANURE }
+internal enum class PilloryThrow(val mark: Char) { TOMATO('t'), MANURE('m') }
 
 internal object OriginPilloryModule : PluginModule {
     override val name = "OriginPillory"
@@ -116,8 +116,10 @@ internal class PillorySettings(source: Config, world: World) {
 /** World PDC owns the reservations, including players who have disconnected. */
 internal data class PillorySentence(
     val kind: PilloryKind, val id: UUID, val name: String, val until: Long, val opener: String, val crime: String,
+    val stains: List<PilloryThrow> = emptyList(),
 ) {
-    fun encode() = "$id\n$name\n$until\n$opener\n$crime"
+    fun encode() = "$id\n$name\n$until\n$opener\n$crime" +
+        if (stains.isEmpty()) "" else stains.joinToString("", prefix = "\n") { it.mark.toString() }
     fun remaining(now: Long): String {
         val seconds = ((until - now).coerceAtLeast(0L) + 999) / 1000
         return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
@@ -125,12 +127,15 @@ internal data class PillorySentence(
 
     companion object {
         fun read(kind: PilloryKind, raw: String, now: Long): PillorySentence? {
-            val parts = raw.split('\n', limit = 6)
-            if (parts.size != 5 || !validPilloryText(parts[3]) || !validPilloryText(parts[4])) return null
+            val parts = raw.split('\n', limit = 7)
+            if (parts.size !in 5..6 || !validPilloryText(parts[3]) || !validPilloryText(parts[4])) return null
             val id = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: return null
             val name = NetworkPlayerName.parseOrNull(parts[1]) ?: return null
             val until = parts[2].toLongOrNull()?.takeIf { it > now && it <= now + 3_600_000 } ?: return null
-            return PillorySentence(kind, id, name.value, until, parts[3], parts[4])
+            val marks = parts.getOrNull(5).orEmpty().take(6).mapNotNull { mark ->
+                PilloryThrow.entries.find { it.mark == mark }
+            }
+            return PillorySentence(kind, id, name.value, until, parts[3], parts[4], marks)
         }
     }
 }

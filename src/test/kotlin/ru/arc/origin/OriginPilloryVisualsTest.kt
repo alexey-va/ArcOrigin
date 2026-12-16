@@ -7,10 +7,13 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.entity.Player
+import org.bukkit.entity.Pose
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
+import java.util.UUID
 import kotlin.math.abs
 
 class OriginPilloryVisualsTest : StringSpec({
@@ -127,6 +130,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val hanging = Location(world, 10.5, 67.0, 25.5)
                 val hand = Location(world, 15.0, 67.84, 20.5)
                 val high = hanging.clone().add(.0, 2.34, -.32)
+                val prisoner = pilloryPrisoner(cage)
 
                 visuals.supplies(tomatoes, manure)
                 val piles = live.toSet()
@@ -134,13 +138,13 @@ class OriginPilloryVisualsTest : StringSpec({
                     originPilloryPile(PilloryThrow.MANURE, manure).size
                 visuals.supplies(tomatoes, manure)
                 live shouldBe piles
-                visuals.show(PilloryKind.CAGE, cage)
+                visuals.show(PilloryKind.CAGE, cage, prisoner)
                 val stationary = live.toSet()
                 val low = cage.clone().add(.0, 1.31, -.32)
                 visuals.throwAt(PilloryKind.CAGE, PilloryThrow.MANURE, hand, low)
                 val keep = live.toSet()
                 (keep - stationary).size shouldBe originPilloryItem(PilloryThrow.MANURE).size
-                visuals.show(PilloryKind.HANGING, hanging)
+                visuals.show(PilloryKind.HANGING, hanging, pilloryPrisoner(hanging))
                 visuals.throwAt(PilloryKind.HANGING, PilloryThrow.TOMATO, hand, high)
                 val both = live.toSet()
                 (both - keep).size shouldBe originPilloryFrame(PilloryKind.HANGING, hanging).size +
@@ -151,10 +155,19 @@ class OriginPilloryVisualsTest : StringSpec({
                 repeat(2) { visuals.hide(PilloryKind.HANGING) }
                 visuals.throwAt(PilloryKind.HANGING, PilloryThrow.TOMATO, hand, high)
                 live shouldBe keep
-                repeat(22) { visuals.tick() }
-                live shouldBe stationary
+                val hits = mutableListOf<Pair<PilloryKind, List<PilloryThrow>>>()
+                repeat(22) { visuals.tick { kind, marks -> hits += kind to marks } }
+                hits shouldBe listOf(PilloryKind.CAGE to listOf(PilloryThrow.MANURE))
+                val stained = live.toSet()
+                val mark = originPilloryStain(PilloryKind.CAGE, PilloryThrow.MANURE, 0)
+                (stained - stationary).size shouldBe mark.worn.size + mark.fixed.size
+                (stationary - stained).size shouldBe 0
+                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.TOMATO, hand, low)
+                repeat(2) { visuals.clearFlights() }
+                repeat(22) { visuals.tick { _, _ -> error("cancelled throw left a stain") } }
+                live shouldBe stained
                 repeat(2) { visuals.clearSupplies() }
-                live shouldBe stationary - piles
+                live shouldBe stained - piles
 
                 visuals.supplies(tomatoes, manure)
                 visuals.throwAt(PilloryKind.CAGE, PilloryThrow.TOMATO, hand, low)
@@ -165,4 +178,119 @@ class OriginPilloryVisualsTest : StringSpec({
             }
         }
     }
+
+    "stains stay on clothing, cheeks and sleeves with distinct seated and crouching pivots" {
+        val still = PilloryPose(0f, 0f, 0f, crouching = false, seated = false)
+        val crouched = still.copy(crouching = true)
+        val seated = still.copy(seated = true)
+        val head = PillorySurface.HEAD
+        val shirt = PillorySurface.SHIRT
+        val sleeve = PillorySurface.SLEEVE
+        (abs(still.on(shirt).center.y - crouched.on(shirt).center.y - .3125) < 1e-6) shouldBe true
+        (crouched.on(head).center.y < crouched.on(shirt).center.y) shouldBe true
+        seated.on(shirt) shouldBe still.on(shirt)
+        (seated.on(sleeve).rotation.x < -.3f) shouldBe true
+        val glance = still.copy(headYaw = 90f, pitch = 30f)
+        glance.on(shirt) shouldBe still.on(shirt)
+        val look = glance.on(head).rotation.transform(org.joml.Vector3f(0f, 0f, 1f))
+        (look.x < -.86f && abs(look.y + .5f) < 1e-5) shouldBe true
+        for (kind in PilloryKind.entries) {
+            for (item in PilloryThrow.entries) {
+                val layers = (0..2).map { originPilloryStain(kind, item, it) }
+                layers.map { it.surface } shouldBe listOf(shirt, head, sleeve)
+                (layers.sumOf { it.worn.size + it.fixed.size } <= 14) shouldBe true
+                for (p in layers[1].worn) {
+                    val low = p.center.y - p.size.y / 2
+                    val high = p.center.y + p.size.y / 2
+                    (low > .25 || high < .15 || abs(p.center.x) - p.size.x / 2 > .181) shouldBe true
+                }
+            }
+        }
+    }
+
+    "each colour saturates independently, follows only its limb and restores on rejoin" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val at = Location(paper.addSimpleWorld("square"), 15.5, 67.0, 25.5)
+                val prisoner = pilloryPrisoner(at)
+                val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+                val displays = mutableListOf<PacketBlockDisplay>()
+                every { renderer.spawnBlock(any(), any()) } answers {
+                    mockk<PacketBlockDisplay>(relaxed = true).also(displays::add)
+                }
+                val kind = PilloryKind.CAGE
+                val marks = OriginPilloryStains(renderer, kind, at, prisoner)
+                val saved = mutableListOf<PilloryThrow>()
+                for (item in PilloryThrow.entries) {
+                    repeat(3) {
+                        saved += item
+                        marks.add(item) shouldBe saved
+                    }
+                    val count = displays.size
+                    marks.add(item) shouldBe null
+                    displays.size shouldBe count
+                }
+                val total = displays.size
+                (total in 1..28) shouldBe true
+                val first = originPilloryStain(kind, PilloryThrow.TOMATO, 0)
+                val shirt = displays.first()
+                val fixed = displays[first.worn.size]
+                val head = displays[first.worn.size + first.fixed.size]
+                val id = prisoner.uniqueId
+                verify { shirt.attachTo(prisoner); shirt.hideFrom(id); head.attachTo(prisoner) }
+                verify(exactly = 0) { fixed.attachTo(prisoner) }
+                repeat(5) { marks.tick() }
+                every { prisoner.yaw } returns 90f
+                marks.tick()
+                verify(exactly = 2) { shirt.transformation = any() }
+                verify(exactly = 3) { head.transformation = any() }
+                every { prisoner.pose } returns Pose.SNEAKING
+                marks.tick()
+                verify(exactly = 3) { shirt.transformation = any() }
+                verify(exactly = 4) { head.transformation = any() }
+                every { prisoner.height } returns 1.5
+                marks.tick()
+                verify(exactly = 4) { shirt.transformation = any() }
+                verify(exactly = 5) { head.transformation = any() }
+                verify(exactly = 2) { fixed.transformation = any() }
+                marks.close()
+                val visuals = OriginPilloryVisuals(renderer)
+                val frameSize = originPilloryFrame(kind, at).size
+                visuals.show(kind, at, pilloryPrisoner(at), saved)
+                displays.size shouldBe frameSize + 2 * total
+                visuals.show(kind, at, pilloryPrisoner(at))
+                displays.size shouldBe 2 * (frameSize + total)
+                visuals.close()
+                displays.forEach { verify(exactly = 1) { it.remove() } }
+            }
+        }
+    }
+
+    "the same blotches clear armour and stay anchored at both edges of the helmet" {
+        val pose = PilloryPose(0f, 0f, 0f, crouching = false, seated = false, helmet = true, chestplate = true)
+        val texel = .9375 / 16
+        for (item in PilloryThrow.entries) for (index in 0..2) {
+            val stain = originPilloryStain(PilloryKind.CAGE, item, index)
+            val shift = pose.on(stain.surface, item).center
+            val head = stain.surface == PillorySurface.HEAD
+            val face = if (head) 5 * texel else 3 * texel
+            val front = stain.worn.first()
+            val z = front.center.z + shift.z
+            (z - front.size.z / 2 < face && z + front.size.z / 2 > face) shouldBe true
+            if (head) {
+                val side = stain.worn[2]
+                val x = abs(side.center.x + shift.x)
+                (x - side.size.x / 2 < face && x + side.size.x / 2 > face) shouldBe true
+            }
+        }
+    }
 })
+
+private fun pilloryPrisoner(at: Location) = mockk<Player>(relaxed = true) {
+    every { location } answers { at.clone() }
+    every { height } returns 1.8
+    every { uniqueId } returns UUID.randomUUID()
+    every { pose } returns Pose.STANDING
+    every { inventory.helmet } returns null
+    every { inventory.chestplate } returns null
+}

@@ -19,6 +19,7 @@ import org.bukkit.event.entity.EntityDismountEvent
 import org.bukkit.event.entity.EntityMountEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
@@ -56,6 +57,7 @@ internal class OriginPillory(
     private val places = mutableMapOf<PilloryKind, PillorySentence>()
     val sentences: Collection<PillorySentence> get() = places.values
     private val lastOpener = NamespacedKey("arcorigin", "pillory_last_opener")
+    private val savedPlace = NamespacedKey("arcorigin", "pillory_logout")
     private val notices = mutableMapOf<PilloryKind, PacketTextDisplay>()
     private var chair: ArmorStand? = null
     private var ticker: ScheduledTask? = null
@@ -175,7 +177,7 @@ internal class OriginPillory(
             if (!moved || !atPlace(player, at)) return false
             if (kind != PilloryKind.CAGE && player.isSneaking) player.isSneaking = false
             if (hanging && !sit(player, at)) return false
-            visuals.show(kind, at.clone())
+            visuals.show(kind, at.clone(), player, record.stains)
             if (notices.isEmpty()) visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
             val bottom = if (hanging) 4.42 else 2.65
             val notice = renderer.spawnText(at.clone().add(0.0, bottom, 0.0), settings.line("notice", sentence = record))
@@ -272,13 +274,22 @@ internal class OriginPillory(
             if (notices.isNotEmpty()) {
                 try {
                     spectators.tick()
-                    visuals.tick()
+                    visuals.tick(::saveStains)
                 } catch (failure: Exception) {
                     warn("ORIGIN_PILLORY phase=RENDER_FAILED", failure)
-                    sentences.toList().forEach { release(it, "unavailable") }
+                    spectators.clear()
+                    visuals.clearFlights()
                 }
             }
         }
+    }
+
+    private fun saveStains(kind: PilloryKind, stains: List<PilloryThrow>) {
+        val record = places[kind] ?: return
+        if (!shown(kind) || record.stains == stains) return
+        val updated = record.copy(stains = stains.toList())
+        places[kind] = updated
+        world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, updated.encode())
     }
 
     /** At most three UUIDs, including rejoin, respawn and module reload. */
@@ -375,7 +386,25 @@ internal class OriginPillory(
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
-        seated(event.player)?.let { hide(it.kind) }
+        val player = event.player
+        val kind = seated(player)?.kind ?: return
+        player.persistentDataContainer.set(savedPlace, PersistentDataType.STRING, kind.id)
+        hide(kind)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onJoin(event: PlayerJoinEvent) {
+        val player = event.player
+        val saved = player.persistentDataContainer.get(savedPlace, PersistentDataType.STRING) ?: return
+        player.persistentDataContainer.remove(savedPlace)
+        val place = PilloryKind.entries.firstOrNull { it.id == saved } ?: return
+        // The deadline might have passed while offline, and a new prisoner may already occupy this spot.
+        tasks.runLater(2) {
+            if (Bukkit.getPlayer(player.uniqueId) === player && !active(player.uniqueId) &&
+                player.world.uid == world.uid && !player.isDead &&
+                player.location.distanceSquared(settings.feet.getValue(place)) <= 4.0 && safe(settings.exit))
+                player.teleport(settings.exit.clone())
+        }
     }
 
     override fun close() {

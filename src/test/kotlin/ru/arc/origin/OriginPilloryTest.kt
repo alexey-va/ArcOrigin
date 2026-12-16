@@ -17,6 +17,8 @@ import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Player
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
@@ -87,7 +89,7 @@ class OriginPilloryTest : StringSpec({
             f.target.teleport(f.settings.exit.clone().add(3.0, .0, .0))
             val before = f.target.location
             f.target.isSneaking = true
-            every { f.visuals.show(PilloryKind.HANGING, any()) } throws IllegalStateException("render failure")
+            every { f.visuals.show(PilloryKind.HANGING, any(), any(), any()) } throws IllegalStateException("render failure")
             f.assign("hanging", "Флуд") shouldContain "площадку"
             f.target.location shouldBe before
             f.target.isSneaking shouldBe true
@@ -125,18 +127,54 @@ class OriginPilloryTest : StringSpec({
     "reload restores the world record without a second public announcement and drops invalid data" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "10", "Обман") shouldContain "10:00"
+            val marks = listOf(PilloryThrow.TOMATO, PilloryThrow.MANURE, PilloryThrow.TOMATO)
+            every { f.visuals.tick(any()) } answers {
+                firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, marks)
+            }
+            f.step(500)
             val previous = f.game.sentences.single()
+            previous.stains shouldBe marks
+            every { f.visuals.tick(any()) } returns Unit
             f.world.persistentDataContainer.set(PilloryKind.CAGE.key, PersistentDataType.STRING, "bad")
             f.game.close()
             f.game = f.createGame()
             f.step(30_000)
             f.game.sentences.single() shouldBe previous
+            verify { f.visuals.show(PilloryKind.STOCKS, any(), f.target, marks) }
             f.game.shown(previous.kind) shouldBe true
             f.world.persistentDataContainer.has(PilloryKind.CAGE.key) shouldBe false
             f.announcements.size shouldBe 1
             f.release()
             f.assign("stocks", "Обман") shouldContain "5:00"
             (previous.opener == f.game.sentences.single().opener) shouldBe false
+            f.game.sentences.single().stains shouldBe emptyList()
+        }
+    }
+
+    "release while offline returns a former prisoner to the plaza without disturbing a new occupant" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("cage", "Флуд") shouldContain "5:00"
+            f.game.onQuit(mockk<PlayerQuitEvent> { every { player } returns f.target })
+            f.release()
+            f.assignTo(f.viewer, "cage", "Флуд") shouldContain "5:00"
+            f.game.onJoin(mockk<PlayerJoinEvent> { every { player } returns f.target })
+            f.scheduler.tick(2)
+            f.target.location shouldBe f.settings.exit
+            f.game.seated(f.viewer)?.kind shouldBe PilloryKind.CAGE
+        }
+    }
+
+    "a failed flight never releases other prisoners or cancels an arrival" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд") shouldContain "5:00"
+            val remote = UUID.randomUUID()
+            f.game.execute("Mod", "ru", arrayOf("cage", "Other", "Спам"), remote).transfer() shouldBe true
+            every { f.visuals.tick(any()) } throws IllegalStateException("flight failed")
+            f.step(500)
+            verify(exactly = 1) { f.visuals.clearFlights() }
+            f.game.active(f.target.uniqueId) shouldBe true
+            f.game.active(remote) shouldBe true
+            f.game.shown(PilloryKind.STOCKS) shouldBe true
         }
     }
 
@@ -207,6 +245,29 @@ class OriginPilloryTest : StringSpec({
                 f.viewer.inventory.contents.toList() shouldBe inventory
                 f.step(1500)
             }
+        }
+    }
+
+    "Q discards the prop, protects the selected stack and never counts as a pickup or throw" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Обман") shouldContain "5:00"
+            f.viewer.inventory.setItemInMainHand(ItemStack(Material.DIAMOND, 16))
+            val id = f.viewer.uniqueId
+            f.aimAtPile(PilloryThrow.TOMATO)
+            val drop = mockk<PlayerDropItemEvent>(relaxed = true) { every { player } returns f.viewer }
+            f.game.spectators.onDrop(drop)
+            f.swing()
+            f.carry.held(id) shouldBe null
+            f.step(200)
+            f.swing()
+            f.carry.held(id) shouldBe PilloryThrow.TOMATO
+            f.aimAtTarget()
+            f.game.spectators.onDrop(drop)
+            f.swing()
+            verify(exactly = 1) { drop.isCancelled = true }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            f.carry.held(id) shouldBe null
+            f.viewer.inventory.itemInMainHand.amount shouldBe 16
         }
     }
 
