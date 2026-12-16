@@ -134,12 +134,13 @@ internal class OriginPillory(
         return if (error == null) reply("row", record) else reply(error)
     }
 
-    private fun admit(actor: String, player: Player, record: PillorySentence, broadcast: Boolean): String? {
+    private fun admit(actor: String, player: Player, pending: PillorySentence, broadcast: Boolean): String? {
         val id = player.uniqueId
-        if (id != record.id || !player.name.equals(record.name, true) || !player.isOnline ||
+        if (id != pending.id || !player.name.equals(pending.name, true) || !player.isOnline ||
             player.isDead || player.gameMode == GameMode.SPECTATOR) return "missing"
         if (busy(id) || player.isInsideVehicle || player.passengers.isNotEmpty() || player.isSleeping)
             return "blocked"
+        val record = pending.copy(name = player.name)
         if (!seat(record, player)) return "unsafe"
         val storage = world.persistentDataContainer
         places[record.kind] = record
@@ -198,7 +199,7 @@ internal class OriginPillory(
                 backgroundColor = Color.fromARGB(140, 0, 0, 0)
                 viewRange = PILLORY_VIEW_RANGE
                 lineWidth = 112
-                transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(1.36f), Quaternionf())
+                transformation = Transformation(Vector3f(0f, kind.noticeLift, 0f), Quaternionf(), Vector3f(1.36f), Quaternionf())
             }
             spectators.drop(record.id)
             player.sendActionBar(settings.line("timer", player.locale().language, record, clock()))

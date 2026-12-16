@@ -24,11 +24,11 @@ internal fun PilloryKind.impactAnchor(feet: Location): Location {
     }
 }
 
-internal fun PilloryKind.noticeAnchor(feet: Location): Location = when (this) {
-    PilloryKind.STOCKS -> feet.clone().add(.0, 2.65, .0)
-    PilloryKind.CAGE -> impactAnchor(feet).add(.0, .90, .0)
-    PilloryKind.HANGING -> impactAnchor(feet).add(.0, 1.03, .0)
-}
+// Stack both cage displays on one billboard plane. A world-space gap shrinks when looking up.
+internal fun PilloryKind.noticeAnchor(feet: Location): Location =
+    if (this == PilloryKind.STOCKS) feet.clone().add(.0, 2.65, .0) else impactAnchor(feet)
+
+internal val PilloryKind.noticeLift: Float get() = if (this == PilloryKind.STOCKS) 0f else .60f
 
 /** One replaceable, camera-facing reaction. It shares the flight ticker. */
 internal class PilloryImpact(

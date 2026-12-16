@@ -46,10 +46,9 @@ class OriginPilloryVisualsTest : StringSpec({
             (impact.y > roof + .65) shouldBe true
             val crown = frame.filter { it.at.y + it.height / 2 > roof - .20 }
             (impact.x > crown.maxOf { it.at.x + it.depth / 2 }) shouldBe true
-            notice.x shouldBe impact.x
-            notice.z shouldBe impact.z
+            notice shouldBe impact
             // Rise + tallest glyph background + tilted ends of the longest line.
-            (notice.y - impact.y > .14 + 1.16 * .25 + .12) shouldBe true
+            (kind.noticeLift > .14 + 1.16 * .25 + .12 && kind.noticeLift <= .60f) shouldBe true
             base.y shouldBe 68.0
         }
     }

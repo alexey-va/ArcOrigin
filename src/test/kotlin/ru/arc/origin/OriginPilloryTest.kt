@@ -67,8 +67,9 @@ class OriginPilloryTest : StringSpec({
             f.announcements.size shouldBe 0
             f.game.shown(PilloryKind.STOCKS) shouldBe true
             f.target.location shouldBe f.settings.feet.getValue(PilloryKind.STOCKS)
-            f.notices.single() shouldBe "▌".repeat(12) + " 0%\n" + record.opener + "\n<red>обокрал новичка"
+            f.notices.single() shouldBe "Offender\n" + "▌".repeat(12) + " 0%\n" + record.opener + "\n<red>обокрал новичка"
             verify { f.texts.single().viewRange = 48f / 64f }
+            verify { f.texts.single().transformation = match { it.translation.y == 0f } }
             f.plain(f.target.nextActionBar()!!) shouldContain "1:00"
             f.viewer.nextActionBar() shouldBe null
             f.step(1000)
@@ -119,7 +120,8 @@ class OriginPilloryTest : StringSpec({
     }
 
     "the same overhead meter follows manure hits without counting tomato stains or an extra timer" {
-        f.assign("stocks", "Флуд")
+        f.game.execute("Mod", "ru", arrayOf("stocks", "offender", "Флуд"), f.target.uniqueId)
+        f.notices.single().lines().first() shouldBe f.target.name
         val stains = mutableListOf(PilloryThrow.TOMATO)
         every { f.visuals.tick(any()) } answers {
             firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains)
@@ -130,7 +132,7 @@ class OriginPilloryTest : StringSpec({
         for (percent in listOf(8, 17, 25, 33, 42, 50, 58, 67, 75, 83, 92, 100)) {
             stains += PilloryThrow.MANURE
             f.step(50)
-            verify { notice.text(match { f.plain(it).substringBefore('\n') == "▌".repeat(12) + " $percent%" }) }
+            verify { notice.text(match { f.plain(it).lines().take(2) == listOf(f.target.name, "▌".repeat(12) + " $percent%") }) }
         }
         f.step(1000)
         verify(exactly = 12) { notice.text(any()) }
@@ -206,7 +208,7 @@ class OriginPilloryTest : StringSpec({
             f.game = f.createGame()
             f.step(30_000)
             f.game.sentences.single() shouldBe previous
-            f.notices.last().substringBefore('\n') shouldBe "▌".repeat(12) + " 100%"
+            f.notices.last().lines().take(2) shouldBe listOf(f.target.name, "▌".repeat(12) + " 100%")
             verify { f.visuals.show(PilloryKind.STOCKS, any(), f.target, marks) }
             f.game.shown(previous.kind) shouldBe true
             f.world.persistentDataContainer.has(PilloryKind.CAGE.key) shouldBe false
@@ -312,7 +314,8 @@ class OriginPilloryTest : StringSpec({
             f.choose("hanging")
             val expected = original.copy(kind = PilloryKind.HANGING, stains = stains)
             f.game.sentences.single() shouldBe expected
-            f.notices.last().substringBefore('\n') shouldBe "▌".repeat(12) + " 100%"
+            f.notices.last().lines().take(2) shouldBe listOf(f.target.name, "▌".repeat(12) + " 100%")
+            verify { f.texts.last().transformation = match { it.translation.y == .60f } }
             f.game.inPlace(f.target, expected.kind) shouldBe true
             val seat = f.target.vehicle as ArmorStand
             f.world.persistentDataContainer.has(PilloryKind.STOCKS.key) shouldBe false

@@ -113,6 +113,8 @@ internal class PillorySettings(source: Config, world: World) {
         val total = PilloryThrow.MANURE.stainLimit()
         val filled = record.stains.count { it == PilloryThrow.MANURE }.coerceAtMost(total)
         val header = Component.text()
+            .append(Component.text(record.name, TextColor.color(0xA9E3FF)))
+            .appendNewline()
         repeat(filled) { index ->
             val color = TextColor.lerp(index.toFloat() / (total - 1), TextColor.color(0xB87335), TextColor.color(0xFFCF70))
             header.append(Component.text("▌", color))
