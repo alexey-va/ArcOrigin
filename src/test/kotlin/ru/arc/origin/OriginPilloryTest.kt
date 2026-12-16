@@ -370,6 +370,60 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
+    "a login teleport veto leaves a remote arrival pending until placement or its original deadline" {
+        failOnUnsupportedMockBukkitOperation {
+            val arriving = PlayerMock(f.paper.server, "Traveller")
+            var veto = true
+            f.paper.server.pluginManager.registerEvents(object : Listener {
+                @EventHandler
+                fun syncing(event: PlayerTeleportEvent) {
+                    if (veto && event.player == arriving) event.isCancelled = true
+                }
+            }, f.paper.createSimplePlugin("PilloryArrivalVeto"))
+            fun reserve() = f.game.execute("Mod", "ru", arrayOf("stocks", arriving.name, "1", "--announce", "Флуд"), arriving.uniqueId)
+            reserve().transfer() shouldBe true
+            f.paper.server.addPlayer(arriving)
+            f.step(500)
+            f.game.active(arriving.uniqueId) shouldBe true
+            f.game.shown(PilloryKind.STOCKS) shouldBe false
+            f.world.persistentDataContainer.has(PilloryKind.STOCKS.key) shouldBe false
+            f.announcements.size shouldBe 0
+            veto = false
+            f.step(1000)
+            f.game.seated(arriving)?.until shouldBe f.now + 60_000
+            f.step(1000)
+            f.announcements shouldBe listOf(arriving.uniqueId)
+            f.release(arriving)
+            arriving.disconnect() shouldBe true
+            reserve().transfer() shouldBe true
+            veto = true
+            arriving.reconnect() shouldBe true
+            f.step(19_999)
+            f.game.active(arriving.uniqueId) shouldBe true
+            f.step(1)
+            f.game.active(arriving.uniqueId) shouldBe false
+            f.game.sentences.size shouldBe 0
+            f.announcements shouldBe listOf(arriving.uniqueId)
+        }
+    }
+
+    "a failed display after a successful arrival teleport rolls back once and frees the bay" {
+        failOnUnsupportedMockBukkitOperation {
+            val arriving = PlayerMock(f.paper.server, "Traveller")
+            f.game.execute("Mod", "ru", arrayOf("stocks", arriving.name, "1", "--announce", "Флуд"), arriving.uniqueId)
+                .transfer() shouldBe true
+            f.paper.server.addPlayer(arriving)
+            every { f.visuals.show(PilloryKind.STOCKS, any(), arriving, any()) } throws IllegalStateException("render failed")
+            f.step(1000)
+            f.game.sentences.size shouldBe 0
+            f.game.active(arriving.uniqueId) shouldBe false
+            f.announcements.size shouldBe 0
+            arriving.location shouldBe f.settings.exit
+            f.step(1000)
+            verify(exactly = 1) { f.visuals.show(PilloryKind.STOCKS, any(), arriving, any()) }
+        }
+    }
+
     "remote arrival is reserved by UUID, expires quietly and can be released before travel" {
         failOnUnsupportedMockBukkitOperation {
             val arriving = PlayerMock(f.paper.server, "Traveller")

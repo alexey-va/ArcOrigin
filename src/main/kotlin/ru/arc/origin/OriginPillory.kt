@@ -169,7 +169,11 @@ internal class OriginPillory(
             player.isDead || player.gameMode == GameMode.SPECTATOR) return "missing"
         if (blocked(player)) return "blocked"
         val record = pending.copy(name = player.name)
-        if (!seat(record, player)) return "unsafe"
+        when (seat(record, player)) {
+            Placement.TELEPORT_REFUSED -> return if (record.kind in incoming) "pending" else "unsafe"
+            Placement.FAILED -> return "unsafe"
+            Placement.SEATED -> Unit
+        }
         val storage = world.persistentDataContainer
         places[record.kind] = record
         incoming.remove(record.kind)
@@ -226,7 +230,7 @@ internal class OriginPillory(
             }
             val record = candidate(pause.record.kind) ?: PilloryKind.entries.firstNotNullOfOrNull(::candidate) ?: break
             val kind = record.kind
-            if (!seat(record, player)) continue
+            if (seat(record, player) != Placement.SEATED) continue
             places[kind] = record
             world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, record.encode())
             paused.remove(id)
@@ -257,10 +261,12 @@ internal class OriginPillory(
         return carrier.isValid && carrier.addPassenger(player) && player.vehicle == carrier && carrier.isValid
     }
 
-    private fun seat(record: PillorySentence, player: Player): Boolean {
+    private enum class Placement { SEATED, TELEPORT_REFUSED, FAILED }
+
+    private fun seat(record: PillorySentence, player: Player): Placement {
         val kind = record.kind
         val at = anchor(record)
-        if (!safe(at, kind.mounted)) return false
+        if (!safe(at, kind.mounted)) return Placement.FAILED
         val before = player.location
         val sneaking = player.isSneaking
         var moved = false
@@ -268,9 +274,10 @@ internal class OriginPillory(
         try {
             // Rebuilding an existing place after a cancelled transfer need not teleport again.
             moved = (places[kind]?.id == record.id && atPlace(player, at)) || player.teleport(at.clone())
-            if (!moved || !atPlace(player, at)) return false
+            if (!moved) return Placement.TELEPORT_REFUSED
+            if (!atPlace(player, at)) return Placement.FAILED
             if (kind != PilloryKind.CAGE && player.isSneaking) player.isSneaking = false
-            if (kind.mounted && !sit(player, kind, at)) return false
+            if (kind.mounted && !sit(player, kind, at)) return Placement.FAILED
             visuals.show(kind, at.clone(), player, record.stains)
             if (!hasTargets) showSupplies()
             val notice = renderer.spawnText(kind.impactAnchor(at), settings.notice(record))
@@ -286,10 +293,10 @@ internal class OriginPillory(
             spectators.drop(record.id)
             player.sendActionBar(settings.line("timer", player.locale().language, record, clock()))
             ready = true
-            return true
+            return Placement.SEATED
         } catch (failure: Exception) {
             warn("ORIGIN_PILLORY phase=SEAT_FAILED kind=$kind player=${record.id}", failure)
-            return false
+            return Placement.FAILED
         } finally {
             if (moved && !ready) {
                 hide(kind)
@@ -457,7 +464,9 @@ internal class OriginPillory(
         }
         incoming[kind]?.let {
             val error = admit(it.actor, player, record.copy(until = now + it.minutes * 60_000L), it.broadcast)
-            if (error != null) release(record, error)
+            // Login synchronization can veto the first teleport. Retry on the next refresh only
+            // while this bay is safe. expire() still enforces the original 20-second reservation.
+            if (error != null && error != "pending") release(record, error)
             return
         }
         val at = anchor(record)
@@ -574,8 +583,8 @@ internal class OriginPillory(
         // Keep the original reservation and world record until the replacement is visible.
         val next = current.copy(kind = kind, bay = slot.takeUnless { it == kind.preferred })
         hide(current.kind, moving = true)
-        if (!seat(next, player)) {
-            if (player.isOnline && !player.isDead && !seat(current, player)) {
+        if (seat(next, player) != Placement.SEATED) {
+            if (player.isOnline && !player.isDead && seat(current, player) != Placement.SEATED) {
                 warn("ORIGIN_PILLORY phase=RESTORE_PENDING player={} kind={}", current.id, current.kind)
             }
             admin.sendMessage(settings.line("unsafe", language))

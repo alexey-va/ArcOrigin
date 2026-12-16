@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.109`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.110`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -32,7 +32,9 @@ ARC must provide `arc-origin-api` 0.1.3. ARC authenticates `/pillory` with
 on Spawn, Survival and Parkour. The player's current backend confirms their
 identity before placement. ProxyARC checks with Spawn before a server switch.
 ArcOrigin reserves the destination for 20 seconds during a
-transfer and commits a 1–60 minute sentence to the world only after placement.
+transfer. If a teleport is refused during login, it retries once per second
+while the bay remains safe and the original reservation is valid. The 1–60
+minute sentence starts only after successful placement.
 Disconnecting frees the place and freezes the remaining time and stains.
 On return, the player resumes in the original place or another free one.
 If all three are occupied, the timer stays paused until a place opens.
