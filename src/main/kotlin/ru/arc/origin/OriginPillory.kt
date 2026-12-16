@@ -62,6 +62,8 @@ internal class OriginPillory(
     private data class Arrival(val actor: String, val deadline: Long, val minutes: Int, val broadcast: Boolean)
     private val incoming = mutableMapOf<PilloryKind, Arrival>()
     private val places = mutableMapOf<PilloryKind, PillorySentence>()
+    private val paused = PilloryPauses(world.persistentDataContainer)
+    private val waiting = linkedSetOf<UUID>()
     val sentences: Collection<PillorySentence> get() = places.values
     private val lastOpener = NamespacedKey("arcorigin", "pillory_last_opener")
     private val savedPlace = NamespacedKey("arcorigin", "pillory_logout")
@@ -74,18 +76,24 @@ internal class OriginPillory(
     fun open() {
         val storage = world.persistentDataContainer
         val now = clock()
+        paused.load()
         for (kind in PilloryKind.entries) {
             val raw = storage.get(kind.key, PersistentDataType.STRING) ?: continue
             val record = PillorySentence.read(kind, raw, now)
-            if (record != null && sentences.none { it.id == record.id }) places[kind] = record
-            else storage.remove(kind.key)
+            // Migrate old place-bound records even when their owners are offline at startup.
+            if (record != null && paused[record.id] == null) paused.save(record, now)
+            storage.remove(kind.key)
         }
-        if (places.isNotEmpty()) startTimer()
+        for (player in Bukkit.getOnlinePlayers()) if (paused[player.uniqueId] != null) waiting += player.uniqueId
+        resumeWaiting(now)
+        if (places.isNotEmpty() || waiting.isNotEmpty()) startTimer()
     }
 
     override fun active(playerId: UUID): Boolean {
         val now = clock()
-        return sentences.any { it.id == playerId && it.until > now && (incoming[it.kind]?.deadline ?: Long.MAX_VALUE) > now }
+        return paused[playerId] != null || sentences.any {
+            it.id == playerId && it.until > now && (incoming[it.kind]?.deadline ?: Long.MAX_VALUE) > now
+        }
     }
 
     override fun execute(actor: String, language: String, args: Array<out String>, targetId: UUID?): Result {
@@ -100,8 +108,14 @@ internal class OriginPillory(
             return Result(false, sentences.joinToString("\n") { text(if (it.kind in incoming) "pending" else "row", it) })
         }
         if (action == "release" && args.size == 2) {
-            val record = sentences.find { it.name.equals(args[1], ignoreCase = true) } ?: return reply("absent")
-            release(record, actor)
+            val record = sentences.find { it.name.equals(args[1], ignoreCase = true) }
+                ?: paused.find(args[1]) ?: return reply("absent")
+            if (paused[record.id] != null) {
+                paused.remove(record.id)
+                waiting.remove(record.id)
+                stopIfIdle()
+                info("ORIGIN_PILLORY action=release by={} player={} kind=paused", actor, record.id)
+            } else release(record, actor)
             return reply("removed", record)
         }
         val kind = PilloryKind.entries.firstOrNull { it.id == action } ?: return reply("usage")
@@ -116,7 +130,8 @@ internal class OriginPillory(
         val crime = words.drop(if (timed) 1 else 0).joinToString(" ").trim()
         if (!validPilloryText(crime)) return reply("reason")
         if (targetId == null) return reply("missing")
-        if (sentences.any { it.id == targetId || it.name.equals(name, true) }) return reply("duplicate")
+        if (paused[targetId] != null || sentences.any { it.id == targetId || it.name.equals(name, true) }) return reply("duplicate")
+        resumeWaiting(now)
         places[kind]?.let { return reply("taken", it) }
         if (!safe(settings.feet.getValue(kind), kind == PilloryKind.HANGING)) return reply("unsafe")
 
@@ -138,8 +153,7 @@ internal class OriginPillory(
         val id = player.uniqueId
         if (id != pending.id || !player.name.equals(pending.name, true) || !player.isOnline ||
             player.isDead || player.gameMode == GameMode.SPECTATOR) return "missing"
-        if (busy(id) || player.isInsideVehicle || player.passengers.isNotEmpty() || player.isSleeping)
-            return "blocked"
+        if (blocked(player)) return "blocked"
         val record = pending.copy(name = player.name)
         if (!seat(record, player)) return "unsafe"
         val storage = world.persistentDataContainer
@@ -151,6 +165,43 @@ internal class OriginPillory(
         info("ORIGIN_PILLORY action=assign by={} player={} kind={} until={} crime={}", actor, id, record.kind, record.until, record.crime)
         if (broadcast) runCatching { announce(player) }.onFailure { warn("ORIGIN_PILLORY phase=ANNOUNCE_FAILED player=$id", it) }
         return null
+    }
+
+    private fun blocked(player: Player) = busy(player.uniqueId) || player.isInsideVehicle ||
+        player.passengers.isNotEmpty() || player.isSleeping
+
+    private fun pause(record: PillorySentence, now: Long) {
+        if (record.kind in incoming || record.until <= now) return release(record, "quit")
+        paused.save(record, now)
+        places.remove(record.kind)
+        world.persistentDataContainer.remove(record.kind.key)
+        hide(record.kind)
+        stopIfIdle()
+    }
+
+    private fun resumeWaiting(now: Long) {
+        if (waiting.isEmpty() || places.size == PilloryKind.entries.size) return
+        val iterator = waiting.iterator()
+        while (iterator.hasNext() && places.size < PilloryKind.entries.size) {
+            val id = iterator.next()
+            val pause = paused[id]
+            val player = Bukkit.getPlayer(id)
+            if (pause == null || player == null || !player.isOnline) {
+                iterator.remove()
+                continue
+            }
+            if (player.isDead || player.gameMode == GameMode.SPECTATOR || blocked(player)) continue
+            fun available(kind: PilloryKind) = kind !in places && safe(settings.feet.getValue(kind), kind == PilloryKind.HANGING)
+            val kind = pause.record.kind.takeIf(::available) ?: PilloryKind.entries.firstOrNull(::available) ?: break
+            val record = pause.resume(kind, player.name, now)
+            if (!seat(record, player)) continue
+            places[kind] = record
+            world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, record.encode())
+            paused.remove(id)
+            iterator.remove()
+            info("ORIGIN_PILLORY action=resume player={} kind={} until={}", id, kind, record.until)
+        }
+        if (waiting.isEmpty() && places.isEmpty()) stopIfIdle()
     }
 
     private fun safe(at: Location, hanging: Boolean = false): Boolean {
@@ -229,10 +280,7 @@ internal class OriginPillory(
         world.persistentDataContainer.remove(record.kind.key)
         val seated = record.kind in notices
         hide(record.kind)
-        if (places.isEmpty()) {
-            ticker?.cancel()
-            ticker = null
-        }
+        stopIfIdle()
         info("ORIGIN_PILLORY action=release by={} player={} kind={}", by, record.id, record.kind)
         if (!seated) return
         val player = Bukkit.getPlayer(record.id) ?: return
@@ -240,6 +288,14 @@ internal class OriginPillory(
         player.sendActionBar(settings.line("freed", player.locale().language))
         if (safe(settings.exit) && player.location.distanceSquared(settings.feet.getValue(record.kind)) <= 9.0)
             player.teleport(settings.exit.clone())
+    }
+
+    private fun stopIfIdle() {
+        if (waiting.isNotEmpty()) nextUpdate = 0L
+        else if (places.isEmpty()) {
+            ticker?.cancel()
+            ticker = null
+        }
     }
 
     private fun hide(kind: PilloryKind, moving: Boolean = false) {
@@ -272,6 +328,7 @@ internal class OriginPillory(
             expire(now)
             if (now >= nextUpdate) {
                 nextUpdate = now + 1000
+                resumeWaiting(now)
                 for (kind in PilloryKind.entries) {
                     val record = places[kind] ?: continue
                     try {
@@ -285,30 +342,40 @@ internal class OriginPillory(
             if (notices.isNotEmpty()) {
                 try {
                     spectators.tick()
-                    visuals.tick(::saveStains)
+                    visuals.tick(::onHit)
                 } catch (failure: Exception) {
                     warn("ORIGIN_PILLORY phase=RENDER_FAILED", failure)
                     spectators.clear()
                     visuals.clearFlights()
                 }
+                // Removing a fixture also clears its flights, so release only after flight iteration.
+                expire(now)
             }
         }
     }
 
-    private fun saveStains(kind: PilloryKind, stains: List<PilloryThrow>) {
+    private fun onHit(kind: PilloryKind, stains: List<PilloryThrow>) {
         val record = places[kind] ?: return
-        if (!shown(kind) || record.stains == stains) return
-        val updated = record.copy(stains = stains.toList())
+        val player = Bukkit.getPlayer(record.id) ?: return
+        if (!shown(kind) || !player.isOnline || player.isDead || !inPlace(player, kind) || record.until <= clock()) return
+        val updated = record.copy(until = record.until - 1000L, stains = stains)
         places[kind] = updated
         world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, updated.encode())
-        if (stains.lastOrNull() == PilloryThrow.MANURE) notices[kind]?.text(settings.notice(updated))
+        // Ordinary damage is blocked on the stage. Never kill a player or heal an already lower value.
+        val health = player.health
+        if (health > 1.0) player.health = (health - 1.0).coerceAtLeast(1.0)
+        if (record.stains != stains && stains.lastOrNull() == PilloryThrow.MANURE) notices[kind]?.text(settings.notice(updated))
     }
 
     /** At most three UUIDs, including rejoin, respawn and module reload. */
     private fun refresh(record: PillorySentence, now: Long) {
         val kind = record.kind
         val player = Bukkit.getPlayer(record.id)
-        if (player == null || !player.isOnline || player.isDead) {
+        if (player == null || !player.isOnline) {
+            if (kind !in incoming) pause(record, now)
+            return
+        }
+        if (player.isDead) {
             if (kind in notices) hide(kind)
             return
         }
@@ -458,21 +525,28 @@ internal class OriginPillory(
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         val player = event.player
-        val kind = seated(player)?.kind ?: return
-        player.persistentDataContainer.set(savedPlace, PersistentDataType.STRING, kind.id)
-        hide(kind)
+        if (waiting.remove(player.uniqueId)) stopIfIdle()
+        val record = sentences.firstOrNull { it.id == player.uniqueId } ?: return
+        if (shown(record.kind)) player.persistentDataContainer.set(savedPlace, PersistentDataType.STRING, record.kind.id)
+        pause(record, clock())
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
-        val saved = player.persistentDataContainer.get(savedPlace, PersistentDataType.STRING) ?: return
-        player.persistentDataContainer.remove(savedPlace)
-        val place = PilloryKind.entries.firstOrNull { it.id == saved } ?: return
-        // The deadline might have passed while offline, and a new prisoner may already occupy this spot.
+        val id = player.uniqueId
+        val saved = player.persistentDataContainer.get(savedPlace, PersistentDataType.STRING)
+        if (saved == null && paused[id] == null) return
         tasks.runLater(2) {
-            if (Bukkit.getPlayer(player.uniqueId) === player && !active(player.uniqueId) &&
-                player.world.uid == world.uid && !player.isDead &&
+            if (Bukkit.getPlayer(id) !== player) return@runLater
+            player.persistentDataContainer.remove(savedPlace)
+            if (paused[id] != null) {
+                waiting += id
+                resumeWaiting(clock())
+                startTimer()
+            }
+            val place = PilloryKind.entries.firstOrNull { it.id == saved } ?: return@runLater
+            if (seated(player) == null && player.world.uid == world.uid && !player.isDead &&
                 player.location.distanceSquared(settings.feet.getValue(place)) <= 4.0 && safe(settings.exit))
                 player.teleport(settings.exit.clone())
         }
@@ -480,6 +554,12 @@ internal class OriginPillory(
 
     override fun close() {
         tasks.close()
+        val now = clock()
+        for (record in sentences) {
+            if (record.kind !in incoming && record.until > now) paused.save(record, now)
+            world.persistentDataContainer.remove(record.kind.key)
+        }
+        waiting.clear()
         PilloryKind.entries.forEach(::hide)
         visuals.close()
         places.clear()

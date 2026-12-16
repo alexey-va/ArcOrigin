@@ -80,7 +80,7 @@ internal class OriginPilloryVisuals(
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
     }
 
-    fun tick(onStains: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
+    fun tick(onHit: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
         frames.values.forEach {
             it.impact.tick()
             it.stains.tick()
@@ -95,7 +95,8 @@ internal class OriginPilloryVisuals(
             flight.scene.render(frame)
             if (flight.age == flight.motion.hitTick) {
                 frames[flight.kind]?.let { target ->
-                    target.stains.add(flight.motion.item)?.let { onStains(flight.kind, it) }
+                    val stains = target.stains.add(flight.motion.item) ?: target.stains.snapshot()
+                    onHit(flight.kind, stains)
                     target.impact.show(flight.motion.item)
                 }
                 val at = flight.impact

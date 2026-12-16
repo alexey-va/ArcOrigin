@@ -261,8 +261,10 @@ internal class OriginPilloryStains(
             pending.forEach(PacketDisplay::remove)
             throw failure
         }
-        return marks.map { it.item }
+        return snapshot()
     }
+
+    fun snapshot(): List<PilloryThrow> = buildList(marks.size) { marks.mapTo(this) { it.item } }
 
     fun tick() {
         if (marks.isEmpty()) return

@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.103`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.105`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -31,14 +31,18 @@ ARC must provide `arc-origin-api` 0.1.3. ARC authenticates `/pillory` with
 `arc.origin.pillory.admin` (op by default) and resolves the online player on the
 current backend. ArcOrigin reserves the destination for 20 seconds during a
 transfer and commits a 1–60 minute sentence to the world only after placement.
-A reconnect restores the original deadline. Placement is silent by default.
+Disconnecting frees the place and freezes the remaining time and stains.
+On return, the player resumes in the original place or another free one.
+If all three are occupied, the timer stays paused until a place opens.
+Placement is silent by default.
 Add `--announce` to invite the network on first placement only. The prisoner
 sees a personal countdown.
 
 Use `/pillory Player` to choose the place, public offence (1–64 characters)
 and duration, or `/pillory stocks|cage|hanging Player [minutes] [--announce] offence`.
 Right-click a prisoner to move them to a free place, keeping their deadline,
-reason, opener and stains. Use `/pillory list` or `/pillory release Player`.
+reason, opener and stains. Use `/pillory list` for occupied places.
+`/pillory release Player` also cancels a paused sentence.
 
 The three places face the plaza from the shared bank stage at Y=68.
 Install the `origin_pillory_platform` world scene in `rc_origin_spawn`
@@ -46,7 +50,8 @@ before using these anchors. The piles and exit stay at Y=67. The displays have a
 48-block view range. Either mouse button picks up a prop from a glowing pile.
 Left-click an occupied fixture to throw it. The prop never enters inventory.
 The player's name sits above a meter that fills in 12 manure hits.
-Six tomato stains fit separately.
+Six tomato stains fit separately. Each hit removes one second and half a heart,
+including hits at the stain limit. A hit never lowers health below half a heart.
 An impact briefly shows one floating quip, even when the meter is full.
 It appears beside the stocks or between the cage roof and the offence.
 Removing the last visible fixture clears the piles, held props and flights.

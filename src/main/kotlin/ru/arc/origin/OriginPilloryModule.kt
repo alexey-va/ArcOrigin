@@ -143,7 +143,7 @@ internal class PillorySettings(source: Config, world: World) {
     }
 }
 
-/** World PDC owns the reservations, including players who have disconnected. */
+/** Active places store absolute deadlines. PilloryPauses freezes the balance on disconnect. */
 internal data class PillorySentence(
     val kind: PilloryKind, val id: UUID, val name: String, val until: Long, val opener: String, val crime: String,
     val stains: List<PilloryThrow> = emptyList(),

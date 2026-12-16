@@ -51,6 +51,9 @@ class OriginPilloryTest : StringSpec({
 
     "the three places share the raised stage while piles and exit stay on the plaza" {
         val plaza = f.settings.exit.y
+        f.settings.exit.x shouldBe -22.0
+        f.settings.piles.values.all { it.x == -24.25 } shouldBe true
+        f.settings.feet.values.all { it.x == -27.0 } shouldBe true
         plaza shouldBe 67.0
         f.settings.piles.values.all { it.y == plaza } shouldBe true
         f.settings.feet.values.map { it.y } shouldBe List(3) { plaza + 1.0 }
@@ -119,24 +122,65 @@ class OriginPilloryTest : StringSpec({
         f.announcements.size shouldBe 0
     }
 
-    "the same overhead meter follows manure hits without counting tomato stains or an extra timer" {
+    "each impact costs one second and half a heart even at the stain limit, while only manure fills the meter" {
         f.game.execute("Mod", "ru", arrayOf("stocks", "offender", "Флуд"), f.target.uniqueId)
         f.notices.single().lines().first() shouldBe f.target.name
+        val deadline = f.game.sentences.single().until
+        val health = f.target.health
         val stains = mutableListOf(PilloryThrow.TOMATO)
-        every { f.visuals.tick(any()) } answers {
-            firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains)
-        }
         val notice = f.texts.single()
-        f.step(50)
+        f.hit(stains)
+        f.game.sentences.single().until shouldBe deadline - 1000
+        f.target.health shouldBe health - 1.0
         verify(exactly = 0) { notice.text(any()) }
         for (percent in listOf(8, 17, 25, 33, 42, 50, 58, 67, 75, 83, 92, 100)) {
             stains += PilloryThrow.MANURE
-            f.step(50)
+            f.hit(stains)
+            f.target.health shouldBe health - stains.size
             verify { notice.text(match { f.plain(it).lines().take(2) == listOf(f.target.name, "▌".repeat(12) + " $percent%") }) }
         }
+        f.game.sentences.single().until shouldBe deadline - 13_000
+        f.hit(stains)
         f.step(1000)
+        val updated = f.game.sentences.single()
+        updated.until shouldBe deadline - 14_000
+        f.target.health shouldBe health - 14.0
+        f.world.persistentDataContainer.get(updated.kind.key, PersistentDataType.STRING) shouldBe updated.encode()
         verify(exactly = 12) { notice.text(any()) }
         f.texts.size shouldBe 1
+    }
+
+    "impacts stop at one HP and never heal a prisoner already below it" {
+        f.assign("stocks", "Флуд")
+        val stains = mutableListOf(PilloryThrow.TOMATO)
+        f.target.health = 1.5
+        f.hit(stains)
+        f.target.health shouldBe 1.0
+        stains += PilloryThrow.MANURE
+        f.hit(stains)
+        f.target.health shouldBe 1.0
+        f.target.health = .5
+        stains += PilloryThrow.TOMATO
+        f.hit(stains)
+        f.target.health shouldBe .5
+        f.game.active(f.target.uniqueId) shouldBe true
+    }
+
+    "a hit in the last second frees only its target at contact" {
+        f.assign("stocks", "1", "Флуд")
+        f.assignTo(f.viewer, "cage", "2", "Спам")
+        val other = f.game.seated(f.viewer)
+        f.step(59_250)
+        val health = f.target.health
+        val otherHealth = f.viewer.health
+        f.game.active(f.target.uniqueId) shouldBe true
+        f.hit(listOf(PilloryThrow.TOMATO))
+        f.target.health shouldBe health - 1.0
+        f.viewer.health shouldBe otherHealth
+        f.game.active(f.target.uniqueId) shouldBe false
+        f.game.sentences.single() shouldBe other
+        f.target.location shouldBe f.settings.exit
+        f.world.persistentDataContainer.has(PilloryKind.STOCKS.key) shouldBe false
     }
 
     "does not take a place on invalid input, blocked ground or an unresolved target" {
@@ -168,7 +212,7 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "distinct openers, shared piles, no double bookings and no change of deadline on reconnect" {
+    "distinct openers, shared piles and a frozen sentence returning to its free place" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("cage", "Флуд") shouldContain "5:00"
             f.assign("stocks", "Флуд") shouldContain "уже"
@@ -176,15 +220,16 @@ class OriginPilloryTest : StringSpec({
             f.assignTo(f.viewer, "stocks", "Флуд") shouldContain "5:00"
             verify(exactly = 1) { f.visuals.supplies(any(), any()) }
             f.game.sentences.map { it.opener }.toSet().size shouldBe 2
-            val record = f.game.sentences.first()
-            val quit = mockk<PlayerQuitEvent> { every { player } returns f.target }
-            f.game.onQuit(quit)
+            val record = checkNotNull(f.game.seated(f.target))
+            f.quit()
             f.game.shown(record.kind) shouldBe false
             f.game.active(record.id) shouldBe true
+            f.game.sentences.single().id shouldBe f.viewer.uniqueId
+            f.list().contains(f.target.name) shouldBe false
             f.step(10_000)
-            f.game.shown(record.kind) shouldBe true
-            f.game.sentences.first() shouldBe record
-            f.game.onQuit(quit)
+            f.join()
+            f.game.seated(f.target) shouldBe record.copy(until = record.until + 10_000)
+            f.quit()
             f.release() shouldContain f.target.name
             f.game.active(record.id) shouldBe false
             f.announcements.size shouldBe 0
@@ -196,16 +241,11 @@ class OriginPilloryTest : StringSpec({
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "10", "Обман", "--announce") shouldContain "10:00"
             val marks = List(12) { PilloryThrow.MANURE } + List(6) { PilloryThrow.TOMATO }
-            every { f.visuals.tick(any()) } answers {
-                firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, marks)
-            }
-            f.step(500)
+            f.hit(marks, 500)
             val previous = f.game.sentences.single()
             previous.stains shouldBe marks
-            every { f.visuals.tick(any()) } returns Unit
             f.world.persistentDataContainer.set(PilloryKind.CAGE.key, PersistentDataType.STRING, "bad")
-            f.game.close()
-            f.game = f.createGame()
+            f.restart()
             f.step(30_000)
             f.game.sentences.single() shouldBe previous
             f.notices.last().lines().take(2) shouldBe listOf(f.target.name, "▌".repeat(12) + " 100%")
@@ -220,14 +260,83 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
+    "a legacy world record stops holding a place at startup and keeps its remaining time" {
+        f.quit()
+        val old = PillorySentence(PilloryKind.CAGE, f.target.uniqueId, f.target.name, f.now + 12_345, "Злодей", "Флуд")
+        val storage = f.world.persistentDataContainer
+        storage.set(old.kind.key, PersistentDataType.STRING, old.encode())
+        f.restart()
+        storage.has(old.kind.key) shouldBe false
+        f.game.sentences.isEmpty() shouldBe true
+        f.scheduler.timerCount() shouldBe 0
+        f.step(20_000)
+        f.join()
+        f.game.seated(f.target) shouldBe old.copy(until = f.now + 12_345)
+        f.announcements.size shouldBe 0
+    }
+
+    "an offline sentence survives restart and resumes in a free place with its stains and exact balance" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "1", "--announce", "Флуд")
+            f.hit(listOf(PilloryThrow.MANURE), 4321)
+            val saved = f.game.sentences.single()
+            val remaining = saved.until - f.now
+            f.quit()
+            f.game.sentences.isEmpty() shouldBe true
+            f.list() shouldContain "свободны"
+            f.step(90_000)
+            f.restart()
+            f.game.active(saved.id) shouldBe true
+            f.assignTo(f.viewer, "stocks", "Спам") shouldContain "5:00"
+            val replacement = checkNotNull(f.game.seated(f.viewer))
+            f.join()
+            val resumed = checkNotNull(f.game.seated(f.target))
+            (resumed.kind != saved.kind) shouldBe true
+            resumed shouldBe saved.copy(kind = resumed.kind, until = f.now + remaining)
+            f.game.seated(f.viewer) shouldBe replacement
+            f.announcements shouldBe listOf(saved.id)
+        }
+    }
+
+    "a returning prisoner waits while all three places are taken, even across a second quit and join" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "1", "--announce", "Флуд")
+            f.step(2500)
+            f.quit()
+            val second = f.paper.server.addPlayer("Second")
+            val third = f.paper.server.addPlayer("Third")
+            f.assignTo(f.viewer, "stocks", "Спам")
+            f.assignTo(second, "cage", "Спам")
+            f.assignTo(third, "hanging", "Спам")
+            val occupied = f.game.sentences.toSet()
+            occupied.size shouldBe 3
+            f.join()
+            f.step(70_000)
+            f.game.active(f.target.uniqueId) shouldBe true
+            f.game.sentences.toSet() shouldBe occupied
+            f.list().contains(f.target.name) shouldBe false
+            f.quit()
+            f.join()
+            f.now += 1000
+            f.release(second) shouldContain second.name
+            f.scheduler.tick(2)
+            val resumed = checkNotNull(f.game.seated(f.target))
+            resumed.kind shouldBe PilloryKind.CAGE
+            resumed.until shouldBe f.now + 57_500
+            f.game.sentences.toSet() shouldBe occupied.filterNot { it.id == second.uniqueId }.toSet() + resumed
+            f.announcements shouldBe listOf(f.target.uniqueId)
+        }
+    }
+
     "release while offline returns a former prisoner to the plaza without disturbing a new occupant" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("cage", "Флуд") shouldContain "5:00"
-            f.game.onQuit(mockk<PlayerQuitEvent> { every { player } returns f.target })
-            f.release()
+            f.quit()
             f.assignTo(f.viewer, "cage", "Флуд") shouldContain "5:00"
-            f.game.onJoin(mockk<PlayerJoinEvent> { every { player } returns f.target })
-            f.scheduler.tick(2)
+            f.release() shouldContain f.target.name
+            f.restart()
+            f.join()
+            f.game.active(f.target.uniqueId) shouldBe false
             f.target.location shouldBe f.settings.exit
             f.game.seated(f.viewer)?.kind shouldBe PilloryKind.CAGE
         }
@@ -306,13 +415,9 @@ class OriginPilloryTest : StringSpec({
             menu.buttons.map { it.id.value } shouldBe listOf("pillory_cage", "pillory_hanging")
             val original = f.game.sentences.single()
             val stains = List(12) { PilloryThrow.MANURE }
-            every { f.visuals.tick(any()) } answers {
-                firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains)
-            }
-            f.step(18_000)
-            every { f.visuals.tick(any()) } returns Unit
+            f.hit(stains, 18_000)
             f.choose("hanging")
-            val expected = original.copy(kind = PilloryKind.HANGING, stains = stains)
+            val expected = original.copy(kind = PilloryKind.HANGING, stains = stains, until = original.until - 1000)
             f.game.sentences.single() shouldBe expected
             f.notices.last().lines().take(2) shouldBe listOf(f.target.name, "▌".repeat(12) + " 100%")
             verify { f.texts.last().transformation = match { it.translation.y == .60f } }
@@ -330,11 +435,11 @@ class OriginPilloryTest : StringSpec({
             f.game.sentences.single().kind shouldBe PilloryKind.CAGE
             f.manage()
             f.choose("stocks")
-            f.game.sentences.single() shouldBe original.copy(stains = stains)
+            f.game.sentences.single() shouldBe expected.copy(kind = PilloryKind.STOCKS)
             f.choose("hanging", menu)
             f.game.sentences.single().kind shouldBe PilloryKind.STOCKS
             f.announcements shouldBe listOf(f.target.uniqueId)
-            f.step(102_000)
+            f.step(101_000)
             f.game.sentences.size shouldBe 0
             f.target.location shouldBe f.settings.exit
         }
@@ -570,11 +675,32 @@ private class PilloryFixture : AutoCloseable {
     }
 
     fun step(millis: Long) { now += millis; scheduler.tick() }
+    fun hit(stains: List<PilloryThrow>, millis: Long = 50) {
+        every { visuals.tick(any()) } answers {
+            firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains.toList())
+        }
+        step(millis)
+        every { visuals.tick(any()) } returns Unit
+    }
+    fun quit() {
+        game.onQuit(mockk<PlayerQuitEvent> { every { player } returns target })
+        target.disconnect() shouldBe true
+    }
+    fun join() {
+        target.reconnect() shouldBe true
+        game.onJoin(mockk<PlayerJoinEvent> { every { player } returns target })
+        scheduler.tick(2)
+    }
+    fun restart() {
+        game.close()
+        game = createGame()
+    }
     fun plain(text: Component) = PlainTextComponentSerializer.plainText().serialize(text)
     fun assignTo(player: Player, mode: String, vararg args: String) =
         game.execute("Mod", "ru", arrayOf(mode, player.name, *args), player.uniqueId).message()
     fun assign(mode: String, vararg args: String) = assignTo(target, mode, *args)
-    fun release() = game.execute("Mod", "ru", arrayOf("release", target.name), null).message()
+    fun list() = game.execute("Mod", "ru", arrayOf("list"), null).message()
+    fun release(player: Player = target) = game.execute("Mod", "ru", arrayOf("release", player.name), null).message()
     private fun aim(at: Location) {
         val start = settings.exit.clone()
         start.setDirection(at.toVector().subtract(start.toVector().add(org.bukkit.util.Vector(.0, viewer.eyeHeight, .0))))

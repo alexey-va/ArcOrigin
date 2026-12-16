@@ -145,7 +145,7 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
-    "impacts speak on contact even at the stain limit, replace a burst and fade when idle" {
+    "each impact counts and speaks once even at the stain limit, then the last quip fades" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val world = paper.addSimpleWorld("square")
@@ -166,29 +166,40 @@ class OriginPilloryVisualsTest : StringSpec({
                 }
                 val kind = PilloryKind.HANGING
                 val mud = PilloryThrow.MANURE
-                visuals.show(kind, at, pilloryPrisoner(at), List(mud.stainLimit()) { mud })
+                val full = List(mud.stainLimit()) { mud }
+                val hits = mutableListOf<List<PilloryThrow>>()
+                fun tick() = visuals.tick { target, stains ->
+                    target shouldBe kind
+                    hits += stains
+                }
+                visuals.show(kind, at, pilloryPrisoner(at), full)
                 val duration = OriginPilloryMotion(mud, hand.jobPoint(), hit.jobPoint()).hitTick
                 visuals.throwAt(kind, mud, hand, hit)
-                repeat(duration - 1) { visuals.tick() }
+                repeat(duration - 1) { tick() }
                 labels.size shouldBe 0
-                visuals.tick { _, _ -> error("already covered in manure") }
+                hits.size shouldBe 0
+                tick()
+                hits shouldBe listOf(full)
                 val label = labels.single()
                 verify { label.viewRange = 48f / 64f }
                 verify { label.transformation = match { it.translation.x == 0f } }
                 visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit)
-                repeat(duration) { visuals.tick() }
+                repeat(duration) { tick() }
+                val mixed = full + PilloryThrow.TOMATO
+                hits shouldBe listOf(full, mixed)
                 said shouldBe listOf(mud to null, PilloryThrow.TOMATO to null)
                 labels.size shouldBe 1
                 verify(exactly = 1) { label.text(any()) }
-                repeat(23) { visuals.tick() }
+                repeat(23) { tick() }
                 verify { label.textOpacity = 50.toByte() }
                 verify(exactly = 0) { label.remove() }
-                visuals.tick()
+                tick()
                 verify(exactly = 1) { label.remove() }
-                visuals.throwAt(kind, mud, hand, hit)
-                repeat(duration) { visuals.tick() }
+                repeat(2) { visuals.throwAt(kind, mud, hand, hit) }
+                repeat(duration + 9) { tick() }
+                hits shouldBe listOf(full, mixed, mixed, mixed)
                 labels.size shouldBe 2
-                said.last() shouldBe (mud to mud.name)
+                said.drop(2) shouldBe List(2) { mud to mud.name }
                 visuals.hide(kind)
                 visuals.close()
                 labels.forEach { verify(exactly = 1) { it.remove() } }
