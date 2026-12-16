@@ -5,8 +5,6 @@ import org.bukkit.enchantments.Enchantment
 import ru.arc.config.Config
 import java.util.UUID
 import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -22,6 +20,7 @@ internal class OriginCharmsLayout(source: Config) {
     private val min = point(source.string("hall.min"))
     private val max = point(source.string("hall.max"))
     val table = point(source.string("hall.table"))
+    val bench = OriginCharmsBench(table)
     val reach = source.real("hall.reach", 3.75).coerceIn(2.0, 4.5)
     val frame = source.int("timing.frame-ticks", 2).coerceIn(1, 4)
     val transfer = source.int("timing.transfer-ticks", 20).coerceIn(12, 40)
@@ -61,7 +60,6 @@ internal const val CHARM_ITEM = 4
 internal class OriginCharmsCase(
     private val layout: OriginCharmsLayout,
     val order: CharmOrder,
-    from: JobPoint,
     random: Random = Random.Default,
 ) {
     val id: UUID = UUID.randomUUID()
@@ -85,22 +83,12 @@ internal class OriginCharmsCase(
         CharmStage.DELIVERED -> 1f
     }
 
-    // Face the reader at the start of the order. The targets stay put while they aim or walk closer.
-    private val heading = atan2(from.x - layout.table.x, from.z - layout.table.z)
-    private fun point(side: Double, up: Double, front: Double = 0.0) = layout.table.offset(
-        side * cos(heading) + front * sin(heading), up, -side * sin(heading) + front * cos(heading),
-    )
+    private val bench = layout.bench
+    private val source = bench.bays[requested]
+    private var reading = .0
 
-    private val bookRow = books.indices.map { point((it - 1) * 1.04, 1.98) }
-    private val lapis = point(.79, 1.18)
-    private val blank = point(0.0, 1.18)
-    private val result = point(0.0, 1.48)
-    private var source = bookRow[requested]
-
-    private fun move(from: JobPoint, to: JobPoint, t: Double, arc: Double = 0.0) =
+    private fun move(from: JobPoint, to: JobPoint, t: Double, arc: Double = .0) =
         (from - (from - to) * (t * t * (3 - 2 * t))).offset(dy = arc * sin(PI * t))
-
-    private fun selectedBook() = move(source, point(-.79, 1.18), (elapsed / 8.0).coerceAtMost(1.0))
 
     private fun change(next: CharmStage) {
         stage = next
@@ -112,7 +100,8 @@ internal class OriginCharmsCase(
             CharmStage.BOOK -> if (target == requested) change(CharmStage.LAPIS) else return false
             CharmStage.LAPIS -> {
                 if (target != CHARM_LAPIS) return false
-                source = selectedBook()
+                // The next animation must continue from the same pose even on an early second click.
+                reading = (elapsed / 8.0).coerceAtMost(1.0)
                 change(CharmStage.ENCHANTING)
             }
             CharmStage.HANDOVER -> if (target == CHARM_ITEM) change(CharmStage.DELIVERED) else return false
@@ -127,45 +116,45 @@ internal class OriginCharmsCase(
     }
 
     fun focus() = when (stage) {
-        CharmStage.BOOK -> bookRow[1]
-        CharmStage.LAPIS -> lapis
-        else -> result
+        CharmStage.BOOK -> bench.bays[1]
+        CharmStage.LAPIS -> bench.lapis
+        else -> bench.work
     }
 
     fun parts(): List<JobPart> = buildList {
-        add(JobPart("table", layout.table.offset(dy = .5), Material.ENCHANTING_TABLE, 1.0, depth = 1.0))
         val t = (elapsed.toDouble() / layout.transfer).coerceAtMost(1.0)
+        val press = if (stage == CharmStage.ENCHANTING) sin(PI * (t * 1.6).coerceAtMost(1.0)) else .0
+        addAll(bench.ram(press))
+        if (stage == CharmStage.BOOK || stage == CharmStage.LAPIS) {
+            add(bench.crystal(active = stage == CharmStage.LAPIS))
+        } else if (stage == CharmStage.ENCHANTING && t < .3) {
+            add(bench.crystal(1 - press))
+        }
+
+        // Each book has its own slot. Only the chosen volume leaves the rack.
+        books.forEachIndexed { index, spell ->
+            if (stage == CharmStage.BOOK || index != requested) {
+                val selectable = stage == CharmStage.BOOK
+                add(JobPart("book$index", bench.bays[index], Material.ENCHANTED_BOOK, OriginCharmsBench.BOOK_SIZE,
+                    target = if (selectable) index else null, item = spell.bookStack, fixed = true,
+                    label = if (selectable) layout.line("label", order = spell) else null))
+            } else if (stage == CharmStage.LAPIS || stage == CharmStage.ENCHANTING) {
+                val open = ((if (stage == CharmStage.LAPIS) .0 else reading) + elapsed / 8.0).coerceAtMost(1.0)
+                val transfer = if (stage == CharmStage.ENCHANTING) ((t - .42) / .58).coerceIn(.0, 1.0) else .0
+                // Pull the spine clear of the dividers before sliding across the counter.
+                val slide = move(source, bench.left, open)
+                val at = slide.copy(z = bench.left.z - (bench.left.z - source.z) * (1 - open) * (1 - open))
+                add(JobPart("book$index", move(at, bench.work, transfer, .16), Material.ENCHANTED_BOOK,
+                    (OriginCharmsBench.BOOK_SIZE - .11 * open) * (1 - transfer), item = spell.bookStack,
+                    pitch = OriginCharmsBench.MAT_PITCH * open, fixed = true))
+            }
+        }
+        if (stage == CharmStage.DELIVERED && elapsed >= 12) return@buildList
+        val leaving = if (stage == CharmStage.DELIVERED) elapsed / 12.0 else .0
         val ready = stage == CharmStage.HANDOVER || stage == CharmStage.DELIVERED
-        val lift = when {
-            ready -> 1.0
-            stage == CharmStage.ENCHANTING -> t
-            else -> 0.0
-        }
-        val piece = move(blank, result, lift)
-        val item = JobPart("item", piece, order.material, .90 + .18 * lift,
-            item = if (ready) order.finishedStack else null,
+        add(JobPart("item", move(bench.work, bench.output, leaving, .17), order.material, .54 * (1 - leaving),
+            fixed = true, pitch = OriginCharmsBench.MAT_PITCH, item = if (ready) order.finishedStack else null,
             glow = if (stage == CharmStage.HANDOVER) 0xf1c0ff else null,
-            target = if (stage == CharmStage.HANDOVER) CHARM_ITEM else null)
-        if (stage != CharmStage.DELIVERED) add(item)
-        when (stage) {
-            CharmStage.BOOK -> books.forEachIndexed { index, spell ->
-                add(JobPart("book$index", bookRow[index], Material.ENCHANTED_BOOK, .93,
-                    item = spell.bookStack, target = index, label = layout.line("label", order = spell)))
-            }
-            CharmStage.LAPIS -> {
-                add(JobPart("book${requested}", selectedBook(), Material.ENCHANTED_BOOK, .93, item = order.bookStack))
-                add(JobPart("lapis", lapis, Material.LAPIS_LAZULI, .90, glow = 0x85cbff, target = CHARM_LAPIS))
-            }
-            CharmStage.ENCHANTING -> {
-                add(JobPart("lapis", move(lapis, piece, t, .25), Material.LAPIS_LAZULI, .90 * (1 - t), angle = t * PI))
-                add(JobPart("book${requested}", move(source, piece, t, .25),
-                    Material.ENCHANTED_BOOK, .93 * (1 - t), angle = -.4 * t, item = order.bookStack))
-            }
-            CharmStage.HANDOVER -> Unit
-            CharmStage.DELIVERED -> if (elapsed < 12) {
-                val leave = elapsed / 12.0
-                add(item.copy(at = move(piece, point(0.0, 1.0, -.62), leave, .22), width = item.width * (1 - leave), height = item.height * (1 - leave)))
-            }
-        }
+            target = if (stage == CharmStage.HANDOVER) CHARM_ITEM else null))
     }
 }

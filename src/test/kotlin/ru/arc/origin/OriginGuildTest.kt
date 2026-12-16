@@ -29,7 +29,11 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import ru.arc.util.TextUtils
 import java.nio.file.Files
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.random.Random
+
+private val JobPart.top get() = at.y + height / 2
+private val JobPart.bottom get() = at.y - height / 2
 
 private fun guildConfig(): Config {
     val file = Files.createTempFile("origin-guild", ".yml")
@@ -72,6 +76,29 @@ class OriginGuildTest : StringSpec({
         }
     }
 
+    "the counter stands on the carpet and each fixed sprite sits on its own pad beside the box" {
+        val samples = listOf(Material.EMERALD, Material.BRUSH, Material.GOLD_INGOT, Material.WHEAT)
+        val parts = OriginGuildCase(GuildOrder.JEWELLER, samples).parts(GUILD_TABLE).associateBy { it.key }
+        for ((slot, rowsBelowCentre) in listOf(6, 7, 6, 8).withIndex()) {
+            val side = if (slot < 2) -1 else 1
+            val post = parts.getValue("post$side")
+            val shelf = parts.getValue("shelf$side")
+            val pad = parts.getValue("pad$slot")
+            val sample = parts.getValue("sample$slot")
+            (abs(post.bottom - 72.0625) < 1e-8) shouldBe true
+            (abs(post.top - shelf.bottom) < 1e-8) shouldBe true
+            (abs(shelf.top - pad.bottom) < 1e-8) shouldBe true
+            (abs(pad.at.x - shelf.at.x) + pad.width / 2 <= shelf.width / 2) shouldBe true
+            sample.fixed shouldBe true
+            sample.target shouldBe slot
+            sample.at.x shouldBe pad.at.x
+            sample.at.z shouldBe pad.at.z
+            (abs(sample.at.y - sample.height * rowsBelowCentre / 16 - pad.top) < 1e-8) shouldBe true
+            (abs(sample.at.x - GUILD_TABLE.x) - sample.width / 2 > .5) shouldBe true
+            for (x in listOf(47.0, 50.0)) sample.at.near(JobPoint(x, 73.62, 23.5), 4.25) shouldBe true
+        }
+    }
+
     "a sample moves into the box once and the seal only appears after both land" {
         val case = GuildDeck(Random(17)).draw()
         val slots = case.needed.map { case.samples.indexOf(it) }.reversed()
@@ -98,21 +125,29 @@ class OriginGuildTest : StringSpec({
             case.tap(slot) shouldBe false
             case.tap(wrong) shouldBe false
         }
-        frame().single { it.target != null }.target shouldBe GUILD_SEAL
+        val stamp = frame().single { it.target != null }
+        val pad = frame().single { it.key == "pad1" }
+        stamp.target shouldBe GUILD_SEAL
+        stamp.at.x shouldBe pad.at.x
+        stamp.at.z shouldBe pad.at.z
+        (abs(stamp.bottom - pad.top) < 1e-8) shouldBe true
         case.tap(GUILD_SEAL) shouldBe true
         repeat(13) {
             case.tap(GUILD_SEAL) shouldBe false
             frame().none { it.target != null } shouldBe true
             if (case.elapsed == 8) {
                 val parts = frame().associateBy { it.key }
-                fun bottom(key: String) = parts.getValue(key).let { it.at.y - it.height / 2 }
-                fun top(key: String) = parts.getValue(key).let { it.at.y + it.height / 2 }
-                (kotlin.math.abs(top("front") - bottom("lid")) < 1e-8) shouldBe true
-                (kotlin.math.abs(top("wax") - bottom("stamp")) < 1e-8) shouldBe true
+                val wax = parts.getValue("wax")
+                val press = parts.getValue("stamp")
+                (abs(parts.getValue("front").top - parts.getValue("lid").bottom) < 1e-8) shouldBe true
+                (abs(wax.top - press.bottom) < 1e-8) shouldBe true
+                (abs(wax.at.x - press.at.x) < 1e-8) shouldBe true
+                wax.at.z shouldBe press.at.z
             }
+            if (case.elapsed == 16) frame().single { it.key == "stamp" }.at shouldBe stamp.at
             case.advance()
         }
-        frame().all { it.key.startsWith("shelf") || it.key.startsWith("post") } shouldBe true
+        frame() shouldBe start.filter { it.key.startsWith("shelf") || it.key.startsWith("post") || it.key.startsWith("pad") }
     }
 
     "the NPC can admit from behind but a stale reply cannot resurrect a cancelled or distant shift" {

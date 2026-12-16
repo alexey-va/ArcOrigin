@@ -1,11 +1,11 @@
-# The private table stands on Yarina's floor beside the stairs, to the right of Kaspar.
+# On the bare oak floor, against the window wall (Z -39) and stairs (X 49).
 # Only the Spawn override enables this job alongside origin-spawn.yml.
 enabled: false
 world: rc_origin_spawn
 hall:
-  min: '40.90,70.82,-34.85'
+  min: '40.90,70.82,-38.99'
   max: '51.25,72.85,-26.02'
-  table: '47.55,71.00,-32.20'
+  table: '47.60,71.00,-38.30'
   reach: 3.75
 timing:
   frame-ticks: 2
@@ -23,11 +23,12 @@ text:
   label: '<#ffe7ae>{book}'
   book: '<#ffe096>ЛКМ <white>по книге «{book}»'
   wrong: '<yellow>Нужна книга «{book}». Выбери её ЛКМ'
-  lapis: '<#ffe096>ЛКМ <white>по лазуриту — зачаруй вещь'
+  lapis: '<#ffe096>ЛКМ <white>по лазуриту под прессом справа'
   enchanting: '<#e7c7ff>Переносим чары из книги…'
   delivered: '<#9ef4bd>Заказ передан'
   credited: '<#9ef4bd>Заказ передан <gray>· <#ffc975>+{n}<white>💰</white> <gray>к смене'
-  approach: '<yellow>Подойди к столу у лестницы'
+  approach: '<yellow>Подойди к книгам в углу у окна'
+  front: '<yellow>Встань перед книгами, слева от пресса'
   back: '<yellow>Отступи на шаг'
   left: '<#96dcff>Стол слева'
   right: '<#96dcff>Стол справа'

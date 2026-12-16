@@ -10,6 +10,7 @@ import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
+import org.bukkit.entity.Display
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
@@ -45,7 +46,7 @@ private fun charmConfig(): Config {
 class OriginCharmsTest : StringSpec({
     val layout = OriginCharmsLayout(charmConfig())
 
-    val reader = JobPoint(46.5, 71.0, -29.5)
+    val reader = JobPoint(46.65, 71.0, -35.6)
 
     "disabled by default and restricted to the configured Spawn hall and its floor" {
         val spawn = charmConfig().apply { setBoolean("enabled", true) }
@@ -65,6 +66,82 @@ class OriginCharmsTest : StringSpec({
         layout.contains(reader) shouldBe true
     }
 
+    "the shared L fits between the window wall, the stair post and the open aisle" {
+        val bench = layout.bench
+        val pieces = bench.furniture.associateBy { it.key }
+        val desk = pieces.getValue("counter")
+        val wing = pieces.getValue("return")
+        (desk.at.z - desk.depth / 2).let { (it in -39.0..-38.90) shouldBe true }
+        (wing.at.x + wing.width / 2).let { (it in 48.90..49.0) shouldBe true }
+        (wing.at.z + wing.depth / 2 < -36.0) shouldBe true
+        (kotlin.math.abs(desk.at.z + desk.depth / 2 - wing.at.z + wing.depth / 2) < 1e-6) shouldBe true
+        for (key in listOf("leg-1", "leg1", "bank", "toe")) {
+            val leg = pieces.getValue(key)
+            (leg.at.y - leg.height / 2) shouldBe 71.0
+        }
+        val rail = pieces.getValue("rail")
+        for (pos in bench.bays) {
+            val ink = OriginCharmsBench.inscription(pos)
+            (ink.z - (rail.at.z + rail.depth / 2) in 0.004..0.008) shouldBe true
+            (ink.y >= rail.at.y - rail.height / 2 && ink.y + .09 < rail.at.y + rail.height / 2) shouldBe true
+        }
+        val books = OriginCharmsCase(layout, CharmOrder.MINER, Random(2)).parts().filter { it.label != null }
+        for (x in listOf(46.65, 47.15, 47.97)) for (z in listOf(-35.6, -36.5)) {
+            val eye = JobPoint(x, 72.62, z)
+            bench.facesReader(eye) shouldBe true
+            for (book in books) for (side in listOf(-.275, .0, .275)) {
+                for (p in listOf(book.at, OriginCharmsBench.inscription(book.at).offset(dy = .04))) {
+                    val ray = p.offset(dx = side) - eye
+                    books.mapNotNull { it.hit(eye, ray, layout.reach)?.let { dist -> dist to it } }
+                        .minBy { it.first }.second shouldBe book
+                }
+            }
+        }
+    }
+
+    "the press closes on its plate and rises while the book transfers to the customer's pad" {
+        val case = OriginCharmsCase(layout, CharmOrder.FISHER, Random(5))
+        val bench = layout.bench
+        val plate = bench.furniture.single { it.key == "anvil" }
+        fun ram() = case.parts().single { it.key == "die" }
+        val up = ram()
+        case.tap(case.requested) shouldBe true
+        repeat(8 / layout.frame) { case.advance() }
+        case.parts().single { it.key == "book${case.requested}" }.at.near(bench.left, .001) shouldBe true
+        case.parts().single { it.target == CHARM_LAPIS }.at shouldBe bench.lapis
+        case.tap(CHARM_LAPIS) shouldBe true
+        var closest = Double.MAX_VALUE
+        while (case.stage == CharmStage.ENCHANTING) {
+            val ram = ram()
+            val clearance = ram.at.y - ram.height / 2 - plate.at.y - plate.height / 2
+            (clearance >= 0.0) shouldBe true
+            closest = minOf(closest, clearance)
+            case.advance()
+        }
+        (closest < .04) shouldBe true
+        ram() shouldBe up
+        case.parts().single { it.target == CHARM_ITEM }.at shouldBe bench.work
+    }
+
+    "public props remain on exit and are removed only when the room closes" {
+        val fixture = CharmFixture(layout)
+        fixture.use { f ->
+            f.shared.size shouldBe layout.bench.furniture.size + layout.bench.idle.size
+            f.shared.none { it is PacketTextDisplay } shouldBe true
+            f.start()
+            val labels = f.handles.filterIsInstance<PacketTextDisplay>()
+            labels.size shouldBe 3
+            labels.forEach { display -> verify(exactly = 1) { display.billboard = Display.Billboard.FIXED } }
+            f.swap(false) shouldBe true
+            f.shared.forEach { display ->
+                verify(exactly = 1) { display.isVisibleByDefault = true }
+                verify(exactly = 1) { display.pauseWhenNotObserved = false }
+                verify(exactly = 0) { display.remove() }
+            }
+        }
+        fixture.shared.forEach { display -> verify(exactly = 1) { display.remove() } }
+    }
+
     "the queue cycles through the whole catalogue without repeating at a reshuffle" {
         val deck = OriginJobDeck(CharmOrder.entries, Random(19))
         val orders = List(100 * CharmOrder.entries.size) { deck.draw() }
@@ -77,7 +154,7 @@ class OriginCharmsTest : StringSpec({
         val positions = mutableSetOf<Int>()
         repeat(60) { index ->
             val order = CharmOrder.entries[index % CharmOrder.entries.size]
-            val case = OriginCharmsCase(layout, order, reader, random)
+            val case = OriginCharmsCase(layout, order, random)
             positions += case.requested
             val initial = case.parts()
             val books = initial.filter { it.label != null }
@@ -86,7 +163,7 @@ class OriginCharmsTest : StringSpec({
             val eye = reader.offset(dy = 1.62)
             for (book in books) {
                 val slot = checkNotNull(book.target)
-                val toCaption = book.at.offset(dy = .41) - eye
+                val toCaption = OriginCharmsBench.inscription(book.at).offset(dy = .036) - eye
                 books.filter { it.hit(eye, toCaption, layout.reach) != null }.single() shouldBe book
                 if (slot != case.requested) case.tap(slot) shouldBe false
             }
@@ -95,7 +172,7 @@ class OriginCharmsTest : StringSpec({
             case.tap(case.requested) shouldBe true
             case.tap(case.requested) shouldBe false
             case.parts().none { it.label != null } shouldBe true
-            val chosen = case.parts().single { it.material == Material.ENCHANTED_BOOK }
+            val chosen = case.parts().single { it.key == "book${case.requested}" }
             chosen.at shouldBe books[case.requested].at
             case.advance()
             val inTransit = case.parts().single { it.key == chosen.key }
@@ -110,6 +187,8 @@ class OriginCharmsTest : StringSpec({
             case.advance()
             repeat(50) { case.advance() }
             case.stage shouldBe CharmStage.HANDOVER
+            case.parts().filter { it.material == Material.ENCHANTED_BOOK }.map { it.at } shouldBe
+                books.filterNot { it.target == case.requested }.map { it.at }
             case.parts().single { it.target == CHARM_ITEM }.material shouldBe order.material
             case.tap(case.requested) shouldBe false
             case.tap(CHARM_ITEM) shouldBe true
@@ -169,7 +248,7 @@ class OriginCharmsTest : StringSpec({
 
     "looking at Iris after confirmation gives one direction, then the book prompt when facing the table" {
         CharmFixture(layout).use { f ->
-            f.aim(JobPoint(48.5, 72.5, -28.7))
+            f.aim(JobPoint(45.18, 72.5, -37.7))
             f.player.gameMode = GameMode.SPECTATOR
             f.game.beginShift(f.player) shouldBe false
             f.player.gameMode = GameMode.ADVENTURE
@@ -177,7 +256,7 @@ class OriginCharmsTest : StringSpec({
             f.admit(10)
             val order = checkNotNull(f.game.currentCase(f.id)).order
             fun lastCue() = generateSequence { f.player.nextActionBar() }.map(TextUtils::plain).last()
-            lastCue() shouldBe "Стол слева · F — выход"
+            lastCue() shouldBe "Стол справа · F — выход"
             f.aim(layout.table)
             f.clock.tick(12)
             lastCue() shouldBe "ЛКМ по книге «${layout.text.getValue("book-${order.key}")}» · F — выход"
@@ -201,6 +280,12 @@ class OriginCharmsTest : StringSpec({
             f.game.currentCase(other.uniqueId) shouldBe second
             second.stage shouldBe CharmStage.BOOK
             f.paid shouldBe listOf(first.id)
+            for (display in f.resting) {
+                verify(exactly = 1) { display.hideFrom(f.id) }
+                verify(exactly = 1) { display.hideFrom(other.uniqueId) }
+                verify(exactly = 1) { display.showTo(f.id) }
+                verify(exactly = 0) { display.showTo(other.uniqueId) }
+            }
             for (display in otherDisplays) {
                 verify(exactly = 1) { display.showTo(other.uniqueId) }
                 verify(exactly = 0) { display.showTo(f.id) }
@@ -208,6 +293,7 @@ class OriginCharmsTest : StringSpec({
             }
             f.game.stop(other) shouldBe true
             otherDisplays.forEach { display -> verify(exactly = 1) { display.remove() } }
+            f.resting.forEach { display -> verify(exactly = 1) { display.showTo(other.uniqueId) } }
         }
     }
 
@@ -219,8 +305,13 @@ class OriginCharmsTest : StringSpec({
             f.world.obstruction = RayTraceResult(f.player.eyeLocation.toVector().add(f.player.eyeLocation.direction))
             f.swing() shouldBe false
             f.world.obstruction = null
+            f.aim(book.at, layout.table.offset(dz = -.56))
+            f.swing() shouldBe false
+            case.stage shouldBe CharmStage.BOOK
+            f.aim(book.at)
             val eye = f.player.eyeLocation.jobPoint()
-            val behind = eye - (book.at - eye) * .38
+            val ray = book.at - eye
+            val behind = book.at - ray * (4.1 / kotlin.math.sqrt(ray.dot(ray)))
             f.aim(book.at, behind.offset(dy = -1.62))
             f.swing() shouldBe true
             case.stage shouldBe CharmStage.BOOK
@@ -327,6 +418,8 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
     val pay = mockk<OriginCharmPay>(relaxed = true)
     private val renderer = mockk<PaperPacketDisplays>(relaxed = true)
     val handles = mutableListOf<PacketDisplay>()
+    val shared: List<PacketDisplay>
+    val resting get() = shared.takeLast(layout.bench.idle.size)
     val paid = mutableListOf<UUID>()
     lateinit var admit: (Int) -> Unit
     var busy = false
@@ -342,9 +435,11 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
             arg<(Int) -> Unit>(3).invoke(20)
         }
         game.open()
+        shared = handles.toList()
+        handles.clear()
     }
 
-    fun aim(at: JobPoint, from: JobPoint = JobPoint(46.5, 71.0, -29.5)) {
+    fun aim(at: JobPoint, from: JobPoint = JobPoint(46.65, 71.0, -35.6)) {
         val feet = from.inWorld(world)
         feet.direction = at.inWorld(world).toVector().subtract(feet.toVector().setY(feet.y + player.eyeHeight))
         player.teleport(feet)
@@ -373,7 +468,7 @@ private class CharmFixture(private val layout: OriginCharmsLayout) : AutoCloseab
             check(game.currentCase(id) === case)
             if (case.stage == CharmStage.ENCHANTING) clock.tick(layout.transfer.toLong())
             val part = case.parts().single { it.target == target }
-            aim(if (part.label == null) part.at else part.at.offset(dy = .41))
+            aim(if (part.label == null) part.at else OriginCharmsBench.inscription(part.at).offset(dy = .036))
             val event = PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null,
                 world.getBlockAt(45, 70, -30), BlockFace.UP, EquipmentSlot.HAND)
             event.isCancelled = true

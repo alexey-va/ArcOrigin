@@ -41,7 +41,7 @@ internal fun JobPoint.near(other: JobPoint, distance: Double) = (this - other).l
 internal fun JobPoint.inWorld(world: World) = Location(world, x, y, z)
 internal fun Location.jobPoint() = JobPoint(x, y, z)
 
-/** Packet pose and hit target share the same centre. Short labels are also clickable. */
+/** The hit volume follows the model, including the thin front of a labelled book bay. */
 internal data class JobPart(
     val key: String,
     val at: JobPoint,
@@ -49,53 +49,72 @@ internal data class JobPart(
     val width: Double,
     val height: Double = width,
     val depth: Double = 0.0,
-    val angle: Double = 0.0,
+    val yaw: Double = 0.0,
     val glow: Int? = null,
     val target: Int? = null,
     val label: Component? = null,
     val item: (() -> ItemStack)? = null,
+    val fixed: Boolean = false,
+    val pitch: Double = 0.0,
 ) {
     val block get() = depth > 0.0
     fun stack() = item?.invoke() ?: ItemStack(material)
 
     fun hit(eye: JobPoint, ray: JobPoint, reach: Double = 4.5): Double? {
         if (target == null) return null
-        val r = if (label == null) width * .54 + .10 else .37
-        val y = if (label == null) height * .54 + .10 else .37
+        if (label != null) {
+            // Thin independent planes keep oblique edge clicks inside the correct compartment.
+            val ink = OriginCharmsBench.inscription(at)
+            val plaque = originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
+                ink.x - .362, ink.y - .04, ink.z - .014, ink.x + .362, ink.y + .15, ink.z + .014,
+            ), reach)
+            return plaque ?: originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
+                at.x - .359, at.y - .30, at.z - .038, at.x + .359, at.y + .30, at.z + .038,
+            ), reach)
+        }
+        val r = width * .54 + .10
+        val y = height * .54 + .10
         val z = if (block) depth * .54 + .10 else r
         return originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
-            at.x - r, at.y - y, at.z - z, at.x + r, at.y + if (label == null) y else .54, at.z + z,
+            at.x - r, at.y - y, at.z - z, at.x + r, at.y + y, at.z + z,
         ), reach)
     }
 }
 
-/** A single worker owns all props and captions. No world blocks, native hitboxes or dropped items. */
+/** The furniture is shared. Each worker's order is a separate, private set of displays. */
 internal class OriginJobScene(
     private val renderer: PaperPacketDisplays,
     private val world: World,
     private val frameTicks: Int,
-    private val viewer: UUID,
+    private val viewer: UUID? = null,
 ) : AutoCloseable {
     private val displays = mutableMapOf<String, PacketDisplay>()
     var parts = emptyList<JobPart>()
         private set
 
-    private fun <T : PacketDisplay> T.privatePart(key: String): T {
+    private fun <T : PacketDisplay> T.mount(key: String): T {
         displays[key] = this
-        isVisibleByDefault = false
-        showTo(viewer)
+        // These are targets and their supports. Even a stationary player pressing F must see the reset.
+        pauseWhenNotObserved = false
+        isVisibleByDefault = viewer == null
+        if (viewer != null) showTo(viewer)
         brightness = Display.Brightness(15, 15)
         viewRange = 14f / 64f
         return this
     }
 
+    fun setVisibleFor(id: UUID, visible: Boolean) {
+        check(viewer == null)
+        displays.values.forEach { if (visible) it.showTo(id) else it.hideFrom(id) }
+    }
+
     private fun label(part: JobPart) {
-        val at = part.at.offset(dy = .24).inWorld(world)
-        val label = renderer.spawnText(at, checkNotNull(part.label)).privatePart("label-${part.key}")
-        label.billboard = Display.Billboard.VERTICAL
-        label.isShadowed = true
-        label.backgroundColor = Color.fromARGB(186, 30, 18, 40)
-        label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(.52f), Quaternionf())
+        val at = OriginCharmsBench.inscription(part.at).inWorld(world)
+        val label = renderer.spawnText(at, checkNotNull(part.label)).mount("label-${part.key}")
+        label.billboard = Display.Billboard.FIXED
+        label.isShadowed = false
+        label.backgroundColor = Color.fromARGB(0)
+        label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(.315f), Quaternionf())
     }
 
     fun show(frame: List<JobPart>) {
@@ -111,9 +130,8 @@ internal class OriginJobScene(
             val display = displays[part.key] ?: run {
                 val created = if (part.block) renderer.spawnBlock(at, part.material.createBlockData())
                     else renderer.spawnItem(at, part.stack())
-                created.privatePart(part.key)
+                created.mount(part.key)
                 if (created is PacketItemDisplay) {
-                    created.billboard = Display.Billboard.CENTER
                     created.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                 }
                 created.teleportDuration = frameTicks
@@ -129,19 +147,21 @@ internal class OriginJobScene(
             }
             if (part.label != null) {
                 if (before?.label != part.label) label(part)
-                else if (before.at != part.at) displays["label-${part.key}"]?.teleport(part.at.offset(dy = .24).inWorld(world))
+                else if (before.at != part.at)
+                    displays["label-${part.key}"]?.teleport(OriginCharmsBench.inscription(part.at).inWorld(world))
             }
             if (before == null || before.block != part.block || before.glow != part.glow) {
                 display.isGlowing = part.glow != null
                 display.glowColorOverride = part.glow?.let(Color::fromRGB)
             }
             val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), if (part.block) part.depth.toFloat() else 1f)
-            val rotation = Quaternionf()
+            val rotation = Quaternionf().rotateY(part.yaw.toFloat()).rotateX(part.pitch.toFloat())
             val origin = Vector3f()
             if (part.block) {
-                rotation.rotateY(part.angle.toFloat())
                 rotation.transform(origin.set(scale).mul(-.5f))
-            } else rotation.rotateZ(part.angle.toFloat())
+            } else if (before == null || before.block || before.fixed != part.fixed) {
+                display.billboard = if (part.fixed) Display.Billboard.FIXED else Display.Billboard.CENTER
+            }
             display.transformation = Transformation(origin, rotation, scale, Quaternionf())
         }
         parts = frame

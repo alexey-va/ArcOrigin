@@ -93,6 +93,8 @@ internal class OriginCharmsGame(
         var trainingShown: Boolean? = null
     }
 
+    private val station = OriginJobScene(displays, world, layout.frame)
+    private val idle = OriginJobScene(displays, world, layout.frame)
     private val shifts = mutableMapOf<UUID, Shift>()
     private val separator = Component.text(" · ", NamedTextColor.GRAY)
     private var tick = 0L
@@ -100,6 +102,8 @@ internal class OriginCharmsGame(
         private set
 
     fun open() {
+        station.show(layout.bench.furniture)
+        idle.show(layout.bench.idle)
         tasks.runTimer(layout.frame.toLong(), layout.frame.toLong()) {
             tick += layout.frame
             if (shifts.isEmpty()) return@runTimer
@@ -165,6 +169,7 @@ internal class OriginCharmsGame(
         val from = eye.jobPoint()
         val direction = eye.direction
         val ray = JobPoint(direction.x, direction.y, direction.z)
+        if (!layout.bench.facesReader(from)) return false
         val part = shift.scene.parts.mapNotNull { part -> part.hit(from, ray)?.let { part to it } }
             .minByOrNull { it.second }?.first ?: return false
         // A forgiving click box cannot extend reach or make a wall transparent.
@@ -202,6 +207,7 @@ internal class OriginCharmsGame(
                         stop(player, silent = true)
                         if (player.isOnline) player.sendActionBar(layout.line("hall"))
                     } else if (shift.case == null) {
+                        idle.setVisibleFor(id, false)
                         next(shift)
                         player.showBossBar(shift.bar)
                     }
@@ -213,7 +219,7 @@ internal class OriginCharmsGame(
 
     private fun next(shift: Shift) {
         shift.creditedAt = null
-        val case = OriginCharmsCase(layout, shift.deck.draw(), shift.player.location.jobPoint())
+        val case = OriginCharmsCase(layout, shift.deck.draw())
         shift.case = case
         shift.trainingShown = null
         render(shift, case, true)
@@ -257,6 +263,12 @@ internal class OriginCharmsGame(
         val before = case.stage
         val animate = case.animating
         case.advance()
+        val contact = layout.transfer * .3
+        if (case.stage == CharmStage.ENCHANTING && case.elapsed >= contact && case.elapsed - layout.frame < contact) {
+            val at = layout.bench.lapis.offset(dy = -.09).inWorld(world)
+            player.spawnParticle(Particle.ENCHANT, at, 8, .10, .05, .10, .12)
+            player.playSound(at, Sound.BLOCK_COPPER_HIT, .36f, 1.12f)
+        }
         if (case.stage == CharmStage.DELIVERED) {
             if (animate) shift.scene.show(case.parts())
             val receipt = shift.creditedAt
@@ -302,11 +314,12 @@ internal class OriginCharmsGame(
             val look = eye.direction
             val angle = atan2(look.z * delta.x - look.x * delta.z, look.x * delta.x + look.z * delta.z)
             val modifier = when {
-                delta.dot(delta) < .75 -> "back"
+                !eye.jobPoint().near(target, layout.reach) -> "approach"
+                !layout.bench.facesReader(eye.jobPoint()) -> if ("front" in layout.text) "front" else "approach"
+                delta.dot(delta) < .55 -> "back"
                 abs(angle) > 2.45 -> "behind"
                 angle > .8 -> "left"
                 angle < -.8 -> "right"
-                !eye.jobPoint().near(target, layout.reach) -> "approach"
                 else -> null
             }
             if (modifier != null) cue = layout.line(modifier)
@@ -329,6 +342,7 @@ internal class OriginCharmsGame(
         val shift = shifts.remove(player.uniqueId) ?: return false
         try {
             shift.scene.close()
+            if (shift.case != null && !closed) idle.setVisibleFor(player.uniqueId, true)
             player.hideBossBar(shift.bar)
             if (!silent && player.isOnline) player.sendActionBar(layout.line("stop", shift.finished))
         } finally {
@@ -344,6 +358,8 @@ internal class OriginCharmsGame(
         try {
             shifts.values.toList().forEach { stop(it.player, silent = true) }
         } finally {
+            idle.close()
+            station.close()
             pay.close()
         }
     }
