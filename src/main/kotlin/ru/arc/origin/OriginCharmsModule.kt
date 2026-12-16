@@ -94,6 +94,7 @@ internal class OriginCharmsGame(
     }
 
     private val station = OriginJobScene(displays, world, layout.frame)
+    private val wheelIdle = OriginJobScene(displays, world, layout.frame)
     private val idle = OriginJobScene(displays, world, layout.frame)
     private val shifts = mutableMapOf<UUID, Shift>()
     private val separator = Component.text(" · ", NamedTextColor.GRAY)
@@ -102,7 +103,8 @@ internal class OriginCharmsGame(
         private set
 
     fun open() {
-        station.show(layout.bench.furniture)
+        station.show(layout.bench.furniture + layout.grinder.furniture)
+        wheelIdle.show(layout.grinder.idle)
         idle.show(layout.bench.idle)
         tasks.runTimer(layout.frame.toLong(), layout.frame.toLong()) {
             tick += layout.frame
@@ -169,14 +171,17 @@ internal class OriginCharmsGame(
         val from = eye.jobPoint()
         val direction = eye.direction
         val ray = JobPoint(direction.x, direction.y, direction.z)
-        if (!layout.bench.facesReader(from)) return false
-        val part = shift.scene.parts.mapNotNull { part -> part.hit(from, ray)?.let { part to it } }
+        val case = shift.case ?: return false
+        if (!case.facesReader(from)) return false
+        val targets = if (case.stage == CharmStage.GRIND) layout.grinder.tapTargets else shift.scene.parts
+        val part = targets.mapNotNull { part -> part.hit(from, ray)?.let { part to it } }
             .minByOrNull { it.second }?.first ?: return false
         // A forgiving click box cannot extend reach or make a wall transparent.
         val distance = (part.at - from).dot(ray)
         if (distance <= 0.0 || world.rayTraceBlocks(eye, direction, distance, FluidCollisionMode.NEVER, true) != null) return false
-        if (!from.near(part.at, layout.reach)) {
-            player.sendActionBar(layout.line("approach"))
+        val inReach = if (case.grinding) case.atGrinder(from) else from.near(part.at, layout.reach)
+        if (!inReach) {
+            player.sendActionBar(layout.line(if (case.grinding) "grind-approach" else "approach"))
             return true
         }
         if (tick - shift.lastTap >= layout.clickGap) {
@@ -207,7 +212,6 @@ internal class OriginCharmsGame(
                         stop(player, silent = true)
                         if (player.isOnline) player.sendActionBar(layout.line("hall"))
                     } else if (shift.case == null) {
-                        idle.setVisibleFor(id, false)
                         next(shift)
                         player.showBossBar(shift.bar)
                     }
@@ -217,10 +221,15 @@ internal class OriginCharmsGame(
         return shifts[id] === shift
     }
 
+    private fun resting(case: OriginCharmsCase) = if (case.grinding) wheelIdle else idle
+
     private fun next(shift: Shift) {
         shift.creditedAt = null
-        val case = OriginCharmsCase(layout, shift.deck.draw())
+        val case = OriginCharmsCase(layout, shift.deck.draw(), grinding = shift.finished % 2 == 1)
+        val id = shift.player.uniqueId
+        shift.case?.let { resting(it).setVisibleFor(id, true) }
         shift.case = case
+        resting(case).setVisibleFor(id, false)
         shift.trainingShown = null
         render(shift, case, true)
     }
@@ -234,6 +243,10 @@ internal class OriginCharmsGame(
                 player.sendActionBar(layout.line("wrong", order = case.order))
                 shift.nextHint = tick + 26
                 player.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_HIT, .38f, .65f)
+            } else if (case.stage == CharmStage.GRIND && case.hits < 2 && !case.green) {
+                player.sendActionBar(layout.line("miss", case.hits).append(separator).append(layout.line("exit")))
+                shift.nextHint = tick + 10
+                player.playSound(at, Sound.BLOCK_WOOD_HIT, .27f, .71f)
             }
             return
         }
@@ -250,6 +263,7 @@ internal class OriginCharmsGame(
             if (shifts[player.uniqueId] !== shift) return
         }
         player.playSound(at, when (case.stage) {
+            CharmStage.GRIND -> Sound.BLOCK_GRINDSTONE_USE
             CharmStage.LAPIS -> Sound.ITEM_BOOK_PAGE_TURN
             CharmStage.ENCHANTING -> Sound.BLOCK_AMETHYST_BLOCK_CHIME
             else -> Sound.ENTITY_ITEM_PICKUP
@@ -261,6 +275,11 @@ internal class OriginCharmsGame(
         val case = shift.case ?: return
         val player = shift.player
         val before = case.stage
+        if (before == CharmStage.GRIND && case.hits < 2 && !case.atGrinder(player.eyeLocation.jobPoint())) {
+            // Keep the pointer still while the worker is crossing the room.
+            render(shift, case, false)
+            return
+        }
         val animate = case.animating
         case.advance()
         val contact = layout.transfer * .3
@@ -285,6 +304,9 @@ internal class OriginCharmsGame(
             player.spawnParticle(Particle.END_ROD, at, 7, .14, .14, .14, .022)
             player.playSound(at, Sound.BLOCK_ENCHANTMENT_TABLE_USE, .56f, 1.15f)
         }
+        if (before == CharmStage.GRIND && case.stage == CharmStage.HANDOVER) {
+            player.playSound(case.focus().inWorld(world), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .48f, 1.36f)
+        }
         render(shift, case, before != case.stage, animate)
     }
 
@@ -302,12 +324,15 @@ internal class OriginCharmsGame(
         val training = pay.training(shift.player.uniqueId)
         if (training != shift.trainingShown) {
             shift.trainingShown = training
-            val order = layout.line("order-${case.order.key}")
+            val kind = if (case.grinding) "strip" else "order"
+            val order = layout.line("$kind-${case.order.key}")
             shift.bar.name(if (training) layout.line("training").append(separator).append(order) else order)
         }
         val key = if (case.stage == CharmStage.HANDOVER) "give-${case.order.key}" else case.stage.name.lowercase()
-        var cue = layout.line(key, order = case.order)
-        if (case.stage != CharmStage.ENCHANTING) {
+        var cue = layout.line(key, case.hits, case.order)
+        if (case.grinding) {
+            if (!case.atGrinder(shift.player.eyeLocation.jobPoint())) cue = layout.line("grind-approach")
+        } else if (case.stage != CharmStage.ENCHANTING) {
             val eye = shift.player.eyeLocation
             // Once at the bench keep the next action visible when turning between the shelf and press.
             val target = layout.bench.bays[1]
@@ -343,7 +368,7 @@ internal class OriginCharmsGame(
         val shift = shifts.remove(player.uniqueId) ?: return false
         try {
             shift.scene.close()
-            if (shift.case != null && !closed) idle.setVisibleFor(player.uniqueId, true)
+            if (!closed) shift.case?.let { resting(it).setVisibleFor(player.uniqueId, true) }
             player.hideBossBar(shift.bar)
             if (!silent && player.isOnline) player.sendActionBar(layout.line("stop", shift.finished))
         } finally {
@@ -359,6 +384,7 @@ internal class OriginCharmsGame(
         try {
             shifts.values.toList().forEach { stop(it.player, silent = true) }
         } finally {
+            wheelIdle.close()
             idle.close()
             station.close()
             pay.close()

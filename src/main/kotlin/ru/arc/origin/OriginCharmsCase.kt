@@ -21,6 +21,7 @@ internal class OriginCharmsLayout(source: Config) {
     private val max = point(source.string("hall.max"))
     val table = point(source.string("hall.table"))
     val bench = OriginCharmsBench(table)
+    val grinder = OriginGrindstone(table)
     val reach = source.real("hall.reach", 3.75).coerceIn(2.0, 4.5)
     val frame = source.int("timing.frame-ticks", 2).coerceIn(1, 4)
     val transfer = source.int("timing.transfer-ticks", 20).coerceIn(12, 40)
@@ -52,30 +53,40 @@ internal enum class CharmOrder(val material: Material, val enchantment: () -> En
     val finishedStack = { enchantedStack(material, enchantment()) }
 }
 
-internal enum class CharmStage { BOOK, LAPIS, ENCHANTING, HANDOVER, DELIVERED }
+internal enum class CharmStage { BOOK, LAPIS, ENCHANTING, GRIND, HANDOVER, DELIVERED }
 internal const val CHARM_LAPIS = 3
 internal const val CHARM_ITEM = 4
+internal const val CHARM_GRIND = 5
 
 /** Only the player's handover completes an order. The clock moves props and applies the visual enchantment. */
 internal class OriginCharmsCase(
     private val layout: OriginCharmsLayout,
     val order: CharmOrder,
     random: Random = Random.Default,
+    val grinding: Boolean = false,
 ) {
     val id: UUID = UUID.randomUUID()
     val books = (CharmOrder.entries.filter { it != order }.shuffled(random).take(2) + order).shuffled(random)
     val requested = books.indexOf(order)
-    var stage = CharmStage.BOOK
+    var hits = 0
+        private set
+    private var cycleTick = 0
+    private val phase get() = cycleTick / 2.0
+    private var recoil = 0
+    private var touched = false
+    val green get() = stage == CharmStage.GRIND && hits < 2 && layout.grinder.green(phase)
+    var stage = if (grinding) CharmStage.GRIND else CharmStage.BOOK
         private set
     var elapsed = 0
         private set
     val animating get() = when (stage) {
         CharmStage.LAPIS -> elapsed < 8
-        CharmStage.ENCHANTING -> true
-        CharmStage.DELIVERED -> elapsed < 12
+        CharmStage.ENCHANTING, CharmStage.GRIND -> true
+        CharmStage.DELIVERED -> !grinding && elapsed < 12
         else -> false
     }
     val progress get() = when (stage) {
+        CharmStage.GRIND -> hits * .33f
         CharmStage.BOOK -> 0f
         CharmStage.LAPIS -> .33f
         CharmStage.ENCHANTING -> .5f + .25f * elapsed / layout.transfer
@@ -84,11 +95,7 @@ internal class OriginCharmsCase(
     }
 
     private val bench = layout.bench
-    private val source = bench.bays[requested]
     private var reading = .0
-
-    private fun move(from: JobPoint, to: JobPoint, t: Double, arc: Double = .0) =
-        (from - (from - to) * (t * t * (3 - 2 * t))).offset(dy = arc * sin(PI * t))
 
     private fun change(next: CharmStage) {
         stage = next
@@ -104,6 +111,12 @@ internal class OriginCharmsCase(
                 reading = (elapsed / 8.0).coerceAtMost(1.0)
                 change(CharmStage.ENCHANTING)
             }
+            CharmStage.GRIND -> {
+                if (target != CHARM_GRIND || !green || touched) return false
+                touched = true
+                hits++
+                recoil = 10
+            }
             CharmStage.HANDOVER -> if (target == CHARM_ITEM) change(CharmStage.DELIVERED) else return false
             else -> return false
         }
@@ -112,49 +125,54 @@ internal class OriginCharmsCase(
 
     fun advance() {
         elapsed += layout.frame
+        if (stage == CharmStage.GRIND) {
+            recoil = (recoil - layout.frame).coerceAtLeast(0)
+            if (hits < 2) {
+                cycleTick = (cycleTick + layout.frame) % (2 * OriginGrindstone.CYCLE)
+                // Never count two clicks on one pass, even if they clear the normal click delay.
+                if (!green) touched = false
+            } else if (recoil == 0) change(CharmStage.HANDOVER)
+        }
         if (stage == CharmStage.ENCHANTING && elapsed >= layout.transfer) change(CharmStage.HANDOVER)
     }
+
+    fun facesReader(eye: JobPoint) = if (grinding) layout.grinder.facesReader(eye) else bench.facesReader(eye)
+    // Use the exposed hub as the working distance for both controls, never the back of the stone.
+    fun atGrinder(eye: JobPoint) = facesReader(eye) && eye.near(focus(), layout.reach)
 
     fun focus() = when (stage) {
         CharmStage.BOOK -> bench.bays[1]
         CharmStage.LAPIS -> bench.lapis
-        else -> bench.work
+        CharmStage.GRIND -> layout.grinder.wheel
+        else -> if (grinding) layout.grinder.work else bench.work
     }
 
     fun parts(): List<JobPart> = buildList {
+        if (grinding) {
+            addAll(if (stage == CharmStage.DELIVERED) layout.grinder.idle else layout.grinder.parts(phase, hits, recoil, order))
+            return@buildList
+        }
         val t = (elapsed.toDouble() / layout.transfer).coerceAtMost(1.0)
-        val press = if (stage == CharmStage.ENCHANTING) sin(PI * (t * 1.6).coerceAtMost(1.0)) else .0
-        addAll(bench.ram(press))
-        if (stage == CharmStage.BOOK || stage == CharmStage.LAPIS) {
-            add(bench.crystal(active = stage == CharmStage.LAPIS))
-        } else if (stage == CharmStage.ENCHANTING && t < .3) {
-            add(bench.crystal(1 - press))
+        val press = if (stage == CharmStage.ENCHANTING) sin(PI * (t * 1.60).coerceAtMost(1.0)) else .0
+        val charge = when(stage) {
+            CharmStage.ENCHANTING -> ((t - .25) / .70).coerceIn(.0,1.0)
+            CharmStage.HANDOVER -> 1.0
+            else -> .0
         }
-
-        // Each book has its own slot. Only the chosen volume leaves the rack.
-        books.forEachIndexed { index, spell ->
-            if (stage == CharmStage.BOOK || index != requested) {
-                val selectable = stage == CharmStage.BOOK
-                add(JobPart("book$index", bench.bays[index], Material.ENCHANTED_BOOK, OriginCharmsBench.BOOK_SIZE,
-                    target = if (selectable) index else null, item = spell.bookStack, fixed = true,
-                    label = if (selectable) layout.line("label", order = spell) else null))
-            } else if (stage == CharmStage.LAPIS || stage == CharmStage.ENCHANTING) {
-                val open = ((if (stage == CharmStage.LAPIS) .0 else reading) + elapsed / 8.0).coerceAtMost(1.0)
-                val transfer = if (stage == CharmStage.ENCHANTING) ((t - .42) / .58).coerceIn(.0, 1.0) else .0
-                // Pull the spine clear of the dividers before sliding across the counter.
-                val slide = move(source, bench.left, open)
-                val at = slide.copy(z = bench.left.z - (bench.left.z - source.z) * (1 - open) * (1 - open))
-                add(JobPart("book$index", move(at, bench.work, transfer, .16), Material.ENCHANTED_BOOK,
-                    (OriginCharmsBench.BOOK_SIZE - .11 * open) * (1 - transfer), item = spell.bookStack,
-                    pitch = OriginCharmsBench.MAT_PITCH * open, fixed = true))
-            }
+        val open = when(stage) {
+            CharmStage.BOOK, CharmStage.GRIND -> .0
+            CharmStage.LAPIS -> (elapsed / 8.0).coerceAtMost(1.0)
+            CharmStage.ENCHANTING -> (reading + elapsed / 8.0).coerceAtMost(1.0)
+            CharmStage.HANDOVER -> 1.0
+            CharmStage.DELIVERED -> 1.0 - (elapsed / 10.0).coerceAtMost(1.0)
         }
-        if (stage == CharmStage.DELIVERED && elapsed >= 12) return@buildList
-        val leaving = if (stage == CharmStage.DELIVERED) elapsed / 12.0 else .0
-        val ready = stage == CharmStage.HANDOVER || stage == CharmStage.DELIVERED
-        add(JobPart("item", move(bench.work, bench.output, leaving, .21), order.material, .736 * (1 - leaving),
-            fixed = true, pitch = OriginCharmsBench.MAT_PITCH, item = if (ready) order.finishedStack else null,
-            glow = if (stage == CharmStage.HANDOVER) 0xf1c0ff else null,
-            target = if (stage == CharmStage.HANDOVER) CHARM_ITEM else null))
+        addAll(bench.volumes(books.takeUnless { stage == CharmStage.DELIVERED }, layout,
+            if (stage == CharmStage.BOOK) -1 else requested, open))
+        addAll(bench.mechanism(press,charge,stage == CharmStage.LAPIS))
+        if (stage == CharmStage.DELIVERED) return@buildList
+        val ready = stage == CharmStage.HANDOVER
+        add(JobPart("item", bench.work, order.material, .873, fixed=true,
+            pitch=OriginCharmsBench.MAT_PITCH, item=if(ready) order.finishedStack else null,
+            glow=if(ready) 0xf1c0ff else null, target=if(ready) CHARM_ITEM else null))
     }
 }
