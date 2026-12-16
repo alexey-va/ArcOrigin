@@ -49,6 +49,17 @@ class OriginPilloryTest : StringSpec({
     beforeEach { f = PilloryFixture() }
     afterEach { f.close() }
 
+    "the three places share the raised stage while piles and exit stay on the plaza" {
+        val plaza = f.settings.exit.y
+        plaza shouldBe 67.0
+        f.settings.piles.values.all { it.y == plaza } shouldBe true
+        f.settings.feet.values.map { it.y } shouldBe List(3) { plaza + 1.0 }
+        val floor = f.settings.feet.getValue(PilloryKind.CAGE).block.getRelative(BlockFace.DOWN)
+        floor.type = Material.AIR
+        f.assign("cage", "Флуд") shouldContain "площадку"
+        f.game.sentences.size shouldBe 0
+    }
+
     "one static large notice contains literal evidence, only the prisoner sees a timer" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "1", "<red>обокрал", "новичка") shouldContain "1:00"

@@ -36,6 +36,24 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "both cages keep the hit above the roof and below the offence from the plaza" {
+        for (kind in listOf(PilloryKind.CAGE, PilloryKind.HANGING)) {
+            val base = Location(null, -25.0, 68.0, 1.0, -90f, 0f)
+            val frame = originPilloryFrame(kind, base)
+            val roof = frame.maxOf { it.at.y + it.height / 2 }
+            val impact = kind.impactAnchor(base)
+            val notice = kind.noticeAnchor(base)
+            (impact.y > roof + .65) shouldBe true
+            val crown = frame.filter { it.at.y + it.height / 2 > roof - .20 }
+            (impact.x > crown.maxOf { it.at.x + it.depth / 2 }) shouldBe true
+            notice.x shouldBe impact.x
+            notice.z shouldBe impact.z
+            // Rise + tallest glyph background + tilted ends of the longest line.
+            (notice.y - impact.y > .14 + 1.16 * .25 + .12) shouldBe true
+            base.y shouldBe 68.0
+        }
+    }
+
     "both cages have solid one-texel bars spanning the floor and roof" {
         for (kind in listOf(PilloryKind.CAGE, PilloryKind.HANGING)) {
             val parts = originPilloryFrame(kind, Location(null, .0, .0, .0))
@@ -132,14 +150,14 @@ class OriginPilloryVisualsTest : StringSpec({
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val world = paper.addSimpleWorld("square")
-                val at = Location(world, -25.0, 67.0, 1.0, -90f, 0f)
+                val at = Location(world, -25.0, 68.0, 1.0, -90f, 0f)
                 val hand = at.clone().add(4.0, .85, .0)
                 val hit = at.clone().add(.32, 2.34, .0)
                 val renderer = mockk<PaperPacketDisplays>(relaxed = true)
                 val labels = mutableListOf<PacketTextDisplay>()
                 every { renderer.spawnText(any(), any()) } answers {
                     val anchor = firstArg<Location>()
-                    (abs(anchor.x + 23.96) < .001 && abs(anchor.y - 69.90) < .001) shouldBe true
+                    (abs(anchor.x + 24.66) < .001 && abs(anchor.y - 72.93) < .001) shouldBe true
                     mockk<PacketTextDisplay>(relaxed = true).also(labels::add)
                 }
                 val said = mutableListOf<Pair<PilloryThrow, String?>>()
@@ -157,6 +175,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 visuals.tick { _, _ -> error("already covered in manure") }
                 val label = labels.single()
                 verify { label.viewRange = 48f / 64f }
+                verify { label.transformation = match { it.translation.x == 0f } }
                 visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit)
                 repeat(duration) { visuals.tick() }
                 said shouldBe listOf(mud to null, PilloryThrow.TOMATO to null)

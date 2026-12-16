@@ -12,15 +12,33 @@ import org.joml.Vector3f
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 
-/** One replaceable, camera-facing reaction beside the head. It shares the flight ticker. */
+// A cage uses two centred rows in front of its highest beam. Sharing their depth keeps
+// the animated word below the offence even when viewed diagonally from the piles.
+internal fun PilloryKind.impactAnchor(feet: Location): Location {
+    fun front(distance: Double, height: Double) =
+        feet.clone().add(feet.direction.multiply(distance)).add(.0, height, .0)
+    return when (this) {
+        PilloryKind.STOCKS -> front(1.04, 1.85)
+        PilloryKind.CAGE -> front(1.12, 3.08)
+        PilloryKind.HANGING -> front(.34, 4.93)
+    }
+}
+
+internal fun PilloryKind.noticeAnchor(feet: Location): Location = when (this) {
+    PilloryKind.STOCKS -> feet.clone().add(.0, 2.65, .0)
+    PilloryKind.CAGE -> impactAnchor(feet).add(.0, .90, .0)
+    PilloryKind.HANGING -> impactAnchor(feet).add(.0, 1.03, .0)
+}
+
+/** One replaceable, camera-facing reaction. It shares the flight ticker. */
 internal class PilloryImpact(
     private val renderer: PaperPacketDisplays,
     feet: Location,
     kind: PilloryKind,
     private val hitLine: (PilloryThrow, String?) -> String,
 ) : AutoCloseable {
-    private val anchor = feet.clone().add(feet.direction.multiply(1.04))
-        .add(0.0, if (kind == PilloryKind.HANGING) 2.90 else 1.85, 0.0)
+    private val anchor = kind.impactAnchor(feet)
+    private val besideHead = kind == PilloryKind.STOCKS
     private var display: PacketTextDisplay? = null
     private val previous = mutableMapOf<PilloryThrow, String>()
     private var age = 0
@@ -60,7 +78,8 @@ internal class PilloryImpact(
     private fun PacketTextDisplay.pose(ticks: Int, x: Float, y: Float, size: Float) {
         interpolationDelay = -1
         interpolationDuration = ticks
-        transformation = Transformation(Vector3f(x, y, 0f), Quaternionf().rotationZ(.055f), Vector3f(size), Quaternionf())
+        val offset = Vector3f(if (besideHead) x else 0f, y, 0f)
+        transformation = Transformation(offset, Quaternionf().rotationZ(.055f), Vector3f(size), Quaternionf())
     }
 
     override fun close() {

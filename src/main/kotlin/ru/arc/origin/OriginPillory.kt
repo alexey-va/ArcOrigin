@@ -190,8 +190,7 @@ internal class OriginPillory(
             if (hanging && !sit(player, at)) return false
             visuals.show(kind, at.clone(), player, record.stains)
             if (notices.isEmpty()) visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
-            val bottom = if (hanging) 4.42 else 2.65
-            val notice = renderer.spawnText(at.clone().add(0.0, bottom, 0.0), settings.notice(record))
+            val notice = renderer.spawnText(kind.noticeAnchor(at), settings.notice(record))
             notices[kind] = notice
             notice.apply {
                 billboard = Display.Billboard.CENTER

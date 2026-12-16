@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.101`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.102`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -40,11 +40,14 @@ and duration, or `/pillory stocks|cage|hanging Player [minutes] [--announce] off
 Right-click a prisoner to move them to a free place, keeping their deadline,
 reason, opener and stains. Use `/pillory list` or `/pillory release Player`.
 
-The three places face the plaza from the bank wall. The displays have a
+The three places face the plaza from the shared bank stage at Y=68.
+Install the `origin_pillory_platform` world scene in `rc_origin_spawn`
+before using these anchors. The piles and exit stay at Y=67. The displays have a
 48-block view range. Either mouse button picks up a prop from a glowing pile.
 Left-click an occupied fixture to throw it. The prop never enters inventory.
 The overhead meter fills in 12 manure hits. Six tomato stains fit separately.
 An impact briefly shows one floating quip, even when the meter is full.
+It appears beside the stocks or between the cage roof and the offence.
 Removing the last visible fixture clears the piles, held props and flights.
 
 ## Controlled NPC movement
