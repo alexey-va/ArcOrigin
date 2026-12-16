@@ -30,6 +30,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.MainHand
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.util.RayTraceResult
+import org.mockbukkit.mockbukkit.entity.ArmorStandMock
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.config.Config
 import ru.arc.core.LifecycleTaskScope
@@ -56,6 +57,7 @@ class OriginPilloryTest : StringSpec({
         f.settings.feet.values.all { it.x == -27.0 } shouldBe true
         plaza shouldBe 67.0
         f.settings.piles.values.all { it.y == plaza } shouldBe true
+        f.settings.feet.keys shouldBe PilloryKind.bays.toSet()
         f.settings.feet.values.map { it.y } shouldBe List(3) { plaza + 1.0 }
         val floor = f.settings.feet.getValue(PilloryKind.CAGE).block.getRelative(BlockFace.DOWN)
         floor.type = Material.AIR
@@ -402,7 +404,142 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "an admin can move a stained prisoner through all three places without a new sentence" {
+    "three mounted punishments use separate bays and a fourth assignment is refused until release" {
+        failOnUnsupportedMockBukkitOperation {
+            val spinner = f.paper.server.addPlayer("Spinner")
+            val hanging = f.paper.server.addPlayer("Hanging")
+            f.assign("dunk", "Флуд") shouldContain "Стул над чаном"
+            f.assignTo(spinner, "spin", "Флуд") shouldContain "Вертушка"
+            f.assignTo(hanging, "hanging", "Спам") shouldContain "5:00"
+            val dunk = checkNotNull(f.game.seated(f.target))
+            val spin = checkNotNull(f.game.seated(spinner))
+            val fallback = checkNotNull(f.game.seated(hanging))
+            dunk.bay shouldBe null
+            spin.bay shouldBe null
+            fallback.bay shouldBe PilloryKind.CAGE
+            f.game.anchor(dunk) shouldBe f.settings.feet.getValue(PilloryKind.HANGING)
+            f.game.anchor(spin) shouldBe f.settings.feet.getValue(PilloryKind.STOCKS)
+            f.game.anchor(fallback) shouldBe f.settings.feet.getValue(PilloryKind.CAGE)
+            listOf(f.target, spinner, hanging).map { checkNotNull(it.vehicle).uniqueId }.toSet().size shouldBe 3
+            f.assignTo(f.viewer, "cage", "Спам") shouldContain "Все три места"
+            f.game.active(f.viewer.uniqueId) shouldBe false
+            f.game.sentences.toSet() shouldBe setOf(dunk, spin, fallback)
+            f.release(hanging)
+            f.assignTo(f.viewer, "cage", "Спам") shouldContain "5:00"
+            f.game.seated(f.target) shouldBe dunk
+            f.game.seated(spinner) shouldBe spin
+            f.game.seated(f.viewer)?.kind shouldBe PilloryKind.CAGE
+        }
+    }
+
+    "a displaced spinning chair skips an obstructed second bay" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд") shouldContain "5:00"
+            f.settings.feet.getValue(PilloryKind.CAGE).block.type = Material.GRANITE
+            f.assignTo(f.viewer, "spin", "Флуд") shouldContain "Вертушка"
+            f.game.seated(f.viewer)?.slot shouldBe PilloryKind.HANGING
+        }
+    }
+
+    "the same passenger dips into the tank and returns without losing health or time to the board" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("dunk", "Флуд")
+            val record = f.game.sentences.single()
+            val seat = checkNotNull(f.target.vehicle)
+            val start = seat.location
+            val health = f.target.health
+            f.game.dunk(record.id)
+            repeat(17) { f.step(50) }
+            f.target.vehicle shouldBe seat
+            (seat.location.y < start.y - 1.5) shouldBe true
+            f.game.dunk(record.id)
+            repeat(PilloryDunk.DURATION - 17) { f.step(50) }
+            f.game.moving(record.kind) shouldBe false
+            f.target.vehicle shouldBe seat
+            seat.location shouldBe start
+            f.game.sentences.single() shouldBe record
+            f.target.health shouldBe health
+            verify(exactly = 1) { f.visuals.animate(record.kind, any(), PilloryDunk.SPLASH) }
+        }
+    }
+
+    "only a tomato hitting the board on contact tips the chair, never a body hit or right click" {
+        failOnUnsupportedMockBukkitOperation {
+            val kind = PilloryKind.DUNK
+            f.assign("dunk", "Флуд")
+            val record = f.game.sentences.single()
+            val board = PilloryDunk.target(f.game.anchor(record))
+            var contact: (() -> Unit)? = null
+            every { f.visuals.throwAtBoard(any(), any(), any()) } answers { contact = thirdArg<() -> Unit>() }
+            f.take(PilloryThrow.MANURE)
+            f.aim(board)
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.MANURE
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            f.game.moving(kind) shouldBe false
+            f.step(1500)
+            f.take(PilloryThrow.TOMATO)
+            f.aim(f.game.bodyCentre(record))
+            f.swing()
+            verify(exactly = 1) { f.visuals.throwAt(kind, PilloryThrow.TOMATO, any(), any()) }
+            f.hit(listOf(PilloryThrow.TOMATO))
+            f.game.moving(kind) shouldBe false
+            f.step(1500)
+            f.take(PilloryThrow.TOMATO)
+            f.aim(board)
+            f.game.spectators.onBlock(PlayerInteractEvent(f.viewer, Action.RIGHT_CLICK_AIR, null, null,
+                BlockFace.UP, EquipmentSlot.HAND))
+            f.swing()
+            verify(exactly = 0) { f.visuals.throwAtBoard(any(), any(), any()) }
+            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.TOMATO
+            f.step(150)
+            f.swing()
+            verify(exactly = 1) { f.visuals.throwAtBoard(any(), any(), any()) }
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            f.game.moving(kind) shouldBe false
+            checkNotNull(contact).invoke()
+            f.game.moving(kind) shouldBe true
+            f.release()
+            f.game.moving(kind) shouldBe false
+            f.target.vehicle shouldBe null
+            f.scheduler.timerCount() shouldBe 0
+        }
+    }
+
+    "the first body hit starts the spinner after a move and a reconnect restores a stationary seat" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "2", "--announce", "Флуд")
+            val original = f.game.sentences.single()
+            f.canManage = true
+            f.manage()
+            f.choose("spin")
+            val kind = PilloryKind.SPIN
+            val spin = f.game.sentences.single()
+            spin shouldBe original.copy(kind = kind)
+            val seat = checkNotNull(f.target.vehicle)
+            f.take(PilloryThrow.MANURE)
+            f.aim(f.game.bodyCentre(spin))
+            f.swing()
+            verify(exactly = 1) { f.visuals.throwAt(kind, PilloryThrow.MANURE, any(), any()) }
+            f.game.moving(kind) shouldBe false
+            f.hit(listOf(PilloryThrow.MANURE))
+            f.game.moving(kind) shouldBe true
+            val hit = f.game.sentences.single()
+            hit.until shouldBe original.until - 1000
+            repeat(PillorySpin.DURATION / 2) { f.step(50) }
+            seat.location shouldBe PillorySpin.seat(f.game.anchor(hit), PillorySpin.DURATION / 2)
+            f.quit()
+            seat.isValid shouldBe false
+            f.game.moving(kind) shouldBe false
+            f.join()
+            f.game.seated(f.target) shouldBe hit
+            f.game.inPlace(f.target, kind) shouldBe true
+            f.game.moving(kind) shouldBe false
+            f.announcements shouldBe listOf(f.target.uniqueId)
+        }
+    }
+
+    "an admin can move a stained prisoner through the original three places without a new sentence" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "2", "--announce", "обокрал", "новичка")
             f.manage().isCancelled shouldBe false
@@ -412,7 +549,7 @@ class OriginPilloryTest : StringSpec({
             f.dialog shouldBe null
             f.manage().isCancelled shouldBe true
             val menu = checkNotNull(f.dialog)
-            menu.buttons.map { it.id.value } shouldBe listOf("pillory_cage", "pillory_hanging")
+            menu.buttons.map { it.id.value } shouldBe listOf("pillory_cage", "pillory_hanging", "pillory_dunk", "pillory_spin")
             val original = f.game.sentences.single()
             val stains = List(12) { PilloryThrow.MANURE }
             f.hit(stains, 18_000)
@@ -485,7 +622,7 @@ class OriginPilloryTest : StringSpec({
             f.game.seated(f.target) shouldBe original
             f.game.seated(other)?.kind shouldBe PilloryKind.STOCKS
             f.manage()
-            checkNotNull(f.dialog).buttons.map { it.id.value } shouldBe listOf("pillory_hanging")
+            checkNotNull(f.dialog).buttons.map { it.id.value } shouldBe listOf("pillory_hanging", "pillory_dunk", "pillory_spin")
             every { f.visuals.show(PilloryKind.HANGING, any(), any(), any()) } throws IllegalStateException("render failure")
             f.choose("hanging")
             f.target.vehicle shouldBe null
@@ -663,6 +800,8 @@ private class PilloryFixture : AutoCloseable {
     var game = createGame()
     fun createGame() = OriginPillory(world, settings, renderer, { announcements.add(it.uniqueId) },
         LifecycleTaskScope(scheduler), { now }, visuals, carry, busy = { false },
+        // MockBukkit 4.116 rejects same-world teleports with passengers, unlike Paper 1.21.11.
+        moveChair = { seat, at -> (seat as ArmorStandMock).setLocation(at); true },
         openMenu = { _, screen -> dialog = screen }).also { it.open() }
 
     fun manage(hand: EquipmentSlot = EquipmentSlot.HAND): PlayerInteractEntityEvent {
@@ -676,8 +815,9 @@ private class PilloryFixture : AutoCloseable {
 
     fun step(millis: Long) { now += millis; scheduler.tick() }
     fun hit(stains: List<PilloryThrow>, millis: Long = 50) {
+        val kind = checkNotNull(game.seated(target)).kind
         every { visuals.tick(any()) } answers {
-            firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.STOCKS, stains.toList())
+            firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(kind, stains.toList())
         }
         step(millis)
         every { visuals.tick(any()) } returns Unit
@@ -701,12 +841,17 @@ private class PilloryFixture : AutoCloseable {
     fun assign(mode: String, vararg args: String) = assignTo(target, mode, *args)
     fun list() = game.execute("Mod", "ru", arrayOf("list"), null).message()
     fun release(player: Player = target) = game.execute("Mod", "ru", arrayOf("release", player.name), null).message()
-    private fun aim(at: Location) {
+    fun aim(at: Location) {
         val start = settings.exit.clone()
         start.setDirection(at.toVector().subtract(start.toVector().add(org.bukkit.util.Vector(.0, viewer.eyeHeight, .0))))
         viewer.teleport(start)
     }
     fun aimAtPile(item: PilloryThrow) = aim(settings.piles.getValue(item).clone().add(.0, .40, .0))
+    fun take(item: PilloryThrow) {
+        aimAtPile(item)
+        swing()
+        carry.held(viewer.uniqueId) shouldBe item
+    }
     fun aimAtTarget() = aim(settings.feet.getValue(PilloryKind.STOCKS).clone().add(.0, 1.31, .0))
     fun swing() = game.spectators.onSwing(PlayerArmSwingEvent(viewer, EquipmentSlot.HAND))
 

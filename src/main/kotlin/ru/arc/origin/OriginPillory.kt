@@ -6,6 +6,8 @@ import org.bukkit.Color
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
+import org.bukkit.Particle
+import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Display
@@ -54,6 +56,7 @@ internal class OriginPillory(
     private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::hitLine),
     carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
+    private val moveChair: (ArmorStand, Location) -> Boolean = { carrier, destination -> carrier.teleport(destination) },
     private val openMenu: (Player, PaperDialogScreen) -> Unit = { player, screen ->
         OriginMenus.beginDialogFlow(player)
         OriginMenus.openDialog(player, screen)
@@ -68,7 +71,8 @@ internal class OriginPillory(
     private val lastOpener = NamespacedKey("arcorigin", "pillory_last_opener")
     private val savedPlace = NamespacedKey("arcorigin", "pillory_logout")
     private val notices = mutableMapOf<PilloryKind, PacketTextDisplay>()
-    private var chair: ArmorStand? = null
+    private class Chair(val carrier: ArmorStand, var tick: Int? = null)
+    private val chairs = mutableMapOf<PilloryKind, Chair>()
     private var ticker: ScheduledTask? = null
     private var nextUpdate = 0L
     val spectators = PillorySpectators(this, visuals, carry, clock)
@@ -133,11 +137,13 @@ internal class OriginPillory(
         if (paused[targetId] != null || sentences.any { it.id == targetId || it.name.equals(name, true) }) return reply("duplicate")
         resumeWaiting(now)
         places[kind]?.let { return reply("taken", it) }
-        if (!safe(settings.feet.getValue(kind), kind == PilloryKind.HANGING)) return reply("unsafe")
+        if (places.size >= PilloryKind.bays.size) return reply("full")
+        val slot = freeSlot(kind) ?: return reply("unsafe")
 
         val player = Bukkit.getPlayer(targetId)
         val opener = settings.opener(world.persistentDataContainer.get(lastOpener, PersistentDataType.STRING), sentences)
-        val record = PillorySentence(kind, targetId, name, now + minutes * 60_000L, opener, crime)
+        val record = PillorySentence(kind, targetId, name, now + minutes * 60_000L, opener, crime,
+            bay = slot.takeUnless { it == kind.preferred })
         if (player == null) {
             if (Bukkit.getPlayerExact(name) != null) return reply("missing")
             places[kind] = record
@@ -179,10 +185,24 @@ internal class OriginPillory(
         stopIfIdle()
     }
 
+    internal fun anchor(record: PillorySentence) = settings.feet.getValue(record.slot)
+
+    // Reservations, including transfers, count towards both the type and the three physical bays.
+    private fun freeSlot(kind: PilloryKind, replacing: UUID? = null): PilloryKind? {
+        fun free(slot: PilloryKind) = sentences.none { it.id != replacing && it.slot == slot }
+        fun clear(slot: PilloryKind) = safe(settings.feet.getValue(slot), kind.mounted)
+        // Keep the safety veto on an original fixture's own bay. A displaced fixture gets a clear alternative.
+        if (free(kind.preferred)) {
+            if (clear(kind.preferred)) return kind.preferred
+            if (kind == kind.preferred) return null
+        }
+        return PilloryKind.bays.firstOrNull { free(it) && clear(it) }
+    }
+
     private fun resumeWaiting(now: Long) {
-        if (waiting.isEmpty() || places.size == PilloryKind.entries.size) return
+        if (waiting.isEmpty() || places.size == PilloryKind.bays.size) return
         val iterator = waiting.iterator()
-        while (iterator.hasNext() && places.size < PilloryKind.entries.size) {
+        while (iterator.hasNext() && places.size < PilloryKind.bays.size) {
             val id = iterator.next()
             val pause = paused[id]
             val player = Bukkit.getPlayer(id)
@@ -191,9 +211,13 @@ internal class OriginPillory(
                 continue
             }
             if (player.isDead || player.gameMode == GameMode.SPECTATOR || blocked(player)) continue
-            fun available(kind: PilloryKind) = kind !in places && safe(settings.feet.getValue(kind), kind == PilloryKind.HANGING)
-            val kind = pause.record.kind.takeIf(::available) ?: PilloryKind.entries.firstOrNull(::available) ?: break
-            val record = pause.resume(kind, player.name, now)
+            fun candidate(kind: PilloryKind): PillorySentence? {
+                if (kind in places) return null
+                val slot = freeSlot(kind) ?: return null
+                return pause.resume(kind, player.name, now).copy(bay = slot.takeUnless { it == kind.preferred })
+            }
+            val record = candidate(pause.record.kind) ?: PilloryKind.entries.firstNotNullOfOrNull(::candidate) ?: break
+            val kind = record.kind
             if (!seat(record, player)) continue
             places[kind] = record
             world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, record.encode())
@@ -204,16 +228,16 @@ internal class OriginPillory(
         if (waiting.isEmpty() && places.isEmpty()) stopIfIdle()
     }
 
-    private fun safe(at: Location, hanging: Boolean = false): Boolean {
+    private fun safe(at: Location, mounted: Boolean = false): Boolean {
         if (!world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4)) return false
         val block = at.block
-        val height = if (hanging) 5 else 3
+        val height = if (mounted) 5 else 3
         return block.getRelative(0, -1, 0).type.isSolid && (0 until height).all { block.getRelative(0, it, 0).type.isAir }
     }
 
     // Same marker-seat convention as ARC thrones. The client supplies the seated pose.
-    private fun sit(player: Player, at: Location): Boolean {
-        val seat = at.clone().add(0.0, 1.65, 0.0)
+    private fun sit(player: Player, kind: PilloryKind, at: Location): Boolean {
+        val seat = kind.chairPosition(at, 0)
         val carrier = world.spawn(seat, ArmorStand::class.java) {
             it.isMarker = true
             it.isVisible = false
@@ -221,15 +245,14 @@ internal class OriginPillory(
             it.isInvulnerable = true
             it.setGravity(false)
         }
-        chair = carrier
+        chairs[kind] = Chair(carrier)
         return carrier.isValid && carrier.addPassenger(player) && player.vehicle == carrier && carrier.isValid
     }
 
     private fun seat(record: PillorySentence, player: Player): Boolean {
         val kind = record.kind
-        val at = settings.feet.getValue(kind)
-        val hanging = kind == PilloryKind.HANGING
-        if (!safe(at, hanging)) return false
+        val at = anchor(record)
+        if (!safe(at, kind.mounted)) return false
         val before = player.location
         val sneaking = player.isSneaking
         var moved = false
@@ -239,7 +262,7 @@ internal class OriginPillory(
             moved = (places[kind]?.id == record.id && atPlace(player, at)) || player.teleport(at.clone())
             if (!moved || !atPlace(player, at)) return false
             if (kind != PilloryKind.CAGE && player.isSneaking) player.isSneaking = false
-            if (hanging && !sit(player, at)) return false
+            if (kind.mounted && !sit(player, kind, at)) return false
             visuals.show(kind, at.clone(), player, record.stains)
             if (notices.isEmpty()) visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
             val notice = renderer.spawnText(kind.noticeAnchor(at), settings.notice(record))
@@ -286,7 +309,7 @@ internal class OriginPillory(
         val player = Bukkit.getPlayer(record.id) ?: return
         if (player.world.uid != world.uid || player.isDead) return
         player.sendActionBar(settings.line("freed", player.locale().language))
-        if (safe(settings.exit) && player.location.distanceSquared(settings.feet.getValue(record.kind)) <= 9.0)
+        if (safe(settings.exit) && player.location.distanceSquared(anchor(record)) <= 9.0)
             player.teleport(settings.exit.clone())
     }
 
@@ -300,11 +323,7 @@ internal class OriginPillory(
 
     private fun hide(kind: PilloryKind, moving: Boolean = false) {
         val notice = notices.remove(kind)
-        if (kind == PilloryKind.HANGING) {
-            val carrier = chair
-            chair = null
-            carrier?.remove()
-        }
+        chairs.remove(kind)?.carrier?.remove()
         notice?.remove()
         visuals.hide(kind)
         if (!moving && notices.isEmpty()) {
@@ -342,6 +361,8 @@ internal class OriginPillory(
             if (notices.isNotEmpty()) {
                 try {
                     spectators.tick()
+                    animate(PilloryKind.DUNK, PilloryDunk.DURATION)
+                    animate(PilloryKind.SPIN, PillorySpin.DURATION)
                     visuals.tick(::onHit)
                 } catch (failure: Exception) {
                     warn("ORIGIN_PILLORY phase=RENDER_FAILED", failure)
@@ -354,6 +375,50 @@ internal class OriginPillory(
         }
     }
 
+    internal fun moving(kind: PilloryKind) = chairs[kind]?.tick != null
+
+    internal fun bodyCentre(record: PillorySentence): Location =
+        chairs[record.kind]?.carrier?.location?.add(.0, .69, .0)
+            ?: anchor(record).clone().add(.0, 1.31, .0)
+
+    internal fun dunk(id: UUID) {
+        val record = places[PilloryKind.DUNK] ?: return
+        val player = Bukkit.getPlayer(id) ?: return
+        if (record.id == id && record.until > clock() && player.isOnline && !player.isDead &&
+            shown(record.kind) && inPlace(player, record.kind)) startMotion(record.kind)
+    }
+
+    private fun startMotion(kind: PilloryKind) {
+        val chair = chairs[kind] ?: return
+        if (chair.tick != null) return
+        chair.tick = 0
+        world.playSound(chair.carrier.location, Sound.BLOCK_WOODEN_TRAPDOOR_OPEN, .8f,
+            if (kind == PilloryKind.DUNK) .82f else 1.3f)
+    }
+
+    private fun animate(kind: PilloryKind, duration: Int) {
+        val chair = chairs[kind] ?: return
+        val tick = (chair.tick ?: return) + 1
+        val record = places[kind] ?: return
+        val player = Bukkit.getPlayer(record.id) ?: return
+        val at = anchor(record)
+        val to = kind.chairPosition(at, tick)
+        // Paper carries passengers in same-world teleports. Both the prop and its rider use this tick.
+        if (!player.isOnline || player.isDead || !inPlace(player, kind) ||
+            !moveChair(chair.carrier, to) || !inPlace(player, kind)) {
+            if (chairs[kind] === chair) hide(kind)
+            return
+        }
+        chair.tick = tick.takeIf { it < duration }
+        visuals.animate(kind, at, tick)
+        if (kind == PilloryKind.DUNK && tick == PilloryDunk.SPLASH) {
+            val water = to.clone().apply { y = at.y + 1.15 }
+            world.playSound(water, Sound.ENTITY_PLAYER_SPLASH, .95f, .9f)
+            world.spawnParticle(Particle.SPLASH, water, 38, .49, .19, .49, .16)
+        }
+        if (tick == duration) world.playSound(to, Sound.BLOCK_WOODEN_TRAPDOOR_CLOSE, .62f, 1.1f)
+    }
+
     private fun onHit(kind: PilloryKind, stains: List<PilloryThrow>) {
         val record = places[kind] ?: return
         val player = Bukkit.getPlayer(record.id) ?: return
@@ -364,6 +429,7 @@ internal class OriginPillory(
         // Ordinary damage is blocked on the stage. Never kill a player or heal an already lower value.
         val health = player.health
         if (health > 1.0) player.health = (health - 1.0).coerceAtLeast(1.0)
+        if (kind == PilloryKind.SPIN && updated.until > clock()) startMotion(kind)
         if (record.stains != stains && stains.lastOrNull() == PilloryThrow.MANURE) notices[kind]?.text(settings.notice(updated))
     }
 
@@ -384,22 +450,22 @@ internal class OriginPillory(
             if (error != null) release(record, error)
             return
         }
-        val at = settings.feet.getValue(kind)
+        val at = anchor(record)
         if (kind in notices && inPlace(player, kind)) {
-            if (!safe(at, kind == PilloryKind.HANGING)) return release(record, "unavailable")
+            if (!safe(at, kind.mounted)) return release(record, "unavailable")
             player.sendActionBar(settings.line("timer", player.locale().language, record, now))
             return
         }
         if (kind in notices) hide(kind)
         if (!world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4)) return
-        if (!safe(at, kind == PilloryKind.HANGING)) return release(record, "unavailable")
+        if (!safe(at, kind.mounted)) return release(record, "unavailable")
         // A temporary teleport veto during recovery must not erase a committed sentence.
         seat(record, player)
     }
 
     internal fun inPlace(player: Player, kind: PilloryKind): Boolean {
-        if (kind != PilloryKind.HANGING) return atPlace(player, settings.feet.getValue(kind))
-        val seat = chair ?: return false
+        if (!kind.mounted) return places[kind]?.let { atPlace(player, anchor(it)) } == true
+        val seat = chairs[kind]?.carrier ?: return false
         return seat.isValid && player.vehicle == seat
     }
 
@@ -412,8 +478,8 @@ internal class OriginPillory(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onMove(event: PlayerMoveEvent) {
         val record = seated(event.player) ?: return
-        if (record.kind == PilloryKind.HANGING && inPlace(event.player, record.kind)) return
-        val at = settings.feet.getValue(record.kind)
+        if (record.kind.mounted && inPlace(event.player, record.kind)) return
+        val at = anchor(record)
         val to = event.to
         val turn = Location.normalizeYaw(to.yaw - at.yaw)
         if (record.kind == PilloryKind.STOCKS && abs(turn) > 45f) {
@@ -424,8 +490,8 @@ internal class OriginPillory(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onTeleport(event: PlayerTeleportEvent) {
         val record = seated(event.player) ?: return
-        if (record.kind == PilloryKind.HANGING || event.to.world?.uid != world.uid ||
-            event.to.distanceSquared(settings.feet.getValue(record.kind)) > .0001)
+        if (record.kind.mounted || event.to.world?.uid != world.uid ||
+            event.to.distanceSquared(anchor(record)) > .0001)
             event.isCancelled = true
     }
 
@@ -436,12 +502,12 @@ internal class OriginPillory(
 
     @EventHandler(ignoreCancelled = true)
     fun onDismount(event: EntityDismountEvent) {
-        if (event.dismounted == chair && event.isCancellable) event.isCancelled = true
+        if (event.isCancellable && chairs.values.any { it.carrier == event.dismounted }) event.isCancelled = true
     }
 
     @EventHandler(ignoreCancelled = true)
     fun onMount(event: EntityMountEvent) {
-        if (event.mount == chair && shown(PilloryKind.HANGING)) event.isCancelled = true
+        if (chairs.any { (kind, chair) -> chair.carrier == event.mount && shown(kind) }) event.isCancelled = true
         val player = event.entity as? Player ?: return
         val mount = event.mount as? Player
         if (seated(player) != null || (mount != null && seated(mount) != null)) event.isCancelled = true
@@ -490,12 +556,13 @@ internal class OriginPillory(
             admin.sendMessage(settings.line("taken", language, it))
             return
         }
-        if (!safe(settings.feet.getValue(kind), kind == PilloryKind.HANGING)) {
+        val slot = freeSlot(kind, current.id)
+        if (slot == null) {
             admin.sendMessage(settings.line("unsafe", language))
             return
         }
         // Keep the original reservation and world record until the replacement is visible.
-        val next = current.copy(kind = kind)
+        val next = current.copy(kind = kind, bay = slot.takeUnless { it == kind.preferred })
         hide(current.kind, moving = true)
         if (!seat(next, player)) {
             if (player.isOnline && !player.isDead && !seat(current, player)) {
@@ -527,7 +594,7 @@ internal class OriginPillory(
         val player = event.player
         if (waiting.remove(player.uniqueId)) stopIfIdle()
         val record = sentences.firstOrNull { it.id == player.uniqueId } ?: return
-        if (shown(record.kind)) player.persistentDataContainer.set(savedPlace, PersistentDataType.STRING, record.kind.id)
+        if (shown(record.kind)) player.persistentDataContainer.set(savedPlace, PersistentDataType.STRING, record.slot.id)
         pause(record, clock())
     }
 
@@ -545,9 +612,9 @@ internal class OriginPillory(
                 resumeWaiting(clock())
                 startTimer()
             }
-            val place = PilloryKind.entries.firstOrNull { it.id == saved } ?: return@runLater
+            val place = PilloryKind.bays.firstOrNull { it.id == saved } ?: return@runLater
             if (seated(player) == null && player.world.uid == world.uid && !player.isDead &&
-                player.location.distanceSquared(settings.feet.getValue(place)) <= 4.0 && safe(settings.exit))
+                player.location.distanceSquared(settings.feet.getValue(place)) <= 9.0 && safe(settings.exit))
                 player.teleport(settings.exit.clone())
         }
     }

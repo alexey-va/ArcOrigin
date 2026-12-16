@@ -21,6 +21,8 @@ internal fun PilloryKind.impactAnchor(feet: Location): Location {
         PilloryKind.STOCKS -> front(1.04, 1.85)
         PilloryKind.CAGE -> front(1.12, 3.08)
         PilloryKind.HANGING -> front(.34, 4.93)
+        PilloryKind.DUNK -> front(.56, 3.53)
+        PilloryKind.SPIN -> front(.56, 2.98)
     }
 }
 
@@ -45,7 +47,13 @@ internal class PilloryImpact(
 
     fun show(item: PilloryThrow) {
         val line = hitLine(item, previous[item])
-        val color = if (item == PilloryThrow.TOMATO) 0xFF7865 else 0xFFCF70
+        previous[item] = line
+        show(line, if (item == PilloryThrow.TOMATO) 0xFF7865 else 0xFFCF70)
+    }
+
+    fun splash() = show("Плюх!", 0x79DEFF)
+
+    private fun show(line: String, color: Int) {
         val text = Component.text(line, TextColor.color(color), TextDecoration.BOLD)
         val label = display?.also { it.text(text) } ?: renderer.spawnText(anchor, text).also {
             display = it
@@ -54,7 +62,6 @@ internal class PilloryImpact(
             it.viewRange = PILLORY_VIEW_RANGE
             it.brightness = Display.Brightness(15, 15)
         }
-        previous[item] = line
         age = 0
         label.alpha(255)
         label.pose(0, -.88f, 0f, .8f)

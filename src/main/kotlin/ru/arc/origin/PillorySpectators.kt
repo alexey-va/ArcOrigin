@@ -32,7 +32,7 @@ internal fun originPilloryPileBounds(at: Location): OriginWorkshopAabb {
     return OriginWorkshopAabb(at.x - x, at.y, at.z - z, at.x + x, at.y + .78, at.z + z)
 }
 
-/** Either click takes a prop. Only a left click aimed at a prisoner can throw it. */
+/** Either click takes a prop. A left click throws at a prisoner or at the dunk tank's target. */
 internal class PillorySpectators(
     private val game: OriginPillory,
     private val visuals: OriginPilloryVisuals,
@@ -173,35 +173,57 @@ internal class PillorySpectators(
         }
         if (click != Click.ATTACK) return false
         val item = carry.held(player.uniqueId) ?: return false
-        var nearest = 100.0
+        var nearest = 10.0
         var selected: PillorySentence? = null
+        var board: Location? = null
         for (sentence in game.sentences) {
             if (!game.shown(sentence.kind) || sentence.until <= now) continue
-            val feet = game.settings.feet.getValue(sentence.kind)
-            val y = if (sentence.kind == PilloryKind.HANGING) 2.15 else 1.05
-            val hit = BoundingBox.of(feet.toVector().add(Vector(0.0, y, 0.0)), .76, 1.05, .76)
-                .rayTrace(origin, ray, 10.0) ?: continue
-            val distance = hit.hitPosition.distanceSquared(origin)
-            if (distance < nearest) {
+            if (sentence.kind == PilloryKind.DUNK) {
+                val at = game.anchor(sentence)
+                val centre = PilloryDunk.target(at).toVector()
+                val sideways = at.yaw % 180f != 0f
+                val face = BoundingBox.of(centre, if (sideways) .05 else .5, .5, if (sideways) .5 else .05)
+                face.rayTrace(origin, ray, nearest)?.let {
+                    nearest = it.hitPosition.distance(origin)
+                    selected = sentence
+                    board = it.hitPosition.toLocation(game.world)
+                }
+            }
+            val centre = game.bodyCentre(sentence).toVector()
+            val box = if (sentence.kind == PilloryKind.DUNK || sentence.kind == PilloryKind.SPIN) {
+                BoundingBox.of(centre, .56, .8, .56)
+            } else {
+                centre.y -= if (sentence.kind == PilloryKind.HANGING) .19 else .26
+                BoundingBox.of(centre, .76, 1.05, .76)
+            }
+            box.rayTrace(origin, ray, nearest)?.let {
                 selected = sentence
-                nearest = distance
+                nearest = it.hitPosition.distance(origin)
+                board = null
             }
         }
         val record = selected ?: return false
         val kind = record.kind
         val target = Bukkit.getPlayer(record.id) ?: return false
         if (!game.inPlace(target, kind) || !player.canSee(target) || target.isDead) return false
-        val centre = game.settings.feet.getValue(kind).clone().add(0.0, if (kind == PilloryKind.HANGING) 2.34 else 1.31, 0.0)
+        val hitBoard = board != null
+        if (hitBoard && (item != PilloryThrow.TOMATO || game.moving(kind) || visuals.boardPending())) return false
+        val centre = board ?: game.bodyCentre(record)
         val direction = centre.toVector().subtract(origin)
         val distance = direction.length()
-        if (distance !in .8..10.0 || blocked(eye, direction, distance)) return false
+        if (distance !in .8..10.0 || blocked(eye, ray, nearest) || blocked(eye, direction, distance)) return false
         if ((nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[kind] ?: 0L) > now) return true
         nextThrow[player.uniqueId] = now + 1200
         nextHit[kind] = now + 250
-        val horizontal = direction.setY(0.0)
-        if (horizontal.lengthSquared() > .001) centre.subtract(horizontal.normalize().multiply(.32))
+        val fromHand = originPilloryRelease(player)
         carry.drop(player.uniqueId)
-        visuals.throwAt(kind, item, originPilloryRelease(player), centre)
+        if (hitBoard) {
+            visuals.throwAtBoard(fromHand, centre) { game.dunk(record.id) }
+        } else {
+            val horizontal = direction.setY(0.0)
+            if (horizontal.lengthSquared() > .001) centre.subtract(horizontal.normalize().multiply(.32))
+            visuals.throwAt(kind, item, fromHand, centre)
+        }
         return true
     }
 

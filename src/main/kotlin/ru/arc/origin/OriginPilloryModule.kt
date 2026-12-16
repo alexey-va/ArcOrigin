@@ -22,10 +22,20 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 internal enum class PilloryKind {
-    STOCKS, CAGE, HANGING;
+    STOCKS, CAGE, HANGING, DUNK, SPIN;
 
     val id = name.lowercase()
     val key = NamespacedKey("arcorigin", "pillory_$id")
+    val mounted get() = this == HANGING || this == DUNK || this == SPIN
+    val preferred get() = when (this) {
+        DUNK -> HANGING
+        SPIN -> STOCKS
+        else -> this
+    }
+
+    companion object {
+        val bays = listOf(STOCKS, CAGE, HANGING)
+    }
 }
 
 internal enum class PilloryThrow(val mark: Char) { TOMATO('t'), MANURE('m') }
@@ -80,7 +90,7 @@ internal class PillorySettings(source: Config, world: World) {
         return point
     }
 
-    val feet = PilloryKind.entries.associateWith { point(source, it.id, world) }
+    val feet = PilloryKind.bays.associateWith { point(source, it.id, world) }
     val piles = PilloryThrow.entries.associateWith { point(source, it.name.lowercase(), world) }
     val exit = point(source, "exit", world).apply { yaw = Location.normalizeYaw(yaw + 180f) }
     private val openers = source.stringListOrNull("openers").orEmpty().distinct()
@@ -147,7 +157,10 @@ internal class PillorySettings(source: Config, world: World) {
 internal data class PillorySentence(
     val kind: PilloryKind, val id: UUID, val name: String, val until: Long, val opener: String, val crime: String,
     val stains: List<PilloryThrow> = emptyList(),
+    // Only a live reservation owns a bay. A resumed sentence gets a fresh allocation.
+    val bay: PilloryKind? = null,
 ) {
+    val slot get() = bay ?: kind.preferred
     fun encode() = "$id\n$name\n$until\n$opener\n$crime" +
         if (stains.isEmpty()) "" else stains.joinToString("", prefix = "\n") { it.mark.toString() }
     fun remaining(now: Long): String {

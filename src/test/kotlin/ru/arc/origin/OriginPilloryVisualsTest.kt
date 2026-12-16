@@ -20,19 +20,47 @@ import kotlin.math.abs
 class OriginPilloryVisualsTest : StringSpec({
     "all frames sit on the floor, face the prisoner and leave their eyes clear" {
         for (kind in PilloryKind.entries) {
-            val front = originPilloryFrame(kind, Location(null, .0, .0, .0))
+            val feet = Location(null, .0, .0, .0)
+            val front = originPilloryFrame(kind, feet)
             val west = originPilloryFrame(kind, Location(null, 2.0, 67.0, -3.0, 90f, 0f))
             front.map { it.key }.distinct().size shouldBe front.size
             (front.size in 1..60) shouldBe true
             front.minOf { it.at.y - it.height / 2 } shouldBe 0.0
-            (front.single { it.key == "brass" }.at.z > 0) shouldBe true
+            val eyes = when (kind) {
+                PilloryKind.DUNK -> PilloryDunk.seat(feet, 0).add(.0, 1.02, .0)
+                PilloryKind.SPIN -> PillorySpin.seat(feet, 0).add(.0, 1.02, .0)
+                else -> {
+                    (front.single { it.key == "brass" }.at.z > 0) shouldBe true
+                    feet.clone().add(.0, if (kind == PilloryKind.HANGING) 2.67 else 1.62, .0)
+                }
+            }
             for ((p, rotated) in front.zip(west)) {
                 rotated.at.near(JobPoint(2 - p.at.z, 67 + p.at.y, -3 + p.at.x), 1e-8) shouldBe true
                 (abs(rotated.yaw - p.yaw + Math.PI / 2) < 1e-8) shouldBe true
-                val eyes = if (kind == PilloryKind.HANGING) 2.67 else 1.62
-                if (p.at.z >= 0 && abs(p.at.y - eyes) <= p.height / 2)
-                    (abs(p.at.x) - p.width / 2 > .28) shouldBe true
+                if (p.at.z >= eyes.z && abs(p.at.y - eyes.y) <= p.height / 2)
+                    (abs(p.at.x - eyes.x) - p.width / 2 > .28) shouldBe true
             }
+        }
+    }
+
+    "the dunk chair and spinner keep their display keys through a full cycle, except for transient spray" {
+        val feet = Location(null, -25.0, 68.0, 1.0, -90f, 0f)
+        val cycles = listOf(PilloryKind.DUNK to PilloryDunk.DURATION, PilloryKind.SPIN to PillorySpin.DURATION)
+        for ((kind, duration) in cycles) {
+            val start = originPilloryFrame(kind, feet)
+            val keys = start.map { it.key }
+            var moved = false
+            for (tick in 1..duration) {
+                val frame = originPilloryFrame(kind, feet, tick)
+                val (spray, fixture) = frame.partition { it.key.startsWith("spray") }
+                fixture.map { it.key } shouldBe keys
+                spray.map { it.key }.distinct().size shouldBe spray.size
+                if (kind == PilloryKind.SPIN || tick < PilloryDunk.SPLASH) spray.size shouldBe 0
+                if (kind == PilloryKind.DUNK && tick == PilloryDunk.SPLASH) spray.isNotEmpty() shouldBe true
+                if (fixture != start) moved = true
+                if (tick == duration) frame shouldBe start
+            }
+            moved shouldBe true
         }
     }
 
@@ -207,20 +235,94 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "a moving rider is where the tomato lands even if the seat starts after launch" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = paper.addSimpleWorld("square")
+                val feet = Location(world, -27.0, 68.0, 1.0, -90f, 0f)
+                val hand = feet.clone().add(6.0, .85, .0)
+                for (kind in listOf(PilloryKind.SPIN, PilloryKind.DUNK)) {
+                    val start = kind.chairPosition(feet, 0).add(.32, .69, .0)
+                    val item = PilloryThrow.TOMATO
+                    val contact = OriginPilloryMotion(item, hand.jobPoint(), start.jobPoint()).hitTick
+                    val renderer = trackingPilloryRenderer(mutableSetOf())
+                    val visuals = OriginPilloryVisuals(renderer) { _, _ -> "Получай!" }
+                    visuals.show(kind, feet, pilloryPrisoner(feet))
+                    val fruit = mockk<PacketBlockDisplay>(relaxed = true)
+                    every { renderer.spawnBlock(match { it.distanceSquared(hand) < 1e-8 }, any()) } returns fruit
+                    visuals.throwAt(kind, item, hand, start)
+                    visuals.tick()
+                    for (tick in 1 until contact - 1) {
+                        visuals.animate(kind, feet, tick)
+                        visuals.tick()
+                    }
+                    val expected = kind.chairPosition(feet, contact - 1).add(.32, .69, .0)
+                    verify { fruit.teleport(match { it.distanceSquared(expected) < 1e-8 }) }
+                    visuals.close()
+                }
+            }
+        }
+    }
+
+    "a board throw trips the dunk chair once at contact and cannot follow a replacement prisoner" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = paper.addSimpleWorld("square")
+                val feet = Location(world, -25.0, 68.0, 1.0, -90f, 0f)
+                val hand = feet.clone().add(5.0, .85, .0)
+                val board = PilloryDunk.target(feet)
+                val duration = OriginPilloryMotion(PilloryThrow.TOMATO, hand.jobPoint(), board.jobPoint()).hitTick
+                val kind = PilloryKind.DUNK
+                val live = mutableSetOf<Int>()
+                val renderer = trackingPilloryRenderer(live)
+                val splash = mockk<PacketTextDisplay>(relaxed = true)
+                every { renderer.spawnText(any(), any()) } returns splash
+                val visuals = OriginPilloryVisuals(renderer) { _, _ -> error("Board hit triggered a body quip") }
+                fun tick() = visuals.tick { _, _ -> error("Board hit counted as a body hit") }
+                var hits = 0
+                visuals.show(kind, feet, pilloryPrisoner(feet))
+                val resting = live.toSet()
+                visuals.throwAtBoard(hand, board) { hits++ }
+                (live - resting).size shouldBe originPilloryItem(PilloryThrow.TOMATO).size
+                repeat(duration - 1) { tick() }
+                visuals.boardPending() shouldBe true
+                hits shouldBe 0
+                tick()
+                visuals.boardPending() shouldBe false
+                hits shouldBe 1
+                repeat(9) { tick() }
+                hits shouldBe 1
+                live shouldBe resting
+                verify(exactly = 0) { renderer.spawnText(any(), any()) }
+
+                visuals.throwAtBoard(hand, board) { error("Cancelled throw hit the next prisoner") }
+                tick()
+                visuals.show(kind, feet, pilloryPrisoner(feet))
+                visuals.boardPending() shouldBe false
+                repeat(duration) { tick() }
+                visuals.animate(kind, feet, PilloryDunk.SPLASH)
+                verify(exactly = 1) { renderer.spawnText(any(), any()) }
+                visuals.hide(kind)
+                visuals.animate(kind, feet, PilloryDunk.SPLASH)
+                verify(exactly = 1) { splash.remove() }
+                live.size shouldBe 0
+
+                visuals.show(PilloryKind.SPIN, feet, pilloryPrisoner(feet))
+                val rotor = live.toSet()
+                visuals.animate(PilloryKind.SPIN, feet, PillorySpin.DURATION / 2)
+                live shouldBe rotor
+                repeat(2) { visuals.close() }
+                live.size shouldBe 0
+            }
+        }
+    }
+
     "release cancels only that prisoner's flight and shutdown removes every remaining display once" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val world = paper.addSimpleWorld("square")
                 val live = mutableSetOf<Int>()
-                var spawned = 0
-                val renderer = mockk<PaperPacketDisplays>(relaxed = true)
-                every { renderer.spawnBlock(any(), any()) } answers {
-                    val id = ++spawned
-                    live += id
-                    mockk<PacketBlockDisplay>(relaxed = true).also { display ->
-                        every { display.remove() } answers { check(live.remove(id)) { "Removed display $id twice" } }
-                    }
-                }
+                val renderer = trackingPilloryRenderer(live)
                 val visuals = OriginPilloryVisuals(renderer) { item, _ -> item.name }
                 val tomatoes = Location(world, 17.5, 67.0, 22.5)
                 val manure = Location(world, 13.5, 67.0, 22.5)
@@ -383,6 +485,19 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 })
+
+private fun trackingPilloryRenderer(live: MutableSet<Int>): PaperPacketDisplays {
+    var spawned = 0
+    val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+    every { renderer.spawnBlock(any(), any()) } answers {
+        val id = ++spawned
+        live += id
+        mockk<PacketBlockDisplay>(relaxed = true).also { display ->
+            every { display.remove() } answers { check(live.remove(id)) { "Removed display $id twice" } }
+        }
+    }
+    return renderer
+}
 
 private fun pilloryPrisoner(at: Location) = mockk<Player>(relaxed = true) {
     every { location } answers { at.clone() }

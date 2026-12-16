@@ -29,7 +29,7 @@ internal data class PilloryStain(
 internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: Int): PilloryStain {
     require(index in 0 until item.stainLimit())
     val tomato = item == PilloryThrow.TOMATO
-    val seated = kind == PilloryKind.HANGING
+    val seated = kind.mounted
     // The exposed forearms below the stocks sit inside the iron cuffs, even in a chestplate.
     val arm = if (kind == PilloryKind.STOCKS) PillorySurface.FOREARM else PillorySurface.SLEEVE
     val side = if (tomato) -1 else 1
@@ -46,11 +46,6 @@ internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: In
             // The stocks cover the upper chest. Show the spill just below the lower board.
             val low = kind == PilloryKind.STOCKS
             val y = (if (low) -.327 else -.146) - if (tomato) .0 else .069
-            val (rail, front) = when (kind) {
-                PilloryKind.STOCKS -> (if (tomato) 1.24 else 1.303) to .262
-                PilloryKind.CAGE -> .974 to .909
-                PilloryKind.HANGING -> 1.981 to .8865
-            }
             val worn = if (tomato) listOf(
                 pixel(base, .104, y, .133, .145f, .113f, .044f),
                 pixel(edge, .171, y + .038, .134, .084f, .046f, .052f),
@@ -64,6 +59,12 @@ internal fun originPilloryStain(kind: PilloryKind, item: PilloryThrow, index: In
                 pixel(fleck, .102, y + .022, .155, .057f, .024f, .017f),
                 pixel(edge, .156, y - .099, .133, .044f, .047f, .04f),
             )
+            val (rail, front) = when (kind) {
+                PilloryKind.STOCKS -> (if (tomato) 1.24 else 1.303) to .262
+                PilloryKind.CAGE -> .974 to .909
+                PilloryKind.HANGING -> 1.981 to .8865
+                PilloryKind.DUNK, PilloryKind.SPIN -> return PilloryStain(PillorySurface.SHIRT, worn)
+            }
             val x = if (tomato) .279 else if (low) .423 else .218
             PilloryStain(PillorySurface.SHIRT, worn, listOf(
                 pixel(if (tomato) edge else base, x, rail, front + .009, .126f, .063f, .027f),
@@ -223,7 +224,7 @@ internal class OriginPilloryStains(
         val helmet: ItemStack? = gear.helmet
         val chestplate: ItemStack? = gear.chestplate
         return PilloryPose(player.bodyYaw, player.yaw, player.pitch,
-            kind == PilloryKind.CAGE && player.pose == Pose.SNEAKING, kind == PilloryKind.HANGING,
+            kind == PilloryKind.CAGE && player.pose == Pose.SNEAKING, kind.mounted,
             helmet != null && Tag.ITEMS_HEAD_ARMOR.isTagged(helmet.type),
             chestplate != null && Tag.ITEMS_CHEST_ARMOR.isTagged(chestplate.type))
     }

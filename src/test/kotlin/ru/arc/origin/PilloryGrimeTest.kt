@@ -18,7 +18,7 @@ class PilloryGrimeTest : StringSpec({
             ((mud + red).sumOf { it.worn.size + it.fixed.size } <= 64) shouldBe true
             for (leg in listOf(PillorySurface.LEFT_LEG, PillorySurface.RIGHT_LEG)) {
                 val sole = mud.filter { it.surface == leg }.flatMap { it.worn }.maxOf { it.size.y / 2 - it.center.y }
-                if (kind == PilloryKind.HANGING) (sole > 13 * texel) shouldBe true
+                if (kind.mounted) (sole > 13 * texel) shouldBe true
                 else (sole < 12 * texel) shouldBe true
             }
             for (armoured in listOf(false, true)) {

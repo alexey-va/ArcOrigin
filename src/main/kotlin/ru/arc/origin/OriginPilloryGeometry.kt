@@ -9,8 +9,15 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal fun PilloryKind.chairPosition(at: Location, tick: Int) = when (this) {
+    PilloryKind.DUNK -> PilloryDunk.seat(at, tick)
+    PilloryKind.SPIN -> PillorySpin.seat(at, tick)
+    PilloryKind.HANGING -> at.clone().add(.0, 1.65, .0)
+    else -> error("No chair for $this")
+}
+
 /** Local +Z is the front. Rotate both centres and cuboids around the prisoner's feet. */
-private class PilloryModel(private val feet: Location) {
+internal class PilloryModel(private val feet: Location) {
     val parts = mutableListOf<JobPart>()
     private val yaw = -Math.toRadians(feet.yaw.toDouble())
     private val c = cos(yaw)
@@ -20,9 +27,9 @@ private class PilloryModel(private val feet: Location) {
     val band = Material.POLISHED_BLACKSTONE
     val steel = Material.POLISHED_ANDESITE
     fun box(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double,
-            turn: Double = .0, tilt: Double = .0) {
+            turn: Double = .0, tilt: Double = .0, glow: Int? = null) {
         val at = JobPoint(feet.x + c * x + s * z, feet.y + y, feet.z - s * x + c * z)
-        parts.add(JobPart(key, at, mat, w, h, d, yaw + turn, pitch = tilt))
+        parts.add(JobPart(key, at, mat, w, h, d, yaw + turn, pitch = tilt, glow = glow))
     }
     // A solid one-texel bar stays visible without the multipart block's neighbour states.
     fun bar(key: String, x: Double, y: Double, z: Double, height: Double) =
@@ -37,7 +44,13 @@ private class PilloryModel(private val feet: Location) {
     }
 }
 
-internal fun originPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart> = PilloryModel(feet).apply {
+internal fun originPilloryFrame(kind: PilloryKind, feet: Location, tick: Int = 0): List<JobPart> = when (kind) {
+    PilloryKind.DUNK -> PilloryDunk.frame(feet, tick)
+    PilloryKind.SPIN -> PillorySpin.frame(feet, tick)
+    else -> fixedPilloryFrame(kind, feet)
+}
+
+private fun fixedPilloryFrame(kind: PilloryKind, feet: Location): List<JobPart> = PilloryModel(feet).apply {
     if (kind == PilloryKind.STOCKS) {
         // A two-sided yoke straddles the shoulders. The stepped opening stays below the eyes.
         for (face in listOf(-1, 1)) {
@@ -203,8 +216,9 @@ internal class OriginPilloryMotion(val item: PilloryThrow, private val from: Job
 
     private val body = originPilloryItem(item)
 
-    fun frame(age: Int): List<JobPart> {
-        if (age >= hitTick) return burst(age - hitTick)
+    fun frame(age: Int, landing: JobPoint = impact): List<JobPart> {
+        if (age >= hitTick) return burst(age - hitTick, landing)
+        val delta = landing - from
         val t = age.toDouble() / ticks
         val lift = 4 * t * (1 - t) * (.25 + .09 * distance) * if (tomato) 1.0 else .7
         val centre = from.offset(delta.x * t, delta.y * t + lift, delta.z * t)
@@ -219,7 +233,7 @@ internal class OriginPilloryMotion(val item: PilloryThrow, private val from: Job
         }
     }
 
-    private fun burst(age: Int): List<JobPart> {
+    private fun burst(age: Int, impact: JobPoint): List<JobPart> {
         if (age >= 9) return emptyList()
         val t = (age + 1) / 10.0
         return buildList {

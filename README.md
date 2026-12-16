@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.105`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.106`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -39,16 +39,22 @@ Add `--announce` to invite the network on first placement only. The prisoner
 sees a personal countdown.
 
 Use `/pillory Player` to choose the place, public offence (1–64 characters)
-and duration, or `/pillory stocks|cage|hanging Player [minutes] [--announce] offence`.
+and duration, or `/pillory stocks|cage|hanging|dunk|spin Player [minutes] [--announce] offence`.
 Right-click a prisoner to move them to a free place, keeping their deadline,
 reason, opener and stains. Use `/pillory list` for occupied places.
 `/pillory release Player` also cancels a paused sentence.
 
-The three places face the plaza from the shared bank stage at Y=68.
+The five fixtures share three places on the bank stage at Y=68. Each type may
+run once at a time. The dunk tank prefers the middle and the spinning chair
+prefers the left. If occupied, a free bay is used.
 Install the `origin_pillory_platform` world scene in `rc_origin_spawn`
 before using these anchors. The piles and exit stay at Y=67. The displays have a
 48-block view range. Either mouse button picks up a prop from a glowing pile.
-Left-click an occupied fixture to throw it. The prop never enters inventory.
+Left-click a prisoner or aim a tomato at the glowing target beside the dunk tank.
+The prop never enters inventory. Hitting the target tips the chair, splashes the
+rider into the water and raises them back up. Only direct hits on the prisoner
+leave stains and reduce health and time. A direct hit on the spinning chair's
+rider also turns the seat through one complete revolution.
 The player's name sits above a meter that fills in 12 manure hits.
 Six tomato stains fit separately. Each hit removes one second and half a heart,
 including hits at the stain limit. A hit never lowers health below half a heart.
