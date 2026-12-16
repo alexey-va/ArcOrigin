@@ -12,6 +12,7 @@ internal const val PILLORY_VIEW_RANGE = 48f / 64f
 internal class OriginPilloryVisuals(
     private val renderer: PaperPacketDisplays,
     private val retortLine: (Boolean, String?) -> String,
+    private val monologue: List<List<String>> = emptyList(),
     private val hitLine: (PilloryThrow, String?) -> String,
 ) : AutoCloseable {
     private class Flight(
@@ -20,6 +21,7 @@ internal class OriginPilloryVisuals(
         val impact: Location,
         val scene: OriginJobScene,
         val boardHit: (() -> Unit)?,
+        val relicTarget: PilloryRelicScene?,
         var age: Int = 0,
         var led: Boolean = false,
     )
@@ -33,7 +35,7 @@ internal class OriginPilloryVisuals(
     fun relic(feet: Location, name: String) {
         check(relic == null)
         val impact = PilloryImpact(renderer, feet, null, retortLine, hitLine)
-        val prop = PilloryRelicScene(renderer, feet.clone(), impact)
+        val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue)
         relic = prop
         prop.open(name)
     }
@@ -103,6 +105,11 @@ internal class OriginPilloryVisuals(
     }
 
     fun throwAtRelic(item: PilloryThrow, from: Location, impact: Location) {
+        val target = relic ?: return
+        launch(null, item, from, impact, null, target)
+    }
+
+    fun miss(item: PilloryThrow, from: Location, impact: Location) {
         launch(null, item, from, impact, null)
     }
 
@@ -112,14 +119,16 @@ internal class OriginPilloryVisuals(
         launch(PilloryKind.DUNK, PilloryThrow.TOMATO, from, impact, onHit)
     }
 
-    private fun launch(kind: PilloryKind?, item: PilloryThrow, from: Location, impact: Location, boardHit: (() -> Unit)?) {
+    private fun launch(
+        kind: PilloryKind?, item: PilloryThrow, from: Location, impact: Location,
+        boardHit: (() -> Unit)?, relicTarget: PilloryRelicScene? = null,
+    ) {
         val world = from.world ?: return
-        val present = if (kind == null) relic != null else kind in frames
-        if (!present || world != impact.world) return
+        if (world != impact.world || kind != null && kind !in frames) return
         val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
         val scene = OriginJobScene(renderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
         scene.render(motion.frame(0))
-        flights += Flight(kind, motion, impact.clone(), scene, boardHit)
+        flights += Flight(kind, motion, impact.clone(), scene, boardHit, relicTarget)
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
     }
 
@@ -140,7 +149,7 @@ internal class OriginPilloryVisuals(
             if (flight.age == flight.motion.hitTick) {
                 val kind = flight.kind
                 if (kind == null) {
-                    relic?.hit(flight.motion.item, flight.impact)
+                    flight.relicTarget?.hit(flight.motion.item, flight.impact)
                 } else frames[kind]?.let { target ->
                     if (flight.boardHit != null) {
                         flight.boardHit.invoke()

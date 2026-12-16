@@ -7,6 +7,7 @@ import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Sound
+import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -17,6 +18,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.util.BoundingBox
@@ -32,19 +34,21 @@ internal fun originPilloryPileBounds(at: Location): OriginWorkshopAabb {
     return OriginWorkshopAabb(at.x - x, at.y, at.z - z, at.x + x, at.y + .78, at.z + z)
 }
 
-/** Either click takes a prop. A left click throws at the closest visible target. */
+/** A prop is consumed by a throw even when there is no eligible target. */
 internal class PillorySpectators(
     private val game: OriginPillory,
     private val visuals: OriginPilloryVisuals,
     private val carry: PilloryCarry,
     private val clock: () -> Long,
 ) : Listener {
-    private enum class Click { ATTACK, PICKUP, OFF_HAND }
+    private data class Gesture(val until: Long, val consumedUse: Boolean)
+    private data class PileClick(val item: PilloryThrow, val until: Long)
 
     private val nextThrow = mutableMapOf<UUID, Long>()
     // The permanent prop has its own cooldown and never occupies a sentencing slot.
     private val nextHit = mutableMapOf<PilloryKind?, Long>()
-    private val ignoreSwing = mutableMapOf<UUID, Long>()
+    private val ignoreSwing = mutableMapOf<UUID, Gesture>()
+    private val pileClicks = mutableMapOf<UUID, PileClick>()
     private var nextCleanup = 0L
     private val piles = game.settings.piles.mapValues { originPilloryPileBounds(it.value) }
     private val boxes = buildMap {
@@ -67,7 +71,7 @@ internal class PillorySpectators(
             val id = player.uniqueId
             if (id in nearby || Bukkit.getPlayer(id) !== player || !near(player) || game.seated(player) != null) continue
             if (player.eyeLocation.distanceSquared(at) > 36.0) continue
-            val input = controls ?: OriginJobControls(plugin, plugin.propDisplays()) { interact(it, Click.PICKUP) }
+            val input = controls ?: OriginJobControls(plugin, plugin.propDisplays(), ::onPile)
                 .also { controls = it }
             nearby.add(id)
             if (!input.current(player)) input.showBoxes(player, id, boxes, PILE_REACH)
@@ -87,7 +91,12 @@ internal class PillorySpectators(
         }
         if (!game.hasTargets || !near(event.player)) return
         if (controls?.owns(event.player, event.attacked) == true) {
-            // Let the native control receive this attack even when swapping a held prop.
+            // A projected carrier can still be in reach while the real pile is not.
+            // Let this left click throw a held prop if Core cannot select the actual pile.
+            if (carry.held(event.player.uniqueId) != null && controls?.intercept(event.player) == false) {
+                event.isCancelled = true
+                interact(event.player)
+            }
             ignoreNextSwing(event.player)
             return
         }
@@ -95,19 +104,49 @@ internal class PillorySpectators(
         if (target != null && game.seated(target) != null) {
             event.isCancelled = true
             interact(event.player)
+            ignoreNextSwing(event.player)
         } else {
             // A real entity between the viewer and a virtual fixture owns the hit.
-            if (carry.held(event.player.uniqueId) != null) event.isCancelled = true
+            carry.held(event.player.uniqueId)?.let {
+                event.isCancelled = true
+                launch(event.player, it, event.player.eyeLocation, event.attacked)
+            }
             ignoreNextSwing(event.player)
         }
     }
 
-    private fun ignoreNextSwing(player: Player) {
-        if (game.hasTargets && near(player)) ignoreSwing[player.uniqueId] = clock() + 120
+    private fun ignoreNextSwing(player: Player, consumedUse: Boolean = false) {
+        if (game.hasTargets && near(player)) ignoreSwing[player.uniqueId] = Gesture(clock() + 120, consumedUse)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
-    fun onUse(event: PlayerInteractEntityEvent) = ignoreNextSwing(event.player)
+    fun onUse(event: PlayerInteractEntityEvent) {
+        val player = event.player
+        if (!game.hasTargets || !near(player)) return
+        if (suppressed(player)?.consumedUse == true) {
+            event.isCancelled = true
+            return
+        }
+        if (event.hand != EquipmentSlot.HAND) return
+        val target = event.rightClicked as? Player
+        val holding = carry.held(player.uniqueId) != null
+        // Keep the admin's move menu and other entities' own interactions. An additional use-item
+        // packet or swing can follow the same click, even when the real slot contains an item.
+        val pile = controls?.owns(player, event.rightClicked) == true
+        ignoreNextSwing(player, holding || pile)
+        if (holding && pile && controls?.intercept(player) == false) {
+            event.isCancelled = true
+            interact(player)
+            return
+        }
+        if (holding && target != null && game.seated(target) != null &&
+            !player.hasPermission("arc.origin.pillory.admin") && interact(player)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onHeld(event: PlayerItemHeldEvent) {
+        if (event.newSlot != event.previousSlot) carry.drop(event.player.uniqueId)
+    }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onDrop(event: PlayerDropItemEvent) {
@@ -123,31 +162,44 @@ internal class PillorySpectators(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
         if (event.action.isRightClick) {
-            ignoreNextSwing(event.player)
-            val click = when (event.hand) {
-                EquipmentSlot.HAND -> Click.PICKUP
-                EquipmentSlot.OFF_HAND -> Click.OFF_HAND
-                else -> return
+            if (suppressed(event.player)?.consumedUse == true) {
+                event.isCancelled = true
+                return
             }
-            if (interact(event.player, click)) event.isCancelled = true
+            if (event.hand != EquipmentSlot.HAND) {
+                // With an empty real main slot the client may send only the off-hand use.
+                if (event.hand != EquipmentSlot.OFF_HAND || carry.held(event.player.uniqueId) == null) return
+                if (!event.player.inventory.itemInMainHand.type.isAir) {
+                    event.isCancelled = true
+                    return
+                }
+            }
+            // Leave doors, containers and workstations to the player's normal right click.
+            @Suppress("DEPRECATION")
+            val preserveBlock = carry.held(event.player.uniqueId) != null && event.clickedBlock?.type?.isInteractable == true
+            val consumed = interact(event.player, pickupOnly = preserveBlock)
+            ignoreNextSwing(event.player, consumed)
+            if (consumed) event.isCancelled = true
             return
         }
         if (event.hand != EquipmentSlot.HAND || !event.action.isLeftClick) return
         if (event.action == Action.LEFT_CLICK_BLOCK) ignoreSwing.remove(event.player.uniqueId)
-        if (!suppressed(event.player) && interact(event.player))
+        if (suppressed(event.player) == null && interact(event.player))
             event.isCancelled = true
     }
 
     // Swing packets also follow successful right-clicks. Keep the fallback for Creative and air hits.
-    private fun suppressed(player: Player) = (ignoreSwing[player.uniqueId] ?: 0L) > clock()
+    private fun suppressed(player: Player) = ignoreSwing[player.uniqueId]?.takeIf { it.until > clock() }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (event.hand != EquipmentSlot.HAND || !game.hasTargets || suppressed(event.player)) return
+        if (event.hand != EquipmentSlot.HAND || !game.hasTargets || suppressed(event.player) != null) return
         if (game.seated(event.player) != null) event.isCancelled = true else interact(event.player)
     }
 
-    private fun interact(player: Player, click: Click = Click.ATTACK): Boolean {
+    internal fun onPile(player: Player) = interact(player, pickupOnly = true)
+
+    private fun interact(player: Player, pickupOnly: Boolean = false): Boolean {
         if (!game.hasTargets || !near(player) || game.seated(player) != null) return false
         val now = clock()
         if (game.settings.relic == null && game.sentences.none { game.shown(it.kind) && it.until > now }) return false
@@ -162,23 +214,40 @@ internal class PillorySpectators(
             depth = originWorkshopRayAabbHit(from, aim, bounds, depth) ?: continue
             pile = item
         }
-        if (pile != null) {
-            if (blocked(eye, ray, depth)) return false
-            val held = carry.held(player.uniqueId)
-            if (click == Click.OFF_HAND) return held == pile
-            if (held != pile) {
-                carry.take(player, pile)
+        val id = player.uniqueId
+        val held = carry.held(id)
+        if (pile != null && !blocked(eye, ray, depth)) {
+            // Native input, the block beneath it and the hand animation can describe one click.
+            if (pileClicks[id]?.let { it.item == pile && it.until > now } == true) return true
+            pileClicks[id] = PileClick(pile, now + 250)
+            if (held == pile) carry.drop(id) else {
+                carry.take(player, pile, now)
                 player.playSound(eye, Sound.ENTITY_ITEM_PICKUP, .44f, if (pile == PilloryThrow.TOMATO) 1.18f else .7f)
             }
             return true
         }
-        if (click != Click.ATTACK) return false
-        val item = carry.held(player.uniqueId) ?: return false
-        var nearest = 10.0
+        if (pickupOnly || held == null) return false
+        launch(player, held, eye)
+        return true
+    }
+
+    private fun launch(player: Player, item: PilloryThrow, eye: Location, bystander: Entity? = null) {
+        val fromHand = originPilloryRelease(player)
+        carry.drop(player.uniqueId)
+        val now = clock()
+        val ray = eye.direction
+        val origin = eye.toVector()
+        val wall = game.world.rayTraceBlocks(eye, ray, 10.0, FluidCollisionMode.NEVER, true)
+        var nearest = wall?.hitPosition?.distance(origin) ?: 10.0
+        fun miss() = visuals.miss(item, fromHand, eye.clone().add(ray.clone().multiply(nearest)))
+        if (bystander != null) {
+            bystander.boundingBox.rayTrace(origin, ray, nearest)?.let { nearest = it.hitPosition.distance(origin) }
+            return miss()
+        }
         var selected: PillorySentence? = null
         var board: Location? = null
         for (sentence in game.sentences) {
-            if (!game.shown(sentence.kind) || sentence.until <= now) continue
+            if (sentence.id == player.uniqueId || !game.shown(sentence.kind) || sentence.until <= now) continue
             if (sentence.kind == PilloryKind.DUNK) {
                 val at = game.anchor(sentence)
                 val centre = PilloryDunk.target(at).toVector()
@@ -203,27 +272,22 @@ internal class PillorySpectators(
                 board = null
             }
         }
-        game.settings.relic?.let { PilloryRelic.hit(it, from, aim, nearest) }?.let { distance ->
-            if (distance !in .8..10.0 || blocked(eye, ray, distance)) return false
-            if (cooling(player, null, now)) return true
-            val fromHand = originPilloryRelease(player)
-            carry.drop(player.uniqueId)
+        game.settings.relic?.let { PilloryRelic.hit(it, eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z), nearest) }?.let { distance ->
+            nearest = distance
+            if (distance < .8 || cooling(player, null, now)) return miss()
             visuals.throwAtRelic(item, fromHand, eye.clone().add(ray.clone().multiply(distance)))
-            return true
+            return
         }
-        val record = selected ?: return false
+        val record = selected ?: return miss()
         val kind = record.kind
-        val target = Bukkit.getPlayer(record.id) ?: return false
-        if (!game.inPlace(target, kind) || !player.canSee(target) || target.isDead) return false
+        val target = Bukkit.getPlayer(record.id) ?: return miss()
+        if (!game.inPlace(target, kind) || !player.canSee(target) || target.isDead) return miss()
         val hitBoard = board != null
-        if (hitBoard && (item != PilloryThrow.TOMATO || game.moving(kind) || visuals.boardPending())) return false
+        if (hitBoard && (item != PilloryThrow.TOMATO || game.moving(kind) || visuals.boardPending())) return miss()
         val centre = board ?: game.bodyCentre(record)
         val direction = centre.toVector().subtract(origin)
         val distance = direction.length()
-        if (distance !in .8..10.0 || blocked(eye, ray, nearest) || blocked(eye, direction, distance)) return false
-        if (cooling(player, kind, now)) return true
-        val fromHand = originPilloryRelease(player)
-        carry.drop(player.uniqueId)
+        if (distance !in .8..10.0 || blocked(eye, direction, distance) || cooling(player, kind, now)) return miss()
         if (hitBoard) {
             visuals.throwAtBoard(fromHand, centre) { game.dunk(record.id) }
         } else {
@@ -231,7 +295,6 @@ internal class PillorySpectators(
             if (horizontal.lengthSquared() > .001) centre.subtract(horizontal.normalize().multiply(.32))
             visuals.throwAt(kind, item, fromHand, centre)
         }
-        return true
     }
 
     private fun cooling(player: Player, kind: PilloryKind?, now: Long): Boolean {
@@ -253,10 +316,11 @@ internal class PillorySpectators(
         if (now >= nextCleanup) {
             nextCleanup = now + 500
             nextThrow.values.removeIf { it <= now }
-            ignoreSwing.values.removeIf { it <= now }
+            ignoreSwing.values.removeIf { it.until <= now }
+            pileClicks.values.removeIf { it.until <= now }
             for (id in carry.holders) if (Bukkit.getPlayer(id)?.let(::near) != true) drop(id)
         }
-        carry.tick()
+        carry.tick(now)
     }
 
     @EventHandler fun onQuit(event: PlayerQuitEvent) = drop(event.player.uniqueId)
@@ -266,6 +330,7 @@ internal class PillorySpectators(
     fun drop(id: UUID) {
         nextThrow.remove(id)
         ignoreSwing.remove(id)
+        pileClicks.remove(id)
         if (viewers.remove(id)) controls?.clear(id)
         carry.drop(id)
     }
@@ -274,6 +339,7 @@ internal class PillorySpectators(
         nextThrow.clear()
         nextHit.clear()
         ignoreSwing.clear()
+        pileClicks.clear()
         carry.clear()
         nextControls = 0L
         val input = controls ?: return

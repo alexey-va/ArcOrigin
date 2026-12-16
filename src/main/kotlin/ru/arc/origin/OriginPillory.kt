@@ -53,7 +53,7 @@ internal class OriginPillory(
     private val announce: (Player) -> Unit,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::retort, settings::hitLine),
+    private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::retort, settings.monologue, settings::hitLine),
     carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
     private val moveChair: (ArmorStand, Location) -> Boolean = { carrier, destination -> carrier.teleport(destination) },
@@ -336,6 +336,7 @@ internal class OriginPillory(
         visuals.hide(kind)
         if (!moving && !hasTargets) {
             spectators.clear()
+            visuals.clearFlights()
             visuals.clearSupplies()
         }
     }

@@ -223,7 +223,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val label = labels.single()
                 verify { label.viewRange = 48f / 64f }
                 verify { label.transformation = match { it.translation.x == 0f } }
-                repeat(24) { tick() }
+                repeat(46) { tick() }
                 labels.size shouldBe 3
                 verify(exactly = 1) { label.remove() }
                 visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit)
@@ -239,7 +239,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 tick()
                 verify(exactly = 1) { tomato.remove() }
                 repeat(2) { visuals.throwAt(kind, mud, hand, hit) }
-                repeat(duration + 9) { tick() }
+                repeat(duration + 27) { tick() }
                 hits shouldBe listOf(full, mixed, mixed, mixed)
                 labels.size shouldBe 7
                 said.drop(2) shouldBe listOf(mud to mud.name)
@@ -282,12 +282,19 @@ class OriginPilloryVisualsTest : StringSpec({
                 idle.values.any { "addscoren" in it } shouldBe true
                 fun reactions() = (labels - idle.keys).values.toList()
                 val clean = live.toSet()
+                visuals.miss(mud, hand, head)
+                (live - clean).isNotEmpty() shouldBe true
+                repeat(duration + 30) { tick() }
+                labels shouldBe idle
+                live shouldBe clean
+                hits.size shouldBe 0
+                replies.size shouldBe 0
                 visuals.throwAtRelic(mud, hand, head)
                 repeat(duration - 1) { tick() }
                 labels shouldBe idle
                 tick()
                 reactions() shouldBe listOf("Хлюп!")
-                repeat(7) { tick() }
+                repeat(25) { tick() }
                 reactions() shouldBe listOf("Хлюп!")
                 replies.size shouldBe 0
                 tick()
@@ -303,7 +310,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 visuals.throwAt(PilloryKind.CAGE, mud, body.clone().add(4.0, .0, .0), body)
                 repeat(duration) { tick() }
                 reactions() shouldBe listOf("Я уже умер!", "▼", "Хлюп!")
-                repeat(8) { tick() }
+                repeat(26) { tick() }
                 reactions() shouldBe listOf("Я уже умер!", "▼", "Я вам покажу!", "▼")
                 replies shouldBe listOf(true to null, false to null)
                 repeat(45) { tick() }

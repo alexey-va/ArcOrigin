@@ -1,6 +1,7 @@
 package ru.arc.origin
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -18,6 +19,29 @@ class PilloryRetortTest : StringSpec({
     lateinit var paper: MockBukkitTestRuntime
     beforeEach { paper = MockBukkitTestRuntime.open() }
     afterEach { paper.close() }
+
+    "a dunk splash cannot hide the manure hit or immediately cut off the rider's answer" {
+        val at = Location(paper.addSimpleWorld("square"), 0.0, 68.0, 1.0)
+        val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+        val lines = mutableListOf<Component>()
+        every { renderer.spawnText(any(), any()) } answers {
+            lines += secondArg<Component>()
+            mockk<PacketTextDisplay>(relaxed = true)
+        }
+        val reaction = PilloryImpact(renderer, at, PilloryKind.DUNK, { _, _ -> "Опять?!" }) { _, _ -> "По уши!" }
+        reaction.show(PilloryThrow.MANURE, at)
+        repeat(18) { reaction.tick() }
+        reaction.splash()
+        lines.size shouldBe 1
+        repeat(8) { reaction.tick() }
+        lines.size shouldBe 3
+        reaction.splash()
+        lines.size shouldBe 3
+        repeat(20) { reaction.tick() }
+        reaction.splash()
+        lines.size shouldBe 4
+        reaction.close()
+    }
 
     "a wide Cyrillic line fits one billboard and its tail fades and leaves with it" {
         with(RetortStage(skeleton = false)) {

@@ -61,8 +61,13 @@ internal class PilloryImpact(
     }
 
     fun splash() {
+        if (pending != null || reading > 0) return
         close()
         show("Плюх!", 0x79DEFF)
+    }
+
+    fun mutter(line: String, at: Location) {
+        if (display == null && reading == 0) reply.say(line, at)
     }
 
     private fun show(line: String, color: Int) {
@@ -83,20 +88,21 @@ internal class PilloryImpact(
         if (reading > 0) reading--
         reply.tick()
         val label = display ?: return
+        val lifetime = if (pending == null) 24 else 26
         when (++age) {
             1 -> label.pose(3, -1.07f, .055f, 1.16f)
             4 -> label.pose(16, -1.14f, .14f, 1.06f)
-            8 -> pending?.let { at ->
+            in (lifetime - 4) until lifetime -> label.alpha(50 * (lifetime - age))
+            lifetime -> {
+                val at = pending ?: return close()
                 pending = null
                 label.remove()
                 display = null
                 val line = retortLine(skeleton, lastReply)
                 lastReply = line
-                reading = 16
+                reading = 20
                 reply.say(line, at)
             }
-            in 20..23 -> label.alpha(50 * (24 - age))
-            24 -> close()
         }
     }
 

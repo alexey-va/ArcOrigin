@@ -112,6 +112,9 @@ internal class PillorySettings(source: Config, world: World) {
 
     private val prisoners = replies(source, "retort-prisoner", "Я вам ещё покажу!")
     private val bones = replies(source, "retort-relic", "Я сдох, а вы всё тут?!")
+    val monologue = source.stringListOrNull("relic-monologue").orEmpty()
+        .map { episode -> episode.split('|').map(String::trim) }
+        .filter { lines -> lines.size in 1..6 && lines.all { it.length <= 23 && validPilloryText(it) } }
 
     fun retort(skeleton: Boolean, previous: String?): String {
         val lines = if (skeleton) bones else prisoners

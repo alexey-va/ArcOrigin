@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.108`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.109`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -28,8 +28,10 @@ For composite development, set `arcCoreDir` to a local `arc-core` checkout. CI r
 
 Enable `plugins/ARC/modules/origin-pillory.yml` only on Spawn with Origin Spawn enabled.
 ARC must provide `arc-origin-api` 0.1.3. ARC authenticates `/pillory` with
-`arc.origin.pillory.admin` (op by default) and resolves the online player on the
-current backend. ArcOrigin reserves the destination for 20 seconds during a
+`arc.origin.pillory.admin` (op by default). Completion combines visible players
+on Spawn, Survival and Parkour. The player's current backend confirms their
+identity before placement. ProxyARC checks with Spawn before a server switch.
+ArcOrigin reserves the destination for 20 seconds during a
 transfer and commits a 1–60 minute sentence to the world only after placement.
 Disconnecting frees the place and freezes the remaining time and stains.
 On return, the player resumes in the original place or another free one.
@@ -50,8 +52,11 @@ prefers the left. If occupied, a free bay is used.
 Install the `origin_pillory_platform` world scene in `rc_origin_spawn`
 before using these anchors. The piles and exit stay at Y=67. The displays have a
 48-block view range. Either mouse button picks up a prop from a glowing pile.
-Left-click a prisoner or aim a tomato at the glowing target beside the dunk tank.
-The prop never enters inventory. Hitting the target tips the chair, splashes the
+Left-click to throw. Right-click also works when the client sends a use event,
+except for the administrator's move action. A miss flies up to ten blocks or to
+the first wall. Select the same pile again, change slots or wait 12 seconds to
+clear the prop. The prop never enters inventory. Hitting the target beside the
+dunk tank with a tomato tips the chair, splashes the
 rider into the water and raises them back up. Only direct hits on the prisoner
 leave stains and reduce health and time. A direct hit on the spinning chair's
 rider also turns the seat through one complete revolution.
@@ -59,14 +64,17 @@ The player's name sits above a meter that fills in 12 manure hits.
 Six tomato stains fit separately. Each hit removes one second and half a heart,
 including hits at the stain limit. A hit never lowers health below half a heart.
 An impact briefly shows a floating quip, even when the meter is full.
-After a manure hit, a speech bubble replaces the quip after eight ticks.
+After a manure hit, a speech bubble replaces the quip after 26 ticks (1.3 seconds).
 Nearby players hear a short grumble. No message goes to chat.
 
 The optional `relic` position keeps the two piles and a reclining skeleton
 beside the stage available even when all seats are empty. `relic-name` is
 display text only. The prop occupies no bay and never resolves a player account.
 Aim at its bones to make the skull move. It keeps the latest eight splats
-until 30 seconds pass without another hit. Without `relic`, the last prisoner
+until 30 seconds pass without another hit. When someone is within ten blocks,
+the skeleton occasionally recites a passage from `relic-monologue`. A hit takes
+priority and the interrupted line resumes after ten quiet seconds.
+Without `relic`, the last prisoner
 leaving clears the piles, held props and flights.
 
 ## Controlled NPC movement

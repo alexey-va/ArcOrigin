@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.papermc.paper.event.player.PlayerArmSwingEvent
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
@@ -20,6 +21,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerMoveEvent
@@ -473,7 +475,7 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "only a tomato hitting the board on contact tips the chair, never a body hit or right click" {
+    "only a tomato hitting the board tips the chair on contact, even when thrown by right click" {
         failOnUnsupportedMockBukkitOperation {
             val kind = PilloryKind.DUNK
             f.assign("dunk", "Флуд")
@@ -484,7 +486,8 @@ class OriginPilloryTest : StringSpec({
             f.take(PilloryThrow.MANURE)
             f.aim(board)
             f.swing()
-            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.MANURE
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            verify(exactly = 1) { f.visuals.miss(PilloryThrow.MANURE, any(), any()) }
             verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
             f.game.moving(kind) shouldBe false
             f.step(1500)
@@ -499,10 +502,6 @@ class OriginPilloryTest : StringSpec({
             f.aim(board)
             f.game.spectators.onBlock(PlayerInteractEvent(f.viewer, Action.RIGHT_CLICK_AIR, null, null,
                 BlockFace.UP, EquipmentSlot.HAND))
-            f.swing()
-            verify(exactly = 0) { f.visuals.throwAtBoard(any(), any(), any()) }
-            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.TOMATO
-            f.step(150)
             f.swing()
             verify(exactly = 1) { f.visuals.throwAtBoard(any(), any(), any()) }
             f.carry.held(f.viewer.uniqueId) shouldBe null
@@ -651,6 +650,10 @@ class OriginPilloryTest : StringSpec({
         failOnUnsupportedMockBukkitOperation {
             val feet = checkNotNull(f.settings.relic)
             f.settings.relicName shouldBe "addscoren"
+            val story = f.settings.monologue
+            story.size shouldBe 18
+            story.first().joinToString(" ") shouldBe "Я не знаю, поймёшь ли ты меня, услышишь ли, но серьёзно..."
+            story.last().last() shouldBe "что мне, что тебе."
             val head = PilloryRelic.head(feet)
             verify(exactly = 1) { f.visuals.relic(feet, "addscoren") }
             verify(exactly = 1) { f.visuals.supplies(any(), any()) }
@@ -678,21 +681,36 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "a miss or wall keeps the prop and hitting the relic never hits a nearby prisoner" {
+    "a miss or wall frees the hand and only an unobstructed hit reaches the intended target" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "Флуд")
             val prisoner = f.game.sentences.single()
             val health = f.target.health
             f.take(PilloryThrow.TOMATO)
             f.aim(f.settings.exit.clone().add(3.0, 5.0, .0))
+            val eye = f.viewer.eyeLocation
+            f.click(Action.LEFT_CLICK_AIR).useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
             f.swing()
-            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.TOMATO
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            verify(exactly = 1) { f.visuals.miss(PilloryThrow.TOMATO, any(), match { it.distance(eye) in 9.99..10.01 }) }
+            f.step(300)
+            f.take(PilloryThrow.TOMATO)
             f.aim(PilloryRelic.head(checkNotNull(f.settings.relic)))
-            f.world.obstruction = RayTraceResult(f.viewer.eyeLocation.toVector())
+            val wall = f.viewer.eyeLocation.let { it.add(it.direction.multiply(1.7)) }
+            f.world.obstruction = RayTraceResult(wall.toVector())
+            f.viewer.gameMode = GameMode.CREATIVE
+            val click = PlayerInteractEvent(f.viewer, Action.LEFT_CLICK_BLOCK, null, wall.block, BlockFace.UP, EquipmentSlot.HAND)
+            f.game.spectators.onBlock(click)
+            click.useInteractedBlock() shouldBe org.bukkit.event.Event.Result.DENY
             f.swing()
-            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.TOMATO
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            verify(exactly = 1) { f.visuals.miss(PilloryThrow.TOMATO, any(), match { it.distanceSquared(wall) < .0001 }) }
+            verify(exactly = 2) { f.visuals.miss(any(), any(), any()) }
             verify(exactly = 0) { f.visuals.throwAtRelic(any(), any(), any()) }
             f.world.obstruction = null
+            f.step(300)
+            f.take(PilloryThrow.TOMATO)
+            f.aim(PilloryRelic.head(checkNotNull(f.settings.relic)))
             f.swing()
             verify(exactly = 1) { f.visuals.throwAtRelic(PilloryThrow.TOMATO, any(), any()) }
             verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
@@ -733,9 +751,10 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "right clicking either pile takes once and cannot throw toward a player, including the follow-up swing" {
+    "right clicking either pile takes once and an admin can still open the move menu without throwing" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "Флуд")
+            f.canManage = true
             for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
                 f.viewer.gameMode = mode
                 for (item in PilloryThrow.entries) {
@@ -750,8 +769,15 @@ class OriginPilloryTest : StringSpec({
                             f.carry.held(f.viewer.uniqueId) shouldBe item
                         }
                     }
+                    f.step(300)
+                    f.viewer.teleport(f.target.location.clone().add(2.0, .0, .0))
+                    val use = PlayerInteractEntityEvent(f.viewer, f.target, EquipmentSlot.HAND)
+                    f.game.spectators.onUse(use)
+                    f.game.onInteractEntity(use)
+                    use.isCancelled shouldBe true
+                    checkNotNull(f.dialog)
                     f.aimAtTarget()
-                    f.game.spectators.onUse(PlayerInteractEntityEvent(f.viewer, f.target, EquipmentSlot.HAND))
+                    f.click(Action.RIGHT_CLICK_AIR)
                     f.swing()
                     f.carry.held(f.viewer.uniqueId) shouldBe item
                     f.step(1500)
@@ -760,6 +786,121 @@ class OriginPilloryTest : StringSpec({
                 }
             }
             verify(exactly = 4) { f.visuals.throwAt(any(), any(), any(), any()) }
+        }
+    }
+
+    "a native pile click toggles once across block, swing and off-hand fallbacks and can swap props" {
+        failOnUnsupportedMockBukkitOperation {
+            val id = f.viewer.uniqueId
+            val item = PilloryThrow.TOMATO
+            for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
+                f.viewer.gameMode = mode
+                f.aimAtPile(item)
+                for (held in listOf(item, null)) {
+                    f.game.spectators.onPile(f.viewer) shouldBe true
+                    f.click(Action.LEFT_CLICK_BLOCK).useInteractedBlock() shouldBe org.bukkit.event.Event.Result.DENY
+                    f.swing()
+                    f.click(Action.RIGHT_CLICK_AIR)
+                    f.click(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND).useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
+                    f.carry.held(id) shouldBe held
+                    f.step(300)
+                }
+                f.take(item)
+                f.take(PilloryThrow.MANURE)
+                f.aimAtPile(PilloryThrow.MANURE)
+                f.step(300)
+                f.click(Action.RIGHT_CLICK_AIR)
+                f.swing()
+                f.carry.held(id) shouldBe null
+                f.step(300)
+            }
+            verify(exactly = 0) { f.visuals.miss(any(), any(), any()) }
+        }
+    }
+
+    "an off-hand-only use packet can throw a prop if the real main hand is empty" {
+        failOnUnsupportedMockBukkitOperation {
+            f.viewer.inventory.setItemInMainHand(ItemStack(Material.AIR))
+            f.viewer.inventory.setItemInOffHand(ItemStack(Material.BREAD, 2))
+            for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
+                f.viewer.gameMode = mode
+                f.take(PilloryThrow.TOMATO)
+                f.aim(f.settings.exit.clone().add(3.0, 5.0, .0))
+                f.click(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND).useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
+                f.swing()
+                f.carry.held(f.viewer.uniqueId) shouldBe null
+                f.viewer.inventory.itemInOffHand.amount shouldBe 2
+                f.step(300)
+            }
+            verify(exactly = 2) { f.visuals.miss(PilloryThrow.TOMATO, any(), any()) }
+        }
+    }
+
+    "both modes can throw into open air, change slots or wait twelve seconds without touching real items" {
+        failOnUnsupportedMockBukkitOperation {
+            val id = f.viewer.uniqueId
+            f.viewer.inventory.setItemInMainHand(ItemStack(Material.DIAMOND, 3))
+            f.viewer.inventory.setItemInOffHand(ItemStack(Material.BREAD, 2))
+            val before = f.viewer.inventory.contents.toList()
+            for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
+                f.viewer.gameMode = mode
+                f.take(PilloryThrow.TOMATO)
+                f.aim(f.settings.exit.clone().add(3.0, 5.0, .0))
+                f.click(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND).useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
+                f.carry.held(id) shouldBe PilloryThrow.TOMATO
+                f.click(Action.RIGHT_CLICK_AIR).useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
+                f.click(Action.RIGHT_CLICK_AIR, EquipmentSlot.OFF_HAND).useItemInHand() shouldBe org.bukkit.event.Event.Result.DENY
+                f.swing()
+                f.carry.held(id) shouldBe null
+                f.step(300)
+                f.take(PilloryThrow.MANURE)
+                val slot = PlayerItemHeldEvent(f.viewer, 0, 1)
+                f.game.spectators.onHeld(slot)
+                slot.isCancelled shouldBe false
+                f.carry.held(id) shouldBe null
+                f.step(300)
+                f.take(PilloryThrow.MANURE)
+                f.step(11_999)
+                f.carry.held(id) shouldBe PilloryThrow.MANURE
+                f.step(1)
+                f.carry.held(id) shouldBe null
+                f.viewer.inventory.contents.toList() shouldBe before
+            }
+            verify(exactly = 2) { f.visuals.miss(PilloryThrow.TOMATO, any(), any()) }
+        }
+    }
+
+    "a bystander and a cooldown use the prop without scoring an extra hit or damaging anyone" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            val other = f.paper.server.addPlayer("Bystander")
+            val before = other.health
+            f.take(PilloryThrow.TOMATO)
+            f.aimAtTarget()
+            val eye = f.viewer.eyeLocation
+            other.teleport(eye.clone().add(eye.direction.multiply(2.0)).subtract(.0, 1.0, .0))
+            val attack = PrePlayerAttackEntityEvent(f.viewer, other, true)
+            f.game.spectators.onAttack(attack)
+            attack.isCancelled shouldBe true
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            other.health shouldBe before
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            f.step(300)
+            f.take(PilloryThrow.MANURE)
+            f.aimAtTarget()
+            val use = PlayerInteractEntityEvent(f.viewer, f.target, EquipmentSlot.HAND)
+            f.game.spectators.onUse(use)
+            use.isCancelled shouldBe true
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            f.step(300)
+            f.take(PilloryThrow.MANURE)
+            f.aimAtTarget()
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+            verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any()) }
+            verify(exactly = 2) { f.visuals.miss(any(), any(), any()) }
         }
     }
 
@@ -842,6 +983,9 @@ class OriginPilloryTest : StringSpec({
             f.swing()
             verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
             f.world.obstruction = null
+            f.carry.held(id) shouldBe null
+            f.step(300)
+            f.take(PilloryThrow.TOMATO)
             f.viewer.teleport(f.settings.exit.clone().add(18.0, .0, .0))
             f.step(1000)
             f.carry.held(id) shouldBe null
@@ -852,6 +996,7 @@ class OriginPilloryTest : StringSpec({
             f.carry.held(id) shouldBe null
             f.scheduler.timerCount() shouldBe 0
             verify(exactly = 1) { f.visuals.clearSupplies() }
+            verify(exactly = 1) { f.visuals.clearFlights() }
         }
     }
 })
@@ -953,6 +1098,11 @@ private class PilloryFixture : AutoCloseable {
         viewer.teleport(start)
     }
     fun aimAtPile(item: PilloryThrow) = aim(settings.piles.getValue(item).clone().add(.0, .40, .0))
+    fun click(action: Action, hand: EquipmentSlot = EquipmentSlot.HAND): PlayerInteractEvent {
+        val block = if (action == Action.LEFT_CLICK_BLOCK || action == Action.RIGHT_CLICK_BLOCK)
+            settings.piles.getValue(PilloryThrow.TOMATO).block.getRelative(BlockFace.DOWN) else null
+        return PlayerInteractEvent(viewer, action, null, block, BlockFace.UP, hand).also(game.spectators::onBlock)
+    }
     fun take(item: PilloryThrow) {
         aimAtPile(item)
         swing()

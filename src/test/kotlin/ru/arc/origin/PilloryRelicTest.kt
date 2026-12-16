@@ -12,6 +12,29 @@ class PilloryRelicTest : StringSpec({
     val relic = PilloryRelic
     val zero = Location(null, .0, .0, .0)
 
+    "the story needs an audience, lets hits finish, and leaves quiet gaps between passages" {
+        val story = PilloryMonologue(listOf(listOf("Я не знаю,", "поймёшь ли ты меня,"), listOf("услышишь ли...")))
+        repeat(200) { story.tick { false } shouldBe null }
+        fun quiet(ticks: Int) = repeat(ticks) { story.tick { true } shouldBe null }
+        quiet(99)
+        story.tick { true } shouldBe "Я не знаю,"
+        story.interrupt()
+        quiet(199)
+        story.tick { true } shouldBe "Я не знаю,"
+        quiet(49)
+        story.tick { true } shouldBe "поймёшь ли ты меня,"
+        story.interrupt()
+        quiet(199)
+        story.tick { true } shouldBe "поймёшь ли ты меня,"
+        quiet(52)
+        story.interrupt()
+        quiet(647)
+        (1..401).mapNotNull { story.tick { true } } shouldBe listOf("услышишь ли...")
+        repeat(1200) { story.tick { false } shouldBe null }
+        (1..100).firstNotNullOf { story.tick { true } } shouldBe "Я не знаю,"
+        PilloryMonologue(emptyList()).tick { error("Disabled speech queried the world") } shouldBe null
+    }
+
     "the face, ribs and both feet accept a throw at range, with clear air over and between the legs" {
         for (yaw in listOf(-90f, 0f, 90f, 180f, 38f)) {
             val feet = Location(null, -24.38, 67.0, -4.18, yaw, 0f)

@@ -87,6 +87,26 @@ class PilloryCarryTest : StringSpec({
         }
     }
 
+    "expiry removes both views once and starts afresh on a real replacement" {
+        failOnUnsupportedMockBukkitOperation {
+            val player = PilloryCarrier(paper).also(paper.server::addPlayer)
+            val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+            val displays = mutableListOf<PacketBlockDisplay>()
+            every { renderer.spawnBlock(any(), any()) } answers {
+                mockk<PacketBlockDisplay>(relaxed = true).also(displays::add)
+            }
+            val carry = PilloryCarry(renderer)
+            carry.take(player, PilloryThrow.MANURE, 0)
+            carry.take(player, PilloryThrow.TOMATO, 1_000)
+            carry.tick(12_999)
+            carry.held(player.uniqueId) shouldBe PilloryThrow.TOMATO
+            carry.tick(13_000)
+            carry.holders.isEmpty() shouldBe true
+            carry.clear()
+            displays.forEach { verify(exactly = 1) { it.remove() } }
+        }
+    }
+
     "failed replacement removes every partial handle and keeps the old prop until cleanup" {
         failOnUnsupportedMockBukkitOperation {
             val player = PilloryCarrier(paper).also(paper.server::addPlayer)

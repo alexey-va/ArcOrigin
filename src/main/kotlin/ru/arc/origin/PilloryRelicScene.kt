@@ -17,9 +17,11 @@ internal class PilloryRelicScene(
     private val renderer: PaperPacketDisplays,
     private val at: Location,
     private val impact: PilloryImpact,
+    monologue: List<List<String>>,
 ) : AutoCloseable {
     private val scene = OriginJobScene(renderer, requireNotNull(at.world), frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
     private val marks = ArrayDeque<PilloryThrow>()
+    private val story = PilloryMonologue(monologue)
     private var title: PacketTextDisplay? = null
     private var age = -1
 
@@ -42,6 +44,7 @@ internal class PilloryRelicScene(
     }
 
     fun hit(item: PilloryThrow, at: Location) {
+        story.interrupt()
         if (marks.size == 8) marks.removeFirst()
         marks.addLast(item)
         age = 0
@@ -50,8 +53,11 @@ internal class PilloryRelicScene(
     }
 
     fun tick() {
-        if (age < 0) return
         impact.tick()
+        story.tick { at.world?.getNearbyPlayers(at, 10.0)?.isNotEmpty() == true }?.let {
+            impact.mutter(it, PilloryRelic.head(at))
+        }
+        if (age < 0) return
         when (++age) {
             in 1..PilloryRelic.DURATION -> scene.show(PilloryRelic.frame(at, age, marks))
             20 * 30 -> {
@@ -67,5 +73,41 @@ internal class PilloryRelicScene(
         title?.remove()
         title = null
         scene.close()
+    }
+}
+
+/** Play one passage at a time. The same ticker owns hit reactions, so there is no queued callback after close. */
+internal class PilloryMonologue(private val episodes: List<List<String>>) {
+    private var episode = 0
+    private var page = 0
+    private var wait = 20 * 10
+    private var speaking = 0
+
+    fun interrupt() {
+        if (speaking > 0) {
+            speaking = 0
+            wait = 20 * 10
+        } else {
+            wait = maxOf(wait, 20 * 10)
+        }
+    }
+
+    inline fun tick(nearby: () -> Boolean): String? {
+        // Advance only after the bubble finishes, so an interrupted last line can also be replayed.
+        if (speaking > 0 && --speaking == 0 && ++page == episodes[episode].size) {
+            page = 0
+            episode = (episode + 1) % episodes.size
+        }
+        if (episodes.isEmpty() || --wait > 0) return null
+        if (!nearby()) {
+            episode = 0
+            page = 0
+            wait = 20 * 5
+            return null
+        }
+        val passage = episodes[episode]
+        speaking = PILLORY_REPLY_TICKS
+        wait = if (page == passage.lastIndex) (35..55).random() * 20 else 50
+        return passage[page]
     }
 }

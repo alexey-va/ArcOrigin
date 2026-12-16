@@ -63,7 +63,7 @@ internal class PilloryCarry(private val renderer: PaperPacketDisplays) {
         fun remove() = displays.forEach(PacketBlockDisplay::remove)
     }
 
-    private class Carried(val item: PilloryThrow) {
+    private class Carried(val item: PilloryThrow, val expires: Long) {
         val parts = originPilloryItem(item)
         val hand = View()
         val camera = View()
@@ -84,10 +84,10 @@ internal class PilloryCarry(private val renderer: PaperPacketDisplays) {
 
     fun held(id: UUID): PilloryThrow? = carried[id]?.item
 
-    fun take(player: Player, item: PilloryThrow) {
+    fun take(player: Player, item: PilloryThrow, now: Long = System.currentTimeMillis()) {
         val id = player.uniqueId
         if (held(id) == item) return
-        val prop = Carried(item)
+        val prop = Carried(item, now + 12_000)
         val anchor = player.location.apply { yaw = 0f; pitch = 0f }
         try {
             for (view in listOf(prop.hand, prop.camera)) {
@@ -113,9 +113,9 @@ internal class PilloryCarry(private val renderer: PaperPacketDisplays) {
         carried.put(id, prop)?.remove()
     }
 
-    fun tick() {
+    fun tick(now: Long = System.currentTimeMillis()) {
         carried.entries.removeIf { (id, prop) ->
-            val player = Bukkit.getPlayer(id)?.takeIf(Player::isOnline)
+            val player = Bukkit.getPlayer(id)?.takeIf { it.isOnline && now < prop.expires }
             if (player == null) prop.remove() else prop.update(player)
             player == null
         }

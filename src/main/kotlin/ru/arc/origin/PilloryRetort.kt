@@ -14,6 +14,8 @@ import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.DialogTextLayout
 
+internal const val PILLORY_REPLY_TICKS = 46
+
 /** Both billboards share the notice plane so the paper and its pixel tail stay joined at any angle. */
 internal class PilloryRetort(
     private val renderer: PaperPacketDisplays,
@@ -77,7 +79,7 @@ internal class PilloryRetort(
                 pose(0, .96f - .065f * step)
                 alpha(255 - 223 * step / 4)
             }
-            46 -> close()
+            PILLORY_REPLY_TICKS -> close()
         }
     }
 
