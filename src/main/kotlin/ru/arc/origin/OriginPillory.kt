@@ -53,7 +53,7 @@ internal class OriginPillory(
     private val announce: (Player) -> Unit,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::hitLine),
+    private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::retort, settings::hitLine),
     carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
     private val moveChair: (ArmorStand, Location) -> Boolean = { carrier, destination -> carrier.teleport(destination) },
@@ -76,6 +76,7 @@ internal class OriginPillory(
     private var ticker: ScheduledTask? = null
     private var nextUpdate = 0L
     val spectators = PillorySpectators(this, visuals, carry, clock)
+    internal val hasTargets get() = settings.relic != null || notices.isNotEmpty()
 
     fun open() {
         val storage = world.persistentDataContainer
@@ -88,10 +89,17 @@ internal class OriginPillory(
             if (record != null && paused[record.id] == null) paused.save(record, now)
             storage.remove(kind.key)
         }
+        settings.relic?.let {
+            visuals.relic(it, settings.relicName)
+            showSupplies()
+        }
         for (player in Bukkit.getOnlinePlayers()) if (paused[player.uniqueId] != null) waiting += player.uniqueId
         resumeWaiting(now)
-        if (places.isNotEmpty() || waiting.isNotEmpty()) startTimer()
+        if (hasTargets || places.isNotEmpty() || waiting.isNotEmpty()) startTimer()
     }
+
+    private fun showSupplies() =
+        visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
 
     override fun active(playerId: UUID): Boolean {
         val now = clock()
@@ -264,7 +272,7 @@ internal class OriginPillory(
             if (kind != PilloryKind.CAGE && player.isSneaking) player.isSneaking = false
             if (kind.mounted && !sit(player, kind, at)) return false
             visuals.show(kind, at.clone(), player, record.stains)
-            if (notices.isEmpty()) visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
+            if (!hasTargets) showSupplies()
             val notice = renderer.spawnText(kind.noticeAnchor(at), settings.notice(record))
             notices[kind] = notice
             notice.apply {
@@ -315,7 +323,7 @@ internal class OriginPillory(
 
     private fun stopIfIdle() {
         if (waiting.isNotEmpty()) nextUpdate = 0L
-        else if (places.isEmpty()) {
+        else if (places.isEmpty() && settings.relic == null) {
             ticker?.cancel()
             ticker = null
         }
@@ -326,13 +334,14 @@ internal class OriginPillory(
         chairs.remove(kind)?.carrier?.remove()
         notice?.remove()
         visuals.hide(kind)
-        if (!moving && notices.isEmpty()) {
+        if (!moving && !hasTargets) {
             spectators.clear()
             visuals.clearSupplies()
         }
     }
 
     private fun expire(now: Long) {
+        if (places.isEmpty()) return
         for (kind in PilloryKind.entries) {
             val record = places[kind] ?: continue
             if ((incoming[kind]?.deadline ?: record.until) <= now) release(record, "timer")
@@ -358,7 +367,7 @@ internal class OriginPillory(
                     }
                 }
             }
-            if (notices.isNotEmpty()) {
+            if (hasTargets) {
                 try {
                     spectators.tick()
                     animate(PilloryKind.DUNK, PilloryDunk.DURATION)
@@ -627,7 +636,8 @@ internal class OriginPillory(
             world.persistentDataContainer.remove(record.kind.key)
         }
         waiting.clear()
-        PilloryKind.entries.forEach(::hide)
+        notices.keys.toList().forEach { hide(it, moving = true) }
+        spectators.clear()
         visuals.close()
         places.clear()
         incoming.clear()

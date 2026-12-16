@@ -32,26 +32,42 @@ internal fun PilloryKind.noticeAnchor(feet: Location): Location =
 
 internal val PilloryKind.noticeLift: Float get() = if (this == PilloryKind.STOCKS) 0f else .60f
 
+internal fun relicImpactAnchor(feet: Location) =
+    feet.clone().add(feet.direction.multiply(.15)).add(.0, 1.30, .0)
+
 /** One replaceable, camera-facing reaction. It shares the flight ticker. */
 internal class PilloryImpact(
     private val renderer: PaperPacketDisplays,
     feet: Location,
-    kind: PilloryKind,
+    kind: PilloryKind?,
+    private val retortLine: (Boolean, String?) -> String,
     private val hitLine: (PilloryThrow, String?) -> String,
 ) : AutoCloseable {
-    private val anchor = kind.impactAnchor(feet)
+    private val anchor = kind?.impactAnchor(feet) ?: relicImpactAnchor(feet)
+    private val skeleton = kind == null
     private val besideHead = kind == PilloryKind.STOCKS
+    private val reply = PilloryRetort(renderer, anchor, skeleton)
+    private var lastReply: String? = null
+    private var pending: Location? = null
+    private var reading = 0
     private var display: PacketTextDisplay? = null
     private val previous = mutableMapOf<PilloryThrow, String>()
     private var age = 0
 
-    fun show(item: PilloryThrow) {
+    fun show(item: PilloryThrow, at: Location) {
+        // A crowd can hit every five ticks. Give the first reply a chance to appear and be read.
+        if (pending != null || reading > 0) return
+        reply.close()
+        if (item == PilloryThrow.MANURE) pending = at.clone()
         val line = hitLine(item, previous[item])
         previous[item] = line
         show(line, if (item == PilloryThrow.TOMATO) 0xFF7865 else 0xFFCF70)
     }
 
-    fun splash() = show("Плюх!", 0x79DEFF)
+    fun splash() {
+        close()
+        show("Плюх!", 0x79DEFF)
+    }
 
     private fun show(line: String, color: Int) {
         val text = Component.text(line, TextColor.color(color), TextDecoration.BOLD)
@@ -68,10 +84,21 @@ internal class PilloryImpact(
     }
 
     fun tick() {
+        if (reading > 0) reading--
+        reply.tick()
         val label = display ?: return
         when (++age) {
             1 -> label.pose(3, -1.07f, .055f, 1.16f)
             4 -> label.pose(16, -1.14f, .14f, 1.06f)
+            8 -> pending?.let { at ->
+                pending = null
+                label.remove()
+                display = null
+                val line = retortLine(skeleton, lastReply)
+                lastReply = line
+                reading = 16
+                reply.say(line, at)
+            }
             in 20..23 -> label.alpha(50 * (24 - age))
             24 -> close()
         }
@@ -90,6 +117,9 @@ internal class PilloryImpact(
     }
 
     override fun close() {
+        pending = null
+        reading = 0
+        reply.close()
         display?.remove()
         display = null
     }

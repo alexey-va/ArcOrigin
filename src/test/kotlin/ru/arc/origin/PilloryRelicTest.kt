@@ -1,0 +1,78 @@
+package ru.arc.origin
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import org.bukkit.Location
+import org.bukkit.Material
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+class PilloryRelicTest : StringSpec({
+    val relic = PilloryRelic
+    val zero = Location(null, .0, .0, .0)
+
+    "the face, ribs and both feet accept a throw at range, with clear air over and between the legs" {
+        for (yaw in listOf(-90f, 0f, 90f, 180f, 38f)) {
+            val feet = Location(null, -24.38, 67.0, -4.18, yaw, 0f)
+            val copy = feet.clone()
+            val a = -Math.toRadians(yaw.toDouble())
+            fun placed(x: Double, y: Double, z: Double) =
+                feet.jobPoint().offset(x * cos(a) + z * sin(a), y, z * cos(a) - x * sin(a))
+            val parts = relic.frame(feet, 0, emptyList()).associateBy { it.key }
+            val head = relic.head(feet).jobPoint()
+            head.near(parts.getValue("eye1").at, .15) shouldBe true
+            for (point in listOf(head, parts.getValue("rib1").at, parts.getValue("foot1").at, parts.getValue("foot-1").at)) {
+                val origin = placed(.0, 1.62, 7.0)
+                val distance = checkNotNull(relic.hit(feet, origin, point - origin, 10.0))
+                (distance in 6.0..8.0) shouldBe true
+                relic.hit(feet, origin, point - origin, distance - .1) shouldBe null
+            }
+            val down = JobPoint(.0, -1.0, .0)
+            relic.hit(feet, placed(1.0, 1.6, .0), down, 2.0) shouldBe null
+            relic.hit(feet, placed(1.0, .89, 3.0), placed(1.0, .89, .0) - placed(1.0, .89, 3.0), 10.0) shouldBe null
+            relic.hit(feet, head, JobPoint(.0, .0, .0), 10.0) shouldBe null
+            feet shouldBe copy
+        }
+    }
+
+    "the jaw chatters, the chain stays on the ground and all parts reset on the last tick" {
+        val stains = PilloryThrow.entries
+        val start = relic.frame(zero, 0, stains).associateBy { it.key }
+        val hit = relic.frame(zero, 2, stains).associateBy { it.key }
+        (hit.getValue("skull").at.y - start.getValue("skull").at.y > .04) shouldBe true
+        fun gap(parts: Map<String, JobPart>) = (parts.getValue("jaw").at - parts.getValue("skull").at)
+            .let { it.dot(it) }
+        (gap(hit) > gap(start) + .025) shouldBe true
+        hit.getValue("chain") shouldBe start.getValue("chain")
+        for (t in 0..relic.DURATION) {
+            val frame = relic.frame(zero, t, stains)
+            frame.map { it.key } shouldBe start.keys.toList()
+            // Chain blocks are crossed ribbons. Their transparent cube corners are not solid.
+            for (p in frame.filter { it.material != Material.IRON_CHAIN }) {
+                val halfY = (abs(cos(p.pitch)) * p.height + abs(sin(p.pitch)) * p.depth) / 2
+                val localZ = (abs(sin(p.pitch)) * p.height + abs(cos(p.pitch)) * p.depth) / 2
+                val halfX = abs(cos(p.yaw)) * p.width / 2 + abs(sin(p.yaw)) * localZ
+                val halfZ = abs(sin(p.yaw)) * p.width / 2 + abs(cos(p.yaw)) * localZ
+                (p.at.y + halfY <= 1.15 && p.at.y - halfY >= -1e-8) shouldBe true
+                (abs(p.at.x) + halfX <= 1.38 && p.at.z - halfZ >= -.62) shouldBe true
+            }
+        }
+        relic.frame(zero, relic.DURATION, stains) shouldBe start.values.toList()
+    }
+
+    "only the latest eight hits remain, both colours visible and the eye sockets clear" {
+        val mix = List(25) { PilloryThrow.entries[it % 2] }
+        val parts = relic.frame(zero, 2, mix)
+        parts shouldBe relic.frame(zero, 2, mix.takeLast(8))
+        (parts.size <= 60) shouldBe true
+        parts.map { it.key }.distinct().size shouldBe parts.size
+        val stains = parts.filter { it.key.startsWith("stain") }
+        stains.size shouldBe 8
+        stains.map { it.material }.toSet() shouldBe setOf(Material.RED_WOOL, Material.SOUL_SOIL)
+        val eyes = parts.filter { it.key.startsWith("eye") }
+        eyes.size shouldBe 2
+        for (eye in eyes) stains.none { it.at.near(eye.at, .15) } shouldBe true
+        relic.frame(zero, 0, emptyList()).any { it.key.startsWith("stain") } shouldBe false
+    }
+})

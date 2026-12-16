@@ -32,7 +32,7 @@ internal fun originPilloryPileBounds(at: Location): OriginWorkshopAabb {
     return OriginWorkshopAabb(at.x - x, at.y, at.z - z, at.x + x, at.y + .78, at.z + z)
 }
 
-/** Either click takes a prop. A left click throws at a prisoner or at the dunk tank's target. */
+/** Either click takes a prop. A left click throws at the closest visible target. */
 internal class PillorySpectators(
     private val game: OriginPillory,
     private val visuals: OriginPilloryVisuals,
@@ -42,7 +42,8 @@ internal class PillorySpectators(
     private enum class Click { ATTACK, PICKUP, OFF_HAND }
 
     private val nextThrow = mutableMapOf<UUID, Long>()
-    private val nextHit = mutableMapOf<PilloryKind, Long>()
+    // The permanent prop has its own cooldown and never occupies a sentencing slot.
+    private val nextHit = mutableMapOf<PilloryKind?, Long>()
     private val ignoreSwing = mutableMapOf<UUID, Long>()
     private var nextCleanup = 0L
     private val piles = game.settings.piles.mapValues { originPilloryPileBounds(it.value) }
@@ -84,7 +85,7 @@ internal class PillorySpectators(
             event.isCancelled = true
             return
         }
-        if (game.sentences.isEmpty() || !near(event.player)) return
+        if (!game.hasTargets || !near(event.player)) return
         if (controls?.owns(event.player, event.attacked) == true) {
             // Let the native control receive this attack even when swapping a held prop.
             ignoreNextSwing(event.player)
@@ -102,7 +103,7 @@ internal class PillorySpectators(
     }
 
     private fun ignoreNextSwing(player: Player) {
-        if (game.sentences.isNotEmpty() && near(player)) ignoreSwing[player.uniqueId] = clock() + 120
+        if (game.hasTargets && near(player)) ignoreSwing[player.uniqueId] = clock() + 120
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -142,14 +143,14 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (event.hand != EquipmentSlot.HAND || game.sentences.isEmpty() || suppressed(event.player)) return
+        if (event.hand != EquipmentSlot.HAND || !game.hasTargets || suppressed(event.player)) return
         if (game.seated(event.player) != null) event.isCancelled = true else interact(event.player)
     }
 
     private fun interact(player: Player, click: Click = Click.ATTACK): Boolean {
-        if (game.sentences.isEmpty() || !near(player) || game.seated(player) != null) return false
+        if (!game.hasTargets || !near(player) || game.seated(player) != null) return false
         val now = clock()
-        if (game.sentences.none { game.shown(it.kind) && it.until > now }) return false
+        if (game.settings.relic == null && game.sentences.none { game.shown(it.kind) && it.until > now }) return false
         val eye = player.eyeLocation
         val ray = eye.direction
         val origin = eye.toVector()
@@ -202,6 +203,14 @@ internal class PillorySpectators(
                 board = null
             }
         }
+        game.settings.relic?.let { PilloryRelic.hit(it, from, aim, nearest) }?.let { distance ->
+            if (distance !in .8..10.0 || blocked(eye, ray, distance)) return false
+            if (cooling(player, null, now)) return true
+            val fromHand = originPilloryRelease(player)
+            carry.drop(player.uniqueId)
+            visuals.throwAtRelic(item, fromHand, eye.clone().add(ray.clone().multiply(distance)))
+            return true
+        }
         val record = selected ?: return false
         val kind = record.kind
         val target = Bukkit.getPlayer(record.id) ?: return false
@@ -212,9 +221,7 @@ internal class PillorySpectators(
         val direction = centre.toVector().subtract(origin)
         val distance = direction.length()
         if (distance !in .8..10.0 || blocked(eye, ray, nearest) || blocked(eye, direction, distance)) return false
-        if ((nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[kind] ?: 0L) > now) return true
-        nextThrow[player.uniqueId] = now + 1200
-        nextHit[kind] = now + 250
+        if (cooling(player, kind, now)) return true
         val fromHand = originPilloryRelease(player)
         carry.drop(player.uniqueId)
         if (hitBoard) {
@@ -227,14 +234,21 @@ internal class PillorySpectators(
         return true
     }
 
+    private fun cooling(player: Player, kind: PilloryKind?, now: Long): Boolean {
+        if ((nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[kind] ?: 0L) > now) return true
+        nextThrow[player.uniqueId] = now + 1200
+        nextHit[kind] = now + 250
+        return false
+    }
+
     private fun blocked(eye: Location, ray: Vector, distance: Double) =
         game.world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, true) != null
 
     fun tick() {
         val now = clock()
         if (now >= nextControls) {
-            nextControls = now + 100
             updateControls()
+            nextControls = now + if (viewers.isEmpty()) 400 else 100
         }
         if (now >= nextCleanup) {
             nextCleanup = now + 500

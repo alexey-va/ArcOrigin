@@ -5,6 +5,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.entity.Player
@@ -173,7 +175,7 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
-    "each impact counts and speaks once even at the stain limit, then the last quip fades" {
+    "each hit counts at the stain limit, simultaneous manure hits share one readable reply" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val world = paper.addSimpleWorld("square")
@@ -188,7 +190,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     mockk<PacketTextDisplay>(relaxed = true).also(labels::add)
                 }
                 val said = mutableListOf<Pair<PilloryThrow, String?>>()
-                val visuals = OriginPilloryVisuals(renderer) { item, previous ->
+                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { item, previous ->
                     said += item to previous
                     item.name
                 }
@@ -211,26 +213,114 @@ class OriginPilloryVisualsTest : StringSpec({
                 val label = labels.single()
                 verify { label.viewRange = 48f / 64f }
                 verify { label.transformation = match { it.translation.x == 0f } }
+                repeat(24) { tick() }
+                labels.size shouldBe 3
+                verify(exactly = 1) { label.remove() }
                 visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit)
                 repeat(duration) { tick() }
                 val mixed = full + PilloryThrow.TOMATO
                 hits shouldBe listOf(full, mixed)
                 said shouldBe listOf(mud to null, PilloryThrow.TOMATO to null)
-                labels.size shouldBe 1
-                verify(exactly = 1) { label.text(any()) }
+                labels.size shouldBe 4
+                val tomato = labels.last()
                 repeat(23) { tick() }
-                verify { label.textOpacity = 50.toByte() }
-                verify(exactly = 0) { label.remove() }
+                verify { tomato.textOpacity = 50.toByte() }
+                verify(exactly = 0) { tomato.remove() }
                 tick()
-                verify(exactly = 1) { label.remove() }
+                verify(exactly = 1) { tomato.remove() }
                 repeat(2) { visuals.throwAt(kind, mud, hand, hit) }
                 repeat(duration + 9) { tick() }
                 hits shouldBe listOf(full, mixed, mixed, mixed)
-                labels.size shouldBe 2
-                said.drop(2) shouldBe List(2) { mud to mud.name }
+                labels.size shouldBe 7
+                said.drop(2) shouldBe listOf(mud to mud.name)
                 visuals.hide(kind)
                 visuals.close()
                 labels.forEach { verify(exactly = 1) { it.remove() } }
+            }
+        }
+    }
+
+    "only manure draws a delayed reply, and the skeleton never counts as a prisoner hit" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val feet = Location(paper.addSimpleWorld("square"), -25.0, 68.0, 1.0, -90f, 0f)
+                val head = PilloryRelic.head(feet)
+                val hand = head.clone().add(4.0, .0, .0)
+                val mud = PilloryThrow.MANURE
+                val duration = OriginPilloryMotion(mud, hand.jobPoint(), head.jobPoint()).hitTick
+                val live = mutableSetOf<Int>()
+                val renderer = trackingPilloryRenderer(live)
+                fun plain(text: Component) = PlainTextComponentSerializer.plainText().serialize(text).trim()
+                val labels = mutableMapOf<PacketTextDisplay, String>()
+                every { renderer.spawnText(any(), any()) } answers {
+                    val display = mockk<PacketTextDisplay>(relaxed = true)
+                    labels[display] = plain(secondArg())
+                    every { display.text(any()) } answers { labels[display] = plain(firstArg()) }
+                    every { display.remove() } answers { check(labels.remove(display) != null) }
+                    display
+                }
+                val replies = mutableListOf<Pair<Boolean, String?>>()
+                val visuals = OriginPilloryVisuals(renderer, { bones, previous ->
+                    replies += bones to previous
+                    if (bones) "Я уже умер!" else "Я вам покажу!"
+                }) { item, _ -> if (item == mud) "Хлюп!" else "Получай!" }
+                val hits = mutableListOf<Pair<PilloryKind, List<PilloryThrow>>>()
+                fun tick() = visuals.tick { kind, stains -> hits += kind to stains }
+
+                visuals.relic(feet, "addscoren")
+                val idle = labels.toMap()
+                idle.values.any { "addscoren" in it } shouldBe true
+                fun reactions() = (labels - idle.keys).values.toList()
+                val clean = live.toSet()
+                visuals.throwAtRelic(mud, hand, head)
+                repeat(duration - 1) { tick() }
+                labels shouldBe idle
+                tick()
+                reactions() shouldBe listOf("Хлюп!")
+                repeat(7) { tick() }
+                reactions() shouldBe listOf("Хлюп!")
+                replies.size shouldBe 0
+                tick()
+                reactions() shouldBe listOf("Я уже умер!", "▼")
+                replies shouldBe listOf(true to null)
+                hits.size shouldBe 0
+                tick()
+                (live - clean).size shouldBe 1
+
+                val player = feet.clone().add(.0, .0, 4.0)
+                val body = player.clone().add(.32, 1.31, .0)
+                visuals.show(PilloryKind.CAGE, player, pilloryPrisoner(player))
+                visuals.throwAt(PilloryKind.CAGE, mud, body.clone().add(4.0, .0, .0), body)
+                repeat(duration) { tick() }
+                reactions() shouldBe listOf("Я уже умер!", "▼", "Хлюп!")
+                repeat(8) { tick() }
+                reactions() shouldBe listOf("Я уже умер!", "▼", "Я вам покажу!", "▼")
+                replies shouldBe listOf(true to null, false to null)
+                repeat(45) { tick() }
+                reactions() shouldBe listOf("Я вам покажу!", "▼")
+                tick()
+                labels shouldBe idle
+
+                visuals.throwAtRelic(PilloryThrow.TOMATO, hand, head)
+                repeat(duration) { tick() }
+                reactions() shouldBe listOf("Получай!")
+                repeat(8) { tick() }
+                reactions() shouldBe listOf("Получай!")
+                repeat(16) { tick() }
+                replies shouldBe listOf(true to null, false to null)
+                hits shouldBe listOf(PilloryKind.CAGE to listOf(mud))
+                labels shouldBe idle
+
+                visuals.hide(PilloryKind.CAGE)
+                repeat(30 * 20 - 24 - 1) { tick() }
+                (live - clean).size shouldBe 2
+                tick()
+                live shouldBe clean
+                labels shouldBe idle
+                visuals.throwAtRelic(mud, hand, head)
+                repeat(2) { visuals.close() }
+                labels.size shouldBe 0
+                live.size shouldBe 0
             }
         }
     }
@@ -246,7 +336,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     val item = PilloryThrow.TOMATO
                     val contact = OriginPilloryMotion(item, hand.jobPoint(), start.jobPoint()).hitTick
                     val renderer = trackingPilloryRenderer(mutableSetOf())
-                    val visuals = OriginPilloryVisuals(renderer) { _, _ -> "Получай!" }
+                    val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { _, _ -> "Получай!" }
                     visuals.show(kind, feet, pilloryPrisoner(feet))
                     val fruit = mockk<PacketBlockDisplay>(relaxed = true)
                     every { renderer.spawnBlock(match { it.distanceSquared(hand) < 1e-8 }, any()) } returns fruit
@@ -277,7 +367,9 @@ class OriginPilloryVisualsTest : StringSpec({
                 val renderer = trackingPilloryRenderer(live)
                 val splash = mockk<PacketTextDisplay>(relaxed = true)
                 every { renderer.spawnText(any(), any()) } returns splash
-                val visuals = OriginPilloryVisuals(renderer) { _, _ -> error("Board hit triggered a body quip") }
+                val visuals = OriginPilloryVisuals(renderer, { _, _ -> error("Board hit provoked a reply") }) { _, _ ->
+                    error("Board hit triggered a body quip")
+                }
                 fun tick() = visuals.tick { _, _ -> error("Board hit counted as a body hit") }
                 var hits = 0
                 visuals.show(kind, feet, pilloryPrisoner(feet))
@@ -323,7 +415,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val world = paper.addSimpleWorld("square")
                 val live = mutableSetOf<Int>()
                 val renderer = trackingPilloryRenderer(live)
-                val visuals = OriginPilloryVisuals(renderer) { item, _ -> item.name }
+                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { item, _ -> item.name }
                 val tomatoes = Location(world, 17.5, 67.0, 22.5)
                 val manure = Location(world, 13.5, 67.0, 22.5)
                 val cage = Location(world, 15.5, 67.0, 25.5)
@@ -454,7 +546,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 verify(exactly = 5) { head.transformation = any() }
                 verify(exactly = 2) { fixed.transformation = any() }
                 marks.close()
-                val visuals = OriginPilloryVisuals(renderer) { item, _ -> item.name }
+                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { item, _ -> item.name }
                 val frameSize = originPilloryFrame(kind, at).size
                 visuals.show(kind, at, pilloryPrisoner(at), saved)
                 displays.size shouldBe frameSize + 2 * total

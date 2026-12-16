@@ -87,10 +87,10 @@ class OriginPilloryTest : StringSpec({
             f.game.active(record.id) shouldBe true
             f.step(1)
             f.game.sentences.size shouldBe 0
-            f.scheduler.timerCount() shouldBe 0
+            f.scheduler.timerCount() shouldBe 1
             f.target.location shouldBe f.settings.exit
             f.world.persistentDataContainer.has(record.kind.key) shouldBe false
-            verify(exactly = 1) { f.visuals.clearSupplies() }
+            verify(exactly = 0) { f.visuals.clearSupplies() }
         }
     }
 
@@ -101,6 +101,14 @@ class OriginPilloryTest : StringSpec({
             repeat(40) {
                 val next = f.settings.hitLine(item, phrase)
                 (next != phrase && next.length <= 12) shouldBe true
+                phrase = next
+            }
+        }
+        for (skeleton in listOf(false, true)) {
+            var phrase = f.settings.retort(skeleton, null)
+            repeat(40) {
+                val next = f.settings.retort(skeleton, phrase)
+                (next != phrase && next.length <= 23) shouldBe true
                 phrase = next
             }
         }
@@ -195,7 +203,7 @@ class OriginPilloryTest : StringSpec({
         f.assign("stocks", "Флуд") shouldContain "площадку"
         f.game.sentences.size shouldBe 0
         f.announcements.size shouldBe 0
-        f.scheduler.timerCount() shouldBe 0
+        f.scheduler.timerCount() shouldBe 1
     }
 
     "a failed hanging scene clears the mount and restores the original position and pose" {
@@ -210,7 +218,7 @@ class OriginPilloryTest : StringSpec({
             f.target.vehicle shouldBe null
             f.game.sentences.size shouldBe 0
             f.announcements.size shouldBe 0
-            f.scheduler.timerCount() shouldBe 0
+            f.scheduler.timerCount() shouldBe 1
         }
     }
 
@@ -270,7 +278,7 @@ class OriginPilloryTest : StringSpec({
         f.restart()
         storage.has(old.kind.key) shouldBe false
         f.game.sentences.isEmpty() shouldBe true
-        f.scheduler.timerCount() shouldBe 0
+        f.scheduler.timerCount() shouldBe 1
         f.step(20_000)
         f.join()
         f.game.seated(f.target) shouldBe old.copy(until = f.now + 12_345)
@@ -502,7 +510,7 @@ class OriginPilloryTest : StringSpec({
             f.release()
             f.game.moving(kind) shouldBe false
             f.target.vehicle shouldBe null
-            f.scheduler.timerCount() shouldBe 0
+            f.scheduler.timerCount() shouldBe 1
         }
     }
 
@@ -637,6 +645,92 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
+    "addscoren accepts both props in Creative and Survival with all three prisoner bays empty" {
+        failOnUnsupportedMockBukkitOperation {
+            val feet = checkNotNull(f.settings.relic)
+            f.settings.relicName shouldBe "addscoren"
+            val head = PilloryRelic.head(feet)
+            verify(exactly = 1) { f.visuals.relic(feet, "addscoren") }
+            verify(exactly = 1) { f.visuals.supplies(any(), any()) }
+            f.scheduler.timerCount() shouldBe 1
+            val inventory = f.viewer.inventory.contents.toList()
+            for ((index, mode) in listOf(GameMode.CREATIVE, GameMode.SURVIVAL).withIndex()) {
+                f.viewer.gameMode = mode
+                for (item in PilloryThrow.entries) {
+                    f.viewer.inventory.itemInMainHand.type.isAir shouldBe true
+                    f.take(item)
+                    f.viewer.inventory.itemInMainHand.type.isAir shouldBe true
+                    f.aim(head)
+                    f.swing()
+                    f.carry.held(f.viewer.uniqueId) shouldBe null
+                    verify(exactly = index + 1) { f.visuals.throwAtRelic(item, any(), any()) }
+                    f.viewer.inventory.contents.toList() shouldBe inventory
+                    f.step(1500)
+                }
+            }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(atLeast = 1) { f.visuals.tick(any()) }
+            f.game.sentences.isEmpty() shouldBe true
+            f.list() shouldContain "свободны"
+            f.announcements.isEmpty() shouldBe true
+        }
+    }
+
+    "a miss or wall keeps the prop and hitting the relic never hits a nearby prisoner" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            val prisoner = f.game.sentences.single()
+            val health = f.target.health
+            f.take(PilloryThrow.TOMATO)
+            f.aim(f.settings.exit.clone().add(3.0, 5.0, .0))
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.TOMATO
+            f.aim(PilloryRelic.head(checkNotNull(f.settings.relic)))
+            f.world.obstruction = RayTraceResult(f.viewer.eyeLocation.toVector())
+            f.swing()
+            f.carry.held(f.viewer.uniqueId) shouldBe PilloryThrow.TOMATO
+            verify(exactly = 0) { f.visuals.throwAtRelic(any(), any(), any()) }
+            f.world.obstruction = null
+            f.swing()
+            verify(exactly = 1) { f.visuals.throwAtRelic(PilloryThrow.TOMATO, any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            f.step(1500)
+            f.game.sentences.single() shouldBe prisoner
+            f.target.health shouldBe health
+            f.take(PilloryThrow.MANURE)
+            f.aimAtTarget()
+            f.swing()
+            verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any()) }
+            f.hit(listOf(PilloryThrow.MANURE))
+            f.game.sentences.single().until shouldBe prisoner.until - 1000
+            f.target.health shouldBe health - 1.0
+        }
+    }
+
+    "release and disconnect leave addscoren and both piles active until shutdown" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            f.release()
+            f.take(PilloryThrow.TOMATO)
+            f.assign("cage", "Спам")
+            f.quit()
+            f.game.sentences.isEmpty() shouldBe true
+            f.aim(PilloryRelic.head(checkNotNull(f.settings.relic)))
+            f.swing()
+            verify(exactly = 1) { f.visuals.throwAtRelic(PilloryThrow.TOMATO, any(), any()) }
+            verify(exactly = 1) { f.visuals.relic(any(), any()) }
+            verify(exactly = 1) { f.visuals.supplies(any(), any()) }
+            verify(exactly = 0) { f.visuals.clearSupplies() }
+            verify(exactly = 0) { f.visuals.close() }
+            f.scheduler.timerCount() shouldBe 1
+            f.take(PilloryThrow.MANURE)
+            f.game.close()
+            verify(exactly = 1) { f.visuals.close() }
+            f.scheduler.timerCount() shouldBe 0
+            f.carry.held(f.viewer.uniqueId) shouldBe null
+        }
+    }
+
     "right clicking either pile takes once and cannot throw toward a player, including the follow-up swing" {
         failOnUnsupportedMockBukkitOperation {
             f.assign("stocks", "Флуд")
@@ -721,8 +815,11 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
-    "solid blocks, distance and the last prisoner leaving prevent carrying props off site" {
+    "without a configured relic, solid blocks, distance and the last prisoner leaving prevent carrying props off site" {
         failOnUnsupportedMockBukkitOperation {
+            f.restart(withoutRelic = true)
+            f.settings.relic shouldBe null
+            f.scheduler.timerCount() shouldBe 0
             f.assign("stocks", "Кража") shouldContain "5:00"
             val id = f.viewer.uniqueId
             f.aimAtPile(PilloryThrow.TOMATO)
@@ -751,6 +848,8 @@ class OriginPilloryTest : StringSpec({
             f.carry.held(id) shouldBe PilloryThrow.MANURE
             f.release()
             f.carry.held(id) shouldBe null
+            f.scheduler.timerCount() shouldBe 0
+            verify(exactly = 1) { f.visuals.clearSupplies() }
         }
     }
 })
@@ -771,12 +870,16 @@ private class PilloryFixture : AutoCloseable {
         override fun getHeight() = if (isSneaking) 1.5 else 1.8
         override fun getMainHand() = MainHand.RIGHT
     }.also(paper.server::addPlayer)
-    val settings = Files.createTempFile("pillory", ".yml").let { path ->
+    private fun loadSettings(withoutRelic: Boolean = false) = Files.createTempFile("pillory", ".yml").let { path ->
         try {
-            javaClass.getResourceAsStream("/modules/origin-pillory.yml")!!.use { Files.write(path, it.readBytes()) }
+            val yaml = checkNotNull(javaClass.getResource("/modules/origin-pillory.yml")).readText()
+            Files.writeString(path, if (withoutRelic) yaml.lineSequence()
+                .filterNot { it.startsWith("relic:") || it.startsWith("relic-name:") }.joinToString("\n") else yaml)
             PillorySettings(Config(path.parent, path.fileName.toString()), world)
         } finally { Files.deleteIfExists(path) }
     }
+    var settings = loadSettings()
+        private set
     val scheduler = TestTaskScheduler()
     var now = 1_800_000_000_000L
     val notices = mutableListOf<String>()
@@ -787,7 +890,7 @@ private class PilloryFixture : AutoCloseable {
     val carry = PilloryCarry(renderer)
 
     init {
-        for (at in settings.feet.values + settings.piles.values + settings.exit) {
+        for (at in settings.feet.values + settings.piles.values + settings.exit + listOfNotNull(settings.relic)) {
             world.getChunkAt(at.blockX shr 4, at.blockZ shr 4)
             at.block.getRelative(BlockFace.DOWN).type = Material.GRANITE
         }
@@ -831,8 +934,9 @@ private class PilloryFixture : AutoCloseable {
         game.onJoin(mockk<PlayerJoinEvent> { every { player } returns target })
         scheduler.tick(2)
     }
-    fun restart() {
+    fun restart(withoutRelic: Boolean = false) {
         game.close()
+        if (withoutRelic) settings = loadSettings(withoutRelic = true)
         game = createGame()
     }
     fun plain(text: Component) = PlainTextComponentSerializer.plainText().serialize(text)

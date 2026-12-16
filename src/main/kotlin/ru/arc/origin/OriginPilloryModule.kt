@@ -92,6 +92,8 @@ internal class PillorySettings(source: Config, world: World) {
 
     val feet = PilloryKind.bays.associateWith { point(source, it.id, world) }
     val piles = PilloryThrow.entries.associateWith { point(source, it.name.lowercase(), world) }
+    val relic = source.string("relic", "").takeIf { it.isNotBlank() }?.let { point(source, "relic", world) }
+    val relicName = source.string("relic-name", "addscoren").also { require(NetworkPlayerName.parseOrNull(it) != null) }
     val exit = point(source, "exit", world).apply { yaw = Location.normalizeYaw(yaw + 180f) }
     private val openers = source.stringListOrNull("openers").orEmpty().distinct()
     private val hits = PilloryThrow.entries.associateWith { item ->
@@ -105,11 +107,22 @@ internal class PillorySettings(source: Config, world: World) {
         return if (previous == null || lines.size == 1) lines.first() else lines.filterNot { it == previous }.random()
     }
 
+    private fun replies(source: Config, key: String, fallback: String) = source.stringListOrNull(key).orEmpty()
+        .distinct().filter { it.length <= 23 && validPilloryText(it) }.ifEmpty { listOf(fallback) }
+
+    private val prisoners = replies(source, "retort-prisoner", "Я вам ещё покажу!")
+    private val bones = replies(source, "retort-relic", "Я сдох, а вы всё тут?!")
+
+    fun retort(skeleton: Boolean, previous: String?): String {
+        val lines = if (skeleton) bones else prisoners
+        return if (lines.size == 1) lines.first() else lines.filterNot { it == previous }.random()
+    }
+
     init {
         require(feet.values.all { at ->
             at.distanceSquared(exit) >= 4 && feet.values.all { it === at || at.distanceSquared(it) >= 16 }
         }) { "Leave four blocks between pillories and two blocks to the exit" }
-        val props = feet.values + piles.values + exit
+        val props = feet.values + piles.values + exit + listOfNotNull(relic)
         require(props.all { at -> props.all { it === at || at.distanceSquared(it) >= 4 } }) {
             "Leave two blocks between fixtures, supplies and the exit"
         }

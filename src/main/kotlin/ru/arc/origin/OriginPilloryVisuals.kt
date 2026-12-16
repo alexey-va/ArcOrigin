@@ -11,10 +11,11 @@ internal const val PILLORY_VIEW_RANGE = 48f / 64f
 /** Each fixture reuses a single scene. Each throw owns only its transient packet displays. */
 internal class OriginPilloryVisuals(
     private val renderer: PaperPacketDisplays,
+    private val retortLine: (Boolean, String?) -> String,
     private val hitLine: (PilloryThrow, String?) -> String,
 ) : AutoCloseable {
     private class Flight(
-        val kind: PilloryKind,
+        val kind: PilloryKind?,
         val motion: OriginPilloryMotion,
         val impact: Location,
         val scene: OriginJobScene,
@@ -27,6 +28,15 @@ internal class OriginPilloryVisuals(
     private val frames = mutableMapOf<PilloryKind, Frame>()
     private val flights = mutableListOf<Flight>()
     private var piles: OriginJobScene? = null
+    private var relic: PilloryRelicScene? = null
+
+    fun relic(feet: Location, name: String) {
+        check(relic == null)
+        val impact = PilloryImpact(renderer, feet, null, retortLine, hitLine)
+        val prop = PilloryRelicScene(renderer, feet.clone(), impact)
+        relic = prop
+        prop.open(name)
+    }
 
     fun supplies(tomatoes: Location, manure: Location) {
         val scene = piles ?: OriginJobScene(renderer, requireNotNull(tomatoes.world), frameTicks = 0, displayRange = PILLORY_VIEW_RANGE)
@@ -46,7 +56,7 @@ internal class OriginPilloryVisuals(
             displayRange = PILLORY_VIEW_RANGE)
         frame.render(originPilloryFrame(kind, feet))
         val marks = OriginPilloryStains(renderer, kind, feet.clone(), player)
-        frames[kind] = Frame(frame, marks, PilloryImpact(renderer, feet, kind, hitLine))
+        frames[kind] = Frame(frame, marks, PilloryImpact(renderer, feet, kind, retortLine, hitLine))
         try {
             stains.forEach { marks.add(it) }
         } catch (failure: Exception) {
@@ -92,15 +102,20 @@ internal class OriginPilloryVisuals(
         launch(kind, item, from, impact, null)
     }
 
+    fun throwAtRelic(item: PilloryThrow, from: Location, impact: Location) {
+        launch(null, item, from, impact, null)
+    }
+
     fun boardPending() = flights.any { it.boardHit != null && it.age < it.motion.hitTick }
 
     fun throwAtBoard(from: Location, impact: Location, onHit: () -> Unit) {
         launch(PilloryKind.DUNK, PilloryThrow.TOMATO, from, impact, onHit)
     }
 
-    private fun launch(kind: PilloryKind, item: PilloryThrow, from: Location, impact: Location, boardHit: (() -> Unit)?) {
+    private fun launch(kind: PilloryKind?, item: PilloryThrow, from: Location, impact: Location, boardHit: (() -> Unit)?) {
         val world = from.world ?: return
-        if (kind !in frames || world != impact.world) return
+        val present = if (kind == null) relic != null else kind in frames
+        if (!present || world != impact.world) return
         val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
         val scene = OriginJobScene(renderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
         scene.render(motion.frame(0))
@@ -109,6 +124,7 @@ internal class OriginPilloryVisuals(
     }
 
     fun tick(onHit: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
+        relic?.tick()
         frames.values.forEach {
             it.impact.tick()
             it.stains.tick()
@@ -122,13 +138,16 @@ internal class OriginPilloryVisuals(
             }
             flight.scene.render(frame)
             if (flight.age == flight.motion.hitTick) {
-                frames[flight.kind]?.let { target ->
+                val kind = flight.kind
+                if (kind == null) {
+                    relic?.hit(flight.motion.item, flight.impact)
+                } else frames[kind]?.let { target ->
                     if (flight.boardHit != null) {
                         flight.boardHit.invoke()
                     } else {
                         val stains = target.stains.add(flight.motion.item) ?: target.stains.snapshot()
-                        onHit(flight.kind, stains)
-                        target.impact.show(flight.motion.item)
+                        onHit(kind, stains)
+                        target.impact.show(flight.motion.item, flight.impact)
                     }
                 }
                 val at = flight.impact
@@ -155,6 +174,9 @@ internal class OriginPilloryVisuals(
     }
 
     override fun close() {
+        clearFlights()
+        relic?.close()
+        relic = null
         clearSupplies()
         PilloryKind.entries.forEach(::hide)
     }

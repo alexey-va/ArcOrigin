@@ -4,7 +4,7 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.106`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.107`
 - Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
@@ -58,9 +58,16 @@ rider also turns the seat through one complete revolution.
 The player's name sits above a meter that fills in 12 manure hits.
 Six tomato stains fit separately. Each hit removes one second and half a heart,
 including hits at the stain limit. A hit never lowers health below half a heart.
-An impact briefly shows one floating quip, even when the meter is full.
-It appears beside the stocks or between the cage roof and the offence.
-Removing the last visible fixture clears the piles, held props and flights.
+An impact briefly shows a floating quip, even when the meter is full.
+After a manure hit, a speech bubble replaces the quip after eight ticks.
+Nearby players hear a short grumble. No message goes to chat.
+
+The optional `relic` position keeps the two piles and a reclining skeleton
+beside the stage available even when all seats are empty. `relic-name` is
+display text only. The prop occupies no bay and never resolves a player account.
+Aim at its bones to make the skull move. It keeps the latest eight splats
+until 30 seconds pass without another hit. Without `relic`, the last prisoner
+leaving clears the piles, held props and flights.
 
 ## Controlled NPC movement
 

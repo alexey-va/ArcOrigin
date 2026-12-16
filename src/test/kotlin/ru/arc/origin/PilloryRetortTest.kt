@@ -1,0 +1,81 @@
+package ru.arc.origin
+
+import io.kotest.core.spec.style.StringSpec
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
+import org.bukkit.Color
+import org.bukkit.Location
+import org.bukkit.Sound
+import org.bukkit.World
+import ru.arc.paper.display.PacketTextDisplay
+import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.testing.MockBukkitTestRuntime
+
+class PilloryRetortTest : StringSpec({
+    lateinit var paper: MockBukkitTestRuntime
+    beforeEach { paper = MockBukkitTestRuntime.open() }
+    afterEach { paper.close() }
+
+    "a wide Cyrillic line fits one billboard and its tail fades and leaves with it" {
+        with(RetortStage(skeleton = false)) {
+            bubble.say("Щ".repeat(23), mouth)
+            bubble.tick()
+            // 23 wide bold glyphs, two spaces and the two edges of the paper.
+            verify { body.transformation = match { it.translation.y == .154f && it.scale.x * 242 in 147.99f..148.01f } }
+            verify { body.lineWidth = 512 }
+            verify { renderer.spawnText(anchor, Component.text("▼", TextColor.color(0xFFF0C5))) }
+            verify { tail.backgroundColor = Color.fromARGB(0) }
+            verify(exactly = 1) { world.playSound(mouth, any<Sound>(), any<Float>(), any<Float>()) }
+            repeat(44) { bubble.tick() }
+            verify { tail.transformation = match { it.translation.x == -.10f } }
+            for (part in listOf(body, tail)) {
+                verify { part.textOpacity = 32.toByte() }
+                verify(exactly = 0) { part.remove() }
+            }
+            bubble.tick()
+            bubble.close()
+            for (part in listOf(body, tail)) verify(exactly = 1) { part.remove() }
+        }
+    }
+
+    "replacing a fading skeleton reply restores the same two displays without doubling the voice or rattle" {
+        with(RetortStage(skeleton = true)) {
+            bubble.say("Я сдох, а вы всё тут?!", mouth)
+            repeat(44) { bubble.tick() }
+            verify { tail.transformation = match { it.translation.x == -.72f } }
+            verify { body.interpolationDuration = 0 }
+            verify { body.backgroundColor = Color.fromARGB(88, 224, 242, 241) }
+            verify { tail.textOpacity = 88.toByte() }
+            bubble.say("Хватит!", mouth)
+            repeat(5) { bubble.tick() }
+            verify(exactly = 2) { renderer.spawnText(anchor, any()) }
+            verify(exactly = 1) { body.text(any()) }
+            verify { tail.transformation = match { it.translation.x in -.4f..-.2f } }
+            verify { body.transformation = match { it.scale.y == 1.16f && it.translation.y + .3f * it.scale.y < .52f } }
+            verify(exactly = 2) { world.playSound(mouth, any<Sound>(), any<Float>(), any<Float>()) }
+            verify(exactly = 1) { world.playSound(mouth, Sound.ENTITY_SKELETON_AMBIENT, any<Float>(), any<Float>()) }
+            for (part in listOf(body, tail)) {
+                verify(exactly = 2) { part.textOpacity = 255.toByte() }
+                verify(exactly = 0) { part.remove() }
+            }
+            bubble.close()
+            repeat(46) { bubble.tick() }
+            for (part in listOf(body, tail)) verify(exactly = 1) { part.remove() }
+        }
+    }
+})
+
+private class RetortStage(skeleton: Boolean) {
+    val world = mockk<World>(relaxed = true)
+    val mouth = Location(world, -27.0, 69.5, 1.0)
+    val anchor = mouth.clone().add(.0, 1.1, .0)
+    val body = mockk<PacketTextDisplay>(relaxed = true)
+    val tail = mockk<PacketTextDisplay>(relaxed = true)
+    val renderer = mockk<PaperPacketDisplays> {
+        every { spawnText(anchor, any()) } returnsMany listOf(body, tail)
+    }
+    val bubble = PilloryRetort(renderer, anchor, skeleton)
+}

@@ -1,0 +1,107 @@
+package ru.arc.origin
+
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
+import org.bukkit.Color
+import org.bukkit.Location
+import org.bukkit.Sound
+import org.bukkit.entity.Display
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import ru.arc.paper.display.PacketTextDisplay
+import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.DialogTextLayout
+
+/** Both billboards share the notice plane so the paper and its pixel tail stay joined at any angle. */
+internal class PilloryRetort(
+    private val renderer: PaperPacketDisplays,
+    private val anchor: Location,
+    private val skeleton: Boolean,
+) : AutoCloseable {
+    private val paper = if (skeleton) 0xE0F2F1 else 0xFFF0C5
+    private val ink = TextColor.color(if (skeleton) 0x172932 else 0x341E17)
+    private var body: PacketTextDisplay? = null
+    private var tail: PacketTextDisplay? = null
+    private var size = 1f
+    private var tailX = -.10f
+    private var age = 0
+    private var voice = 0
+
+    fun say(line: String, soundAt: Location) {
+        val text = Component.text(" $line ", ink, TextDecoration.BOLD)
+        // TextDisplay adds a pixel on either side. At 40 px/block, 148 px leaves room between stations.
+        val width = DialogTextLayout.naturalWidth(text) ?: (line.length + 2) * 12
+        size = minOf(1.16f, 148f / (width + 2))
+        // The reclining skeleton's skull is left of centre. Keep the tail on the paper even for a short reply.
+        if (skeleton) tailX = -minOf(.72f, (width + 2) * size / 40f * .20f)
+        val fresh = body == null
+        if (fresh) {
+            body = label(text)
+            tail = label(Component.text("▼", TextColor.color(paper))).apply { backgroundColor = Color.fromARGB(0) }
+        } else {
+            body?.text(text)
+        }
+        age = 0
+        pose(0, .64f)
+        alpha(255)
+        if (fresh) grumble(soundAt)
+    }
+
+    private fun label(text: Component) = renderer.spawnText(anchor, text).apply {
+        billboard = Display.Billboard.CENTER
+        lineWidth = 512
+        viewRange = PILLORY_VIEW_RANGE
+        brightness = Display.Brightness(15, 15)
+    }
+
+    private fun grumble(at: Location) {
+        val world = at.world ?: return
+        if (skeleton) world.playSound(at, Sound.ENTITY_SKELETON_AMBIENT, .3f, 1.24f)
+        when (voice++ % 3) {
+            0 -> world.playSound(at, Sound.ENTITY_VILLAGER_NO, .39f, 1.24f)
+            1 -> world.playSound(at, Sound.ENTITY_PILLAGER_AMBIENT, .32f, 1.38f)
+            else -> world.playSound(at, Sound.ENTITY_VILLAGER_AMBIENT, .37f, .91f)
+        }
+    }
+
+    fun tick() {
+        if (body == null) return
+        when (++age) {
+            1 -> pose(3, 1f)
+            4 -> pose(3, .96f)
+            in 42..45 -> {
+                // Vanilla interpolates text opacity as a signed byte (-1 to 32), unlike the paper's ARGB.
+                val step = age - 41
+                pose(0, .96f - .065f * step)
+                alpha(255 - 223 * step / 4)
+            }
+            46 -> close()
+        }
+    }
+
+    private fun alpha(value: Int) {
+        body?.textOpacity = value.toByte()
+        body?.backgroundColor = Color.fromARGB((value shl 24) or paper)
+        tail?.textOpacity = value.toByte()
+    }
+
+    private fun pose(ticks: Int, scale: Float) {
+        fun PacketTextDisplay.move(offset: Vector3f, stretch: Vector3f) {
+            interpolationDelay = -1
+            interpolationDuration = ticks
+            transformation = Transformation(offset, Quaternionf(), stretch.mul(scale), Quaternionf())
+        }
+        body?.move(Vector3f(0f, .154f * scale, 0f), Vector3f(size))
+        // Vanilla's five-pixel-wide triangle overlaps the bottom of the paper by 0.016 blocks.
+        tail?.move(Vector3f(tailX * scale, -.021f * scale, -.004f), Vector3f(1.72f, .85f, 1f))
+    }
+
+    override fun close() {
+        body?.remove()
+        tail?.remove()
+        body = null
+        tail = null
+    }
+}
