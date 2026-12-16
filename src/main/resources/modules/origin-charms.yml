@@ -5,8 +5,8 @@ world: rc_origin_spawn
 hall:
   min: '40.90,70.82,-38.99'
   max: '51.25,72.85,-26.02'
-  table: '47.60,71.00,-38.30'
-  reach: 3.75
+  table: '46.85,71.00,-38.18'
+  reach: 4.0
 timing:
   frame-ticks: 2
   transfer-ticks: 20

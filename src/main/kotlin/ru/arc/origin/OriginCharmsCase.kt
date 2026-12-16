@@ -152,7 +152,7 @@ internal class OriginCharmsCase(
         if (stage == CharmStage.DELIVERED && elapsed >= 12) return@buildList
         val leaving = if (stage == CharmStage.DELIVERED) elapsed / 12.0 else .0
         val ready = stage == CharmStage.HANDOVER || stage == CharmStage.DELIVERED
-        add(JobPart("item", move(bench.work, bench.output, leaving, .17), order.material, .54 * (1 - leaving),
+        add(JobPart("item", move(bench.work, bench.output, leaving, .21), order.material, .736 * (1 - leaving),
             fixed = true, pitch = OriginCharmsBench.MAT_PITCH, item = if (ready) order.finishedStack else null,
             glow = if (stage == CharmStage.HANDOVER) 0xf1c0ff else null,
             target = if (stage == CharmStage.HANDOVER) CHARM_ITEM else null))

@@ -65,11 +65,12 @@ internal data class JobPart(
         if (label != null) {
             // Thin independent planes keep oblique edge clicks inside the correct compartment.
             val ink = OriginCharmsBench.inscription(at)
+            val halfBay = OriginCharmsBench.BAY_WIDTH / 2 - .036
             val plaque = originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
-                ink.x - .362, ink.y - .04, ink.z - .014, ink.x + .362, ink.y + .15, ink.z + .014,
+                ink.x - halfBay, ink.y - .047, ink.z - .014, ink.x + halfBay, ink.y + .214, ink.z + .014,
             ), reach)
             return plaque ?: originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
-                at.x - .359, at.y - .30, at.z - .038, at.x + .359, at.y + .30, at.z + .038,
+                at.x - halfBay, at.y - .38, at.z - .038, at.x + halfBay, at.y + .38, at.z + .038,
             ), reach)
         }
         val r = width * .54 + .10
@@ -114,7 +115,7 @@ internal class OriginJobScene(
         label.billboard = Display.Billboard.FIXED
         label.isShadowed = false
         label.backgroundColor = Color.fromARGB(0)
-        label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(.315f), Quaternionf())
+        label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(OriginCharmsBench.INK_SCALE), Quaternionf())
     }
 
     fun show(frame: List<JobPart>) {

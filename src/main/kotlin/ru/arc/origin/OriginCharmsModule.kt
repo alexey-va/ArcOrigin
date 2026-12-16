@@ -309,17 +309,18 @@ internal class OriginCharmsGame(
         var cue = layout.line(key, order = case.order)
         if (case.stage != CharmStage.ENCHANTING) {
             val eye = shift.player.eyeLocation
-            val target = case.focus()
+            // Once at the bench keep the next action visible when turning between the shelf and press.
+            val target = layout.bench.bays[1]
             val delta = target - eye.jobPoint()
             val look = eye.direction
             val angle = atan2(look.z * delta.x - look.x * delta.z, look.x * delta.x + look.z * delta.z)
             val modifier = when {
-                !eye.jobPoint().near(target, layout.reach) -> "approach"
+                !eye.jobPoint().near(case.focus(), layout.reach) -> "approach"
                 !layout.bench.facesReader(eye.jobPoint()) -> if ("front" in layout.text) "front" else "approach"
                 delta.dot(delta) < .55 -> "back"
                 abs(angle) > 2.45 -> "behind"
-                angle > .8 -> "left"
-                angle < -.8 -> "right"
+                case.stage == CharmStage.BOOK && angle > .8 -> "left"
+                case.stage == CharmStage.BOOK && angle < -.8 -> "right"
                 else -> null
             }
             if (modifier != null) cue = layout.line(modifier)

@@ -72,8 +72,11 @@ class OriginCharmsTest : StringSpec({
         val desk = pieces.getValue("counter")
         val wing = pieces.getValue("return")
         (desk.at.z - desk.depth / 2).let { (it in -39.0..-38.90) shouldBe true }
-        (wing.at.x + wing.width / 2).let { (it in 48.90..49.0) shouldBe true }
-        (wing.at.z + wing.depth / 2 < -36.0) shouldBe true
+        (desk.width >= 4.0 && desk.depth >= 1.5) shouldBe true
+        (desk.at.x + desk.width / 2).let { (it in 48.90..49.0) shouldBe true }
+        // The open oak trapdoor in the corner at (48,71,-36) occupies the last 3/16 of X.
+        (wing.at.x + wing.width / 2).let { (it in 48.70..48.8125) shouldBe true }
+        (wing.at.z + wing.depth / 2).let { (it in -35.50..-35.05) shouldBe true }
         (kotlin.math.abs(desk.at.z + desk.depth / 2 - wing.at.z + wing.depth / 2) < 1e-6) shouldBe true
         for (key in listOf("leg-1", "leg1", "bank", "toe")) {
             val leg = pieces.getValue(key)
@@ -86,10 +89,11 @@ class OriginCharmsTest : StringSpec({
             (ink.y >= rail.at.y - rail.height / 2 && ink.y + .09 < rail.at.y + rail.height / 2) shouldBe true
         }
         val books = OriginCharmsCase(layout, CharmOrder.MINER, Random(2)).parts().filter { it.label != null }
-        for (x in listOf(46.65, 47.15, 47.97)) for (z in listOf(-35.6, -36.5)) {
+        for (x in listOf(46.13, 46.65, 47.25)) for (z in listOf(-35.6, -36.5)) {
             val eye = JobPoint(x, 72.62, z)
             bench.facesReader(eye) shouldBe true
-            for (book in books) for (side in listOf(-.275, .0, .275)) {
+            for (target in bench.bays + bench.lapis + bench.work) eye.near(target, layout.reach) shouldBe true
+            for (book in books) for (side in listOf(-.415, .0, .415)) {
                 for (p in listOf(book.at, OriginCharmsBench.inscription(book.at).offset(dy = .04))) {
                     val ray = p.offset(dx = side) - eye
                     books.mapNotNull { it.hit(eye, ray, layout.reach)?.let { dist -> dist to it } }
@@ -248,7 +252,7 @@ class OriginCharmsTest : StringSpec({
 
     "looking at Iris after confirmation gives one direction, then the book prompt when facing the table" {
         CharmFixture(layout).use { f ->
-            f.aim(JobPoint(45.18, 72.5, -37.7))
+            f.aim(JobPoint(43.47, 72.5, -37.89))
             f.player.gameMode = GameMode.SPECTATOR
             f.game.beginShift(f.player) shouldBe false
             f.player.gameMode = GameMode.ADVENTURE
@@ -261,6 +265,22 @@ class OriginCharmsTest : StringSpec({
             f.clock.tick(12)
             lastCue() shouldBe "ЛКМ по книге «${layout.text.getValue("book-${order.key}")}» · F — выход"
             f.game.stop(f.player) shouldBe true
+        }
+    }
+
+    "looking at the shelf or press keeps the actual next gesture visible across the wide corner" {
+        CharmFixture(layout).use { f ->
+            val case = f.start()
+            fun lastCue() = generateSequence { f.player.nextActionBar() }.map(TextUtils::plain).last()
+            f.aim(layout.bench.bays[case.requested])
+            f.swing() shouldBe true
+            f.aim(layout.bench.bays.first())
+            f.clock.tick(12)
+            lastCue() shouldBe "ЛКМ по лазуриту под прессом справа · F — выход"
+            f.aim(layout.bench.lapis)
+            f.swing() shouldBe true
+            f.clock.tick(layout.transfer + 4L)
+            lastCue() shouldBe TextUtils.plain(layout.line("give-${case.order.key}")) + " · F — выход"
         }
     }
 
