@@ -85,17 +85,7 @@ internal fun originYardGearControl(job: OriginOddJobSession, step: OriginYardGea
         originYardGearBounds(originYardGearTargetPieces(job.stage,step.gear),pose)
     if(returningShovel) bounds=OriginWorkshopAabb(bounds.minX-.08,bounds.minY-.08,bounds.minZ-.08,
         bounds.maxX+.08,bounds.maxY+.08,bounds.maxZ+.08)
-    val x=(bounds.minX+bounds.maxX)/2; val y=(bounds.minY+bounds.maxY)/2; val z=(bounds.minZ+bounds.maxZ)/2
-    val w=(bounds.maxX-bounds.minX).coerceAtLeast(.10); val h=(bounds.maxY-bounds.minY).coerceAtLeast(.10); val d=(bounds.maxZ-bounds.minZ).coerceAtLeast(.10)
-    fun at(x:Double,y:Double,z:Double)=Location(pose.at.world,x,y,z)
-    val planes=listOf(
-        SpatialHitPlane(at(x,y,z-d/2),Vector(1,0,0),Vector(0,1,0),w,h),
-        SpatialHitPlane(at(x,y,z+d/2),Vector(1,0,0),Vector(0,1,0),w,h),
-        SpatialHitPlane(at(x-w/2,y,z),Vector(0,0,1),Vector(0,1,0),d,h),
-        SpatialHitPlane(at(x+w/2,y,z),Vector(0,0,1),Vector(0,1,0),d,h),
-        SpatialHitPlane(at(x,y-h/2,z),Vector(1,0,0),Vector(0,0,1),w,d),
-        SpatialHitPlane(at(x,y+h/2,z),Vector(1,0,0),Vector(0,0,1),w,d))
-    return SpatialControl("gear",step,planes,SpatialNativeTarget(at(x,y-h/2,z),max(w,d).toFloat(),h.toFloat()))
+    return jobControl(requireNotNull(pose.at.world), "gear", step, bounds)
 }
 
 internal fun originYardGearHint(stage: OriginOddJobStage, step: OriginYardGearStep, pose: OriginYardGearPose,

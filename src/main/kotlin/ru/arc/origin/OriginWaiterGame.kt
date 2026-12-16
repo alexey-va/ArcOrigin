@@ -17,6 +17,7 @@ import org.bukkit.entity.Entity
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
+import org.bukkit.plugin.Plugin
 import ru.arc.config.Config
 import ru.arc.config.ConfigSection
 import ru.arc.core.LifecycleTaskScope
@@ -254,6 +255,7 @@ internal class OriginWaiterGame(
     private val mealDisplay: (OriginWaiterTarget) -> ItemDisplay? = { null },
     private val brawl: OriginWaiterBrawl? = null,
     private val updateKitchen: (List<Pair<OriginWaiterVenue, OriginWaiterJob>>, Long) -> Unit = { _, _ -> },
+    private val inputPlugin: Plugin? = null,
 ) : AutoCloseable {
     private class Session(val venue: OriginWaiterVenue, var shift: OriginWorkShift, var remaining: Int) {
         var admitted = 0
@@ -338,6 +340,13 @@ internal class OriginWaiterGame(
         return interactGuest(player, npcId)
     }
 
+    fun interactWorkNpc(player: Player, npcId: Int): Boolean {
+        val session = sessions[player.uniqueId] ?: return false
+        if (closed || session.endedAt != null || !present(player, session.venue)) return false
+        if (npcId != session.venue.staffId && guestVenue(npcId) != session.venue.id) return false
+        return interact(player, npcId)
+    }
+
     private fun interactGuest(player: Player, npcId: Int, atPlate: Boolean = false): Boolean {
         val session = sessions[player.uniqueId] ?: return false
         if (closed || session.endedAt != null || !present(player, session.venue)) return true
@@ -403,7 +412,7 @@ internal class OriginWaiterGame(
         return interactGuest(player, job.target.guestId, atPlate = true)
     }
 
-    /** The same action handles right-clicking a visible prop or its underlying counter. */
+    /** Both buttons on a station prop or its counter converge before any action is committed. */
     fun interactWorkstation(player: Player): Boolean {
         val session = sessions[player.uniqueId] ?: return false
         if (closed || session.endedAt != null || !present(player, session.venue)) return false
@@ -826,11 +835,18 @@ internal class OriginWaiterGame(
             job = if (dispute == null) job else null, now = now, preparationMillis = config.preparationMillis,
             cookingLabel = config.line("station-cooking"), readyLabel = config.line("station-ready"),
             item = { choice -> choice.dishId?.let { if (choice.emptyPlate) carry.plateItem(it) else carry.dishItem(it) } })
-        val entity: Entity? = if (dispute != null) progress.disputeGuest(player.uniqueId)?.target?.guestId?.let(::actor) else when (job?.stage) {
-            OriginWaiterStage.COLLECT -> mealDisplay(job.target)
-            OriginWaiterStage.TAKE_ORDER, OriginWaiterStage.CLARIFY, OriginWaiterStage.DELIVER -> actor(job.target.guestId)
-            OriginWaiterStage.PICKUP -> if (job.family != OriginWaiterFamily.ASSEMBLED) actor(session.venue.chefId) else null
-            else -> null
+        inputPlugin?.let { stations.showControls(it, player, config.interactionRange, ::interactWorkstation) }
+        // The counter and its guest are alternate steps. Never point at two different destinations.
+        val entity: Entity? = when {
+            action != null || player.uniqueId in interventions || dispute?.stage == OriginWaiterDisputeStage.WATER -> null
+            dispute != null -> progress.disputeGuest(player.uniqueId)?.target?.guestId?.let(::actor)
+            else -> when (job?.stage) {
+                OriginWaiterStage.COLLECT -> mealDisplay(job.target)
+                OriginWaiterStage.TAKE_ORDER, OriginWaiterStage.CLARIFY, OriginWaiterStage.DELIVER -> actor(job.target.guestId)
+                OriginWaiterStage.PICKUP -> if (layout == null && now >= job.readyAt &&
+                    job.family != OriginWaiterFamily.ASSEMBLED) actor(session.venue.chefId) else null
+                else -> null
+            }
         }
         if (glowing[player.uniqueId] !== entity) {
             clearGlow(player.uniqueId)

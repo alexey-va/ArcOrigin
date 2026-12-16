@@ -22,6 +22,21 @@ class OriginWorkshopGuidanceTest : FreeSpec({
         )
     }
 
+    "blueprint padding is marked at its own bale and the label follows the player back to the bench" {
+        val dimensions = OriginWorkshopTableDimensions.DEFAULT
+        val role = OriginWorkshopTableRole.UPHOLSTERER
+        val recipe = originWorkshopGameRecipe(role, "preview:upholstery", dimensions, OriginWorkshopMachineTuning(),
+            OriginWorkshopPoint(4.88, 0.62, 0.30), OriginWorkshopGameRules(), blueprints = true)
+        val pick = OriginWorkshopGameStage.UPHOLSTER_PICK_PADDING
+        val place = OriginWorkshopGameStage.UPHOLSTER_PLACE_PADDING
+        val padding = recipe.interactions.getValue(pick)
+        padding.control shouldBe "padding"
+        originWorkshopUsesStockGuidance(role, padding) shouldBe true
+        WorkshopPreviewExport.guidanceAnchor(dimensions, recipe, pick).x shouldBe padding.target.x
+        originWorkshopUsesStockGuidance(role, recipe.interactions.getValue(place)) shouldBe false
+        WorkshopPreviewExport.guidanceAnchor(dimensions, recipe, place).x shouldBe 0.0
+    }
+
     "assembler stage 14 exports the actual stock guidance and player label style" {
         val dimensions = OriginWorkshopTableDimensions.DEFAULT
         val recipe = originWorkshopGameRecipe(
@@ -43,7 +58,8 @@ class OriginWorkshopGuidanceTest : FreeSpec({
         metadata.getValue("stage") shouldBe stage.name
         metadata.getValue("step") shouldBe 14
         metadata.getValue("totalSteps") shouldBe 19
-        metadata.getValue("text") shouldBe "14/19\n${stage.instruction} · ЛКМ"
+        metadata.getValue("text") shouldBe "14/19\nЛКМ / ПКМ"
+        metadata.getValue("actionBar") shouldBe stage.instruction
         metadata.getValue("anchorMode") shouldBe "stock-behind-target"
         anchor["x"] shouldBe interaction.target.x
         anchor["y"] shouldBe 1.45
@@ -80,7 +96,8 @@ class OriginWorkshopGuidanceTest : FreeSpec({
         camera.getValue("fovDegrees") shouldBe 70.0
         camera.getValue("near") shouldBe 0.05
         camera.getValue("far") shouldBe 8.0
-        metadata.getValue("text") shouldBe "8/19\n${stage.instruction} · ЛКМ"
+        metadata.getValue("text") shouldBe "8/19\nЛКМ / ПКМ"
+        metadata.getValue("actionBar") shouldBe stage.instruction
         style["lineWidth"] shouldBe 220
         style["scale"] shouldBe 0.42f
 
@@ -103,6 +120,22 @@ class OriginWorkshopGuidanceTest : FreeSpec({
         val horizontalHalfFov = Math.toDegrees(kotlin.math.atan(kotlin.math.tan(Math.toRadians(35.0)) * 16.0 / 9.0))
         (abs(horizontalAngleDegrees(camera, guide)) < horizontalHalfFov) shouldBe true
         (abs(horizontalAngleDegrees(camera, workTarget)) < horizontalHalfFov) shouldBe true
+    }
+
+    "every choice shows both buttons while machines and the reward never ask for another click" {
+        for (role in OriginWorkshopTableRole.entries) {
+            val recipe = originWorkshopGameRecipe(role, "preview:${role.key}", OriginWorkshopTableDimensions.DEFAULT,
+                OriginWorkshopMachineTuning(), OriginWorkshopPoint(-7.5, 0.54, 0.30), OriginWorkshopGameRules(), blueprints = true)
+            for (stage in recipe.interactions.keys) {
+                val label = originWorkshopStageLabel(recipe, stage, "Тёмный дуб · волна")
+                label shouldBe "${stage.step}/${recipe.totalSteps} · Тёмный дуб · волна\nЛКМ / ПКМ"
+            }
+            for (stage in recipe.timedStages.keys) {
+                val label = originWorkshopStageLabel(recipe, stage, "Тёмный дуб · волна", 42)
+                label shouldBe "${minOf(stage.step, recipe.totalSteps)}/${recipe.totalSteps} · 42%"
+            }
+            originWorkshopStageLabel(recipe, OriginWorkshopGameStage.REWARDING) shouldBe "${recipe.totalSteps}/${recipe.totalSteps}"
+        }
     }
 
     "stage 14 uses an independent stock camera that frames the stock target and its label" {

@@ -3,7 +3,7 @@ package ru.arc.origin
 internal fun originWorkshopUsesStockGuidance(
     role: OriginWorkshopTableRole,
     interaction: OriginWorkshopRecipeInteraction?,
-): Boolean = interaction?.control == "stock" ||
+): Boolean = interaction?.control == "stock" || interaction?.control == "padding" ||
     (role == OriginWorkshopTableRole.ASSEMBLER && interaction?.action in setOf(
         OriginWorkshopGameAction.PICK_LEFT_LEG, OriginWorkshopGameAction.PICK_RIGHT_LEG,
     ))

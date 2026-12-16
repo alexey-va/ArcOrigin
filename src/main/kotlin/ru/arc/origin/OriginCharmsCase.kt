@@ -75,6 +75,7 @@ internal class OriginCharmsCase(
     private var recoil = 0
     private var touched = false
     val green get() = stage == CharmStage.GRIND && hits < 2 && layout.grinder.green(phase)
+    val canStrike get() = green && !touched
     var stage = if (grinding) CharmStage.GRIND else CharmStage.BOOK
         private set
     var elapsed = 0
@@ -112,7 +113,7 @@ internal class OriginCharmsCase(
                 change(CharmStage.ENCHANTING)
             }
             CharmStage.GRIND -> {
-                if (target != CHARM_GRIND || !green || touched) return false
+                if (target != CHARM_GRIND || !canStrike) return false
                 touched = true
                 hits++
                 recoil = 10
@@ -149,7 +150,7 @@ internal class OriginCharmsCase(
 
     fun parts(): List<JobPart> = buildList {
         if (grinding) {
-            addAll(if (stage == CharmStage.DELIVERED) layout.grinder.idle else layout.grinder.parts(phase, hits, recoil, order))
+            addAll(if (stage == CharmStage.DELIVERED) layout.grinder.idle else layout.grinder.parts(phase, hits, recoil, order, canStrike))
             return@buildList
         }
         val t = (elapsed.toDouble() / layout.transfer).coerceAtMost(1.0)
@@ -167,12 +168,12 @@ internal class OriginCharmsCase(
             CharmStage.DELIVERED -> 1.0 - (elapsed / 10.0).coerceAtMost(1.0)
         }
         addAll(bench.volumes(books.takeUnless { stage == CharmStage.DELIVERED }, layout,
-            if (stage == CharmStage.BOOK) -1 else requested, open))
+            if (stage == CharmStage.BOOK) -1 else requested, open, requested))
         addAll(bench.mechanism(press,charge,stage == CharmStage.LAPIS))
         if (stage == CharmStage.DELIVERED) return@buildList
         val ready = stage == CharmStage.HANDOVER
         add(JobPart("item", bench.work, order.material, .873, fixed=true,
             pitch=OriginCharmsBench.MAT_PITCH, item=if(ready) order.finishedStack else null,
-            glow=if(ready) 0xf1c0ff else null, target=if(ready) CHARM_ITEM else null))
+            glow=if(ready) OriginJobFocus.NEXT else null, target=if(ready) CHARM_ITEM else null))
     }
 }

@@ -46,7 +46,7 @@ internal fun originDeskScreen(
             if (craft) "Случайная мебель" else "${policy.rewardPerOrder}💰", TextColor.color(0x9BD48D)),
     )
     val notes = when {
-        endless -> listOf("ЛКМ по предметам. Следующий заказ придёт сам.",
+        endless -> listOf("ЛКМ или ПКМ по подсвеченным деталям. Заказы идут один за другим.",
             "Общий лимит — ${policy.dailyOrderLimit} заказов в день. Дальше можно тренироваться бесплатно.")
         craft -> listOf("Собирать с подарком можно раз в сутки.")
         else -> listOf("Оплата при завершении смены. Общий лимит — ${policy.dailyOrderLimit} заказов в день.")

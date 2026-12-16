@@ -13,7 +13,6 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
-import org.bukkit.event.block.Action
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerInteractEvent
@@ -37,6 +36,8 @@ internal const val GUILD_WORLD = "rc_origin_spawn"
 internal val GUILD_TABLE = JobPoint(48.5, 73.151, 20.5)
 private val chris = JobPoint(48.5, 72.0, 19.213)
 
+private const val GUILD_HIT_RADIUS = .335
+
 internal object OriginGuildModule : PluginModule {
     override val name = "OriginGuild"
     override val priority = 87
@@ -52,7 +53,7 @@ internal object OriginGuildModule : PluginModule {
         val config = ConfigManager.ofModule(path, "origin-guild.yml")
         if (!enabled(ConfigManager.ofModule(path, "origin-spawn.yml"), config)) return
         val world = Bukkit.getWorld(GUILD_WORLD) ?: return
-        val host = OriginGuildGame(config, world, plugin.propDisplays(), OriginCharmPay.forGuild())
+        val host = OriginGuildGame(config, world, plugin.propDisplays(), OriginCharmPay.forGuild(), plugin = plugin)
         game = host
         try {
             host.open()
@@ -83,6 +84,7 @@ internal class OriginGuildGame(
     private val displays: PaperPacketDisplays,
     private val pay: OriginCharmPay,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
+    plugin: org.bukkit.plugin.Plugin? = null,
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
 ) : Listener, AutoCloseable {
     private class Shift(val player: Player, val scene: OriginJobScene) {
@@ -94,12 +96,12 @@ internal class OriginGuildGame(
         var receipt: Long? = null
         var lastTap = -10L
         var nextHint = 0L
-        var focus: Int? = null
         var training: Boolean? = null
     }
 
     private val text: Map<String, String> = source.map("text")
     private val shifts = mutableMapOf<UUID, Shift>()
+    private val controls = plugin?.let { OriginJobControls(it, displays) { player -> click(player) } }
     var closed = false
         private set
     private var tick = 0L
@@ -172,6 +174,19 @@ internal class OriginGuildGame(
         }
     }
 
+    private fun center(part: JobPart) = if (part.target == GUILD_SEAL) part.at.offset(dy = .11) else part.at
+
+    private fun controlsFor(shift: Shift, case: OriginGuildCase) {
+        val input = controls ?: return
+        if (case.moving || case.sealed) return input.clear(shift.player.uniqueId)
+        val boxes = shift.scene.parts.filter { it.target != null }.associate { part ->
+            val p = center(part)
+            val r = GUILD_HIT_RADIUS
+            part.key to OriginWorkshopAabb(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r)
+        }
+        input.showBoxes(shift.player, case.id, boxes, 4.25)
+    }
+
     /** Compare centre-line misses so a generous target never steals a click from its neighbour. */
     private fun aimed(shift: Shift): JobPart? {
         val eye = shift.player.eyeLocation
@@ -179,11 +194,11 @@ internal class OriginGuildGame(
         val direction = eye.direction
         val ray = JobPoint(direction.x, direction.y, direction.z)
         var best: JobPart? = null
-        var miss = .335 * .335
+        var miss = GUILD_HIT_RADIUS * GUILD_HIT_RADIUS
         var depth = 0.0
         for (part in shift.scene.parts) {
             if (part.target == null) continue
-            val point = if (part.target == GUILD_SEAL) part.at.offset(dy = .11) else part.at
+            val point = center(part)
             val d = point - from
             val t = d.dot(ray)
             val distanceSquared = d.dot(d)
@@ -201,19 +216,19 @@ internal class OriginGuildGame(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
-        if (event.hand != EquipmentSlot.HAND || event.action != Action.LEFT_CLICK_BLOCK && event.action != Action.LEFT_CLICK_AIR) return
+        if (!event.isJobClick()) return
         if (click(event.player)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (event.hand == EquipmentSlot.HAND && click(event.player)) event.isCancelled = true
+        if (event.hand == EquipmentSlot.HAND && click(event.player, swing = true)) event.isCancelled = true
     }
 
-    private fun click(player: Player): Boolean {
+    private fun click(player: Player, swing: Boolean = false): Boolean {
         val shift = shifts[player.uniqueId] ?: return false
         if (!nearChris(player) || directionHint(player) != null) return false
-        if (shift.lastTap == tick) return true // block event and swing can arrive in either order
+        if (swing && shift.lastTap == tick) return true // paired swing after the target has disappeared
         val case = shift.case ?: return false
         val part = aimed(shift) ?: return false
         if (tick - shift.lastTap < 4) return true
@@ -245,8 +260,7 @@ internal class OriginGuildGame(
         if (case.sealed || case.moving) {
             case.advance()
             if (case.sealed) {
-                if (case.elapsed == 8) player.playSound(GUILD_TABLE.inWorld(world), Sound.BLOCK_WOODEN_BUTTON_CLICK_ON, .75f, .8f)
-                if (case.elapsed == 14) player.playSound(GUILD_TABLE.inWorld(world), Sound.ENTITY_ITEM_PICKUP, .5f, 1.25f)
+                if (case.elapsed == 8) player.playSound(GUILD_TABLE.inWorld(world), Sound.BLOCK_WOODEN_BUTTON_CLICK_ON, .4f, .8f)
                 val receipt = shift.receipt
                 if (receipt != null && case.elapsed >= 26 && tick - receipt >= 18) next(shift)
                 else if (case.elapsed >= 300 && receipt == null) {
@@ -257,17 +271,15 @@ internal class OriginGuildGame(
             return
         }
         val hint = directionHint(player)
-        val focus = if (hint == null && !case.ready) aimed(shift)?.target else null
-        if (focus != shift.focus) {
-            shift.focus = focus
-            shift.scene.show(case.parts(GUILD_TABLE).map { if (focus != null && it.target == focus) it.copy(glow = 0xffdc79) else it })
-        }
+        if (controls?.current(player) == false) controlsFor(shift, case)
+        shift.scene.focus(if (hint == null) aimed(shift)?.target else null)
         if (tick >= shift.nextHint) cue(shift, case, hint)
     }
 
     private fun paint(shift: Shift, case: OriginGuildCase) {
-        shift.focus = null
+        shift.scene.focus(null)
         shift.scene.show(case.parts(GUILD_TABLE))
+        controlsFor(shift, case)
         shift.bar.progress(case.progress)
         if (!case.moving || case.elapsed == 0) cue(shift, case, directionHint(shift.player))
     }
@@ -325,6 +337,7 @@ internal class OriginGuildGame(
     fun stop(player: Player, silent: Boolean = false): Boolean {
         val shift = shifts.remove(player.uniqueId) ?: return false
         try {
+            controls?.clear(player.uniqueId)
             shift.scene.close()
             player.hideBossBar(shift.bar)
             if (!silent && player.isOnline) player.sendActionBar(line("stop", shift.finished))
@@ -341,6 +354,7 @@ internal class OriginGuildGame(
         try {
             shifts.values.toList().forEach { stop(it.player, silent = true) }
         } finally {
+            controls?.close()
             pay.close()
         }
     }

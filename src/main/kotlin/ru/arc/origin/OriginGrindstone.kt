@@ -70,7 +70,7 @@ internal class OriginGrindstone(table: JobPoint) {
 
     // Five thick, stepped stone strips form a solid wheel. The local X axis is the axle.
     // The spindle and crank rotate about exactly the same world point, never the player's camera.
-    fun parts(phase: Double, hits: Int, recoil: Int, order: CharmOrder?): List<JobPart> = buildList {
+    fun parts(phase: Double, hits: Int, recoil: Int, order: CharmOrder?, canStrike: Boolean = false): List<JobPart> = buildList {
         val working = order != null
         val turning = working && hits != 2
         val target = CHARM_GRIND.takeIf { turning }
@@ -79,7 +79,12 @@ internal class OriginGrindstone(table: JobPoint) {
         val s = sin(theta)
         fun rotor(key: String, material: Material, dx: Double, dy: Double, z: Double, w: Double, h: Double, d: Double) {
             val p = at(CX + dx*c + dy*s, CY - dx*s + dy*c, z)
-            add(JobPart("gr-$key", p, material, d, h, w, yaw = PI/2, pitch = theta, target = target))
+            val outline = when {
+                !turning || !key.startsWith("stone") -> null
+                canStrike -> OriginJobFocus.NOW
+                else -> OriginJobFocus.NEXT
+            }
+            add(JobPart("gr-$key", p, material, d, h, w, yaw = PI/2, pitch = theta, target = target, glow = outline))
         }
         for (i in -2..2) {
             val w = when(abs(i)) { 2 -> .602; 1 -> .840; else -> 1.080 }
@@ -111,12 +116,15 @@ internal class OriginGrindstone(table: JobPoint) {
         if (order == null) return@buildList
         val clean = hits == 2
         add(JobPart("gr-item", work.offset(dx = -push * .090), order.material, .565, fixed = true, pitch = PITCH,
+            glow = OriginJobFocus.NEXT.takeIf { clean && recoil == 0 },
             target = CHARM_ITEM.takeIf { clean && recoil == 0 }, item = if (clean) null else order.finishedStack))
         // Only the working player sees a moving pointer and can trigger it.
         val mark = if (clean) .0 else position(phase)
         part("slider",wood,mark,.885,.756,.116,.246,.041,click=target)
         part("needle",if(clean) Material.SEA_LANTERN else Material.WHITE_CONCRETE,mark,.888,.781,.053,.208,.021,click=target)
-        part("tab",brass,mark,1.01,.755,.123,.065,.076,click=target)
+        // Wider tab and a lit pointer make the timing window legible without distinguishing red and green.
+        part("tab", if (canStrike) Material.SEA_LANTERN else brass, mark, 1.01, .755,
+            if (canStrike) .222 else .123, .065, .076, click = target)
         if (turning) {
             // Foreground hub and strip are also valid, in addition to the exposed stone.
             part("hub",brass,CX,CY,.326,.136,.136,.033,click=target)

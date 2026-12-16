@@ -12,6 +12,7 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.citizensnpcs.api.CitizensAPI
+import net.citizensnpcs.api.event.NPCLeftClickEvent
 import net.citizensnpcs.api.event.NPCRightClickEvent
 import net.citizensnpcs.api.npc.NPC
 import net.citizensnpcs.api.npc.NPCRegistry
@@ -47,6 +48,10 @@ class OriginWaiterGameTest : StringSpec({
         verify(exactly = 0) { f.rewards.status(any()) }
 
         f.player.isSneaking = true
+        val attack = NPCLeftClickEvent(f.npc(439), f.player)
+        f.listener.onNpcLeftClick(attack)
+        attack.isCancelled shouldBe false
+        verify(exactly = 0) { f.rewards.status(any()) }
         val shift = NPCRightClickEvent(f.npc(439), f.player)
         f.listener.onNpcClick(shift)
         shift.isCancelled shouldBe true
@@ -57,6 +62,33 @@ class OriginWaiterGameTest : StringSpec({
         f.screens.last().id shouldBe "dining.waiter.restaurant"
         f.screens.last().buttons.first().id.value shouldBe "waiter_start"
         f.game.isWorking(f.player.uniqueId) shouldBe false
+    }
+
+    "an active shift handles both buttons on the assigned guest and suppresses repeated input" {
+        f.begin(remaining = 1)
+        f.moveTo(416)
+        val otherVenue = NPCLeftClickEvent(f.npc(416), f.player)
+        f.listener.onNpcLeftClick(otherVenue)
+        otherVenue.isCancelled shouldBe false
+        f.game.interactMeal(f.player, "table-416") shouldBe false
+
+        f.moveTo(433)
+        f.actionBars()
+        val takeOrder = NPCLeftClickEvent(f.npc(433), f.player)
+        f.listener.onNpcLeftClick(takeOrder)
+        takeOrder.isCancelled shouldBe true
+        val duplicate = NPCRightClickEvent(f.npc(433), f.player)
+        f.listener.onNpcClick(duplicate)
+        duplicate.isCancelled shouldBe true
+        f.actionBars() shouldBe emptyList()
+
+        f.now += 10_000
+        f.pressPickup(433, "Яичница")
+        f.moveTo(433)
+        f.listener.onNpcLeftClick(NPCLeftClickEvent(f.npc(433), f.player))
+        f.listener.onNpcClick(NPCRightClickEvent(f.npc(433), f.player))
+        f.served.single().guestId shouldBe 433
+        f.payments shouldBe emptyList()
     }
 
     "the regular Mateo desk starts after confirmation with no sneak and no second prompt" {
@@ -153,6 +185,7 @@ class OriginWaiterGameTest : StringSpec({
         f.clickNpc(433)
         verify(exactly = 0) { f.carry.pickupPlate(any(), any()) }
         f.clickPlate(433)
+        f.game.interactMeal(f.player, "table-433") shouldBe true
         verify(exactly = 1) { f.carry.pickupPlate(f.player, "egg") }
         verify { f.viewerGlow.setDisplayGlowingFor(f.plates.getValue(433), f.player, false) }
         clearMocks(f.viewerGlow, answers = false, recordedCalls = true)
@@ -779,7 +812,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
             playerVenue = { currentVenue }, debounce = { (lastClick == now).also { lastClick = now } },
             carry = carry, rewards = rewards, tasks = LifecycleTaskScope(scheduler),
             clock = { now.also { now += clockReadAdvance } }, otherWork = { otherWork }, stations = stations, mealDisplay = { plates[it.guestId] })
-        listener = OriginDiningCitizensListener(game::interact)
+        listener = OriginDiningCitizensListener(game::interact, game::interactWorkNpc)
     }
 
     fun npc(id: Int) = actors.getValue(id)

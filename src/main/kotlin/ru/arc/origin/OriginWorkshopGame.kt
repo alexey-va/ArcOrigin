@@ -8,7 +8,6 @@ import org.bukkit.Color
 import org.bukkit.FluidCollisionMode
 import org.bukkit.Location
 import org.bukkit.Material
-import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.SoundCategory
 import org.bukkit.entity.Display
@@ -18,7 +17,6 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
-import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerMoveEvent
@@ -38,13 +36,13 @@ import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
-import ru.arc.paper.particle.PaperViewerParticles
 import java.util.UUID
 import java.util.logging.Level
 import kotlin.math.floor
 import kotlin.math.atan2
 import kotlin.math.sqrt
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -95,6 +93,19 @@ internal class OriginWorkshopSessionActivity(startedAt: Long) {
 internal fun originWorkshopIsDuplicateClick(previousNanos: Long?, nowNanos: Long, windowNanos: Long): Boolean =
     previousNanos != null && nowNanos - previousNanos in 0L..windowNanos
 
+internal const val ORIGIN_WORKSHOP_CLICK_HINT = "ЛКМ / ПКМ"
+
+internal fun originWorkshopStageLabel(
+    recipe: OriginWorkshopGameRecipe, stage: OriginWorkshopGameStage, blueprint: String? = null,
+    progressPercent: Int? = null,
+): String = buildString {
+    append(minOf(stage.step, recipe.totalSteps)).append('/').append(recipe.totalSteps)
+    if (stage in recipe.interactions) {
+        if (blueprint != null) append(" · ").append(blueprint)
+        append("\n").append(ORIGIN_WORKSHOP_CLICK_HINT)
+    } else if (stage in recipe.timedStages) append(" · ").append(progressPercent ?: 0).append('%')
+}
+
 internal data class OriginWorkshopVec3(val x: Double, val y: Double, val z: Double) {
     operator fun minus(v: OriginWorkshopVec3) = OriginWorkshopVec3(x - v.x, y - v.y, z - v.z)
     operator fun times(k: Double) = OriginWorkshopVec3(x * k, y * k, z * k)
@@ -113,6 +124,38 @@ internal data class OriginWorkshopAabb(
         require(listOf(minX, minY, minZ, maxX, maxY, maxZ).all(Double::isFinite))
         require(minX <= maxX && minY <= maxY && minZ <= maxZ)
     }
+}
+
+/** Native Interaction footprints are square. Cover long boards and tables without spilling into the aisle. */
+internal fun originWorkshopInputBoxes(key: String, bounds: OriginWorkshopAabb): Map<String, OriginWorkshopAabb> {
+    val width = bounds.maxX - bounds.minX
+    val depth = bounds.maxZ - bounds.minZ
+    val side = min(width, depth)
+    val length = max(width, depth)
+    require(side > 0.0)
+    val count = ceil(length / side - 1e-8).toInt()
+    return (0 until count).associate { index ->
+        val offset = if (count == 1) 0.0 else (length - side) * index / (count - 1)
+        val box = if (width > depth) bounds.copy(minX = bounds.minX + offset, maxX = bounds.minX + offset + side)
+            else bounds.copy(minZ = bounds.minZ + offset, maxZ = bounds.minZ + offset + side)
+        "$key-$index" to box
+    }
+}
+
+/** Transport includes the forgiving marker and the real control. The original ray is checked on click. */
+internal fun originWorkshopTargetBounds(at: Location, radius: Double, pieces: List<Matrix4f>): OriginWorkshopAabb {
+    var bounds = OriginWorkshopAabb(at.x - radius, at.y - radius, at.z - radius,
+        at.x + radius, at.y + radius, at.z + radius)
+    val low = Vector3f()
+    val high = Vector3f()
+    for (piece in pieces) {
+        piece.transformAab(0f, 0f, 0f, 1f, 1f, 1f, low, high)
+        bounds = OriginWorkshopAabb(
+            min(bounds.minX, low.x.toDouble()), min(bounds.minY, low.y.toDouble()), min(bounds.minZ, low.z.toDouble()),
+            max(bounds.maxX, high.x.toDouble()), max(bounds.maxY, high.y.toDouble()), max(bounds.maxZ, high.z.toDouble()),
+        )
+    }
+    return bounds
 }
 
 /** Local-space click volume over the actual tabletop and its front edge. */
@@ -247,11 +290,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     private const val COOLDOWN = 86_400_000L
     private const val INPUT_DEDUPE_NANOS = 120_000_000L
     private const val FEEDBACK_NANOS = 500_000_000L
-    private const val HOVER_SOUND_NANOS = 700_000_000L
     private const val HOVER_CHECK_TICKS = 2L
     private const val GUIDANCE_REFRESH_TICKS = 20L
-    private const val CUE_PARTICLE_INTERVAL_TICKS = 12L
-    private val CUE_PARTICLE_DUST = Particle.DustOptions(Color.fromRGB(120, 220, 255), 0.4f)
     private const val BUSY_FEEDBACK_NANOS = 1_000_000_000L
     private const val MAX_RECENT_INPUTS = 64
 
@@ -306,16 +346,14 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         var highlightedControl: String? = null,
         var hoveredControl: Boolean = false,
         var lastGuideTick: Long = Long.MIN_VALUE,
-        var lastCueParticleTick: Long = Long.MIN_VALUE,
         var lastFeedback: Long = 0,
-        var lastHoverSound: Long = 0,
         var rewardSent: Boolean = false,
         val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     )
 
     private var settings: GameSettings? = null
     private var owner: PaperPacketDisplays? = null
-    private var particleOwner: PaperViewerParticles? = null
+    private var controls: OriginJobControls? = null
     private var label: PacketTextDisplay? = null
     private var occupancyLabel: PacketTextDisplay? = null
     private val rewards = mutableMapOf<String, OriginWorkshopCraftRewards>()
@@ -326,8 +364,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     private var session: Session? = null
     private val pendingStatus = mutableSetOf<UUID>()
     private val accepted = linkedMapOf<UUID, Long>()
-    private val idleHoverers = mutableSetOf<UUID>()
-    private val hoverSounds = linkedMapOf<UUID, Long>()
+    private var idleViewers = emptySet<UUID>()
+    private val idleOrder = UUID.randomUUID()
     private val busyFeedbackNanos = linkedMapOf<UUID, Long>()
     private var registered = false
     private var generation = 0L
@@ -368,17 +406,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             ArcOriginPlugin.instance.logger.log(Level.WARNING, "Origin workshop game display owner unavailable", failure)
             return
         }
-        val particles = try {
-            PaperViewerParticles(ArcOriginPlugin.instance, "workshop-game")
-        } catch (failure: Exception) {
-            displayOwner.close()
-            ArcOriginPlugin.instance.logger.log(Level.WARNING, "Origin workshop game particle owner unavailable", failure)
-            return
-        }
         owner = displayOwner
-        particleOwner = particles
-        idleHoverers.clear()
-        commonTasks.runTimer(HOVER_CHECK_TICKS, HOVER_CHECK_TICKS) { updateIdleHover() }
+        controls = OriginJobControls(ArcOriginPlugin.instance, displayOwner, ::click)
+        commonTasks.runTimer(HOVER_CHECK_TICKS, HOVER_CHECK_TICKS) { updateIdleInputs() }
         ArcOriginPlugin.instance.logger.info("ORIGIN_WORKSHOP_GAME phase=READY player=none session=none stage=STOCK")
     }
 
@@ -396,9 +426,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
-        if (event.hand != EquipmentSlot.HAND ||
-            event.action != Action.RIGHT_CLICK_AIR && event.action != Action.RIGHT_CLICK_BLOCK
-        ) return
+        if (!event.isJobClick()) return
         if (click(event.player)) event.isCancelled = true
     }
 
@@ -411,11 +439,10 @@ internal object OriginWorkshopGame : PluginModule, Listener {
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
+        controls?.clear(event.player.uniqueId)
         session?.takeIf { it.playerId == event.player.uniqueId }?.let { cancel(it, "quit", false) }
         pendingStatus.remove(event.player.uniqueId)
         accepted.remove(event.player.uniqueId)
-        idleHoverers.remove(event.player.uniqueId)
-        hoverSounds.remove(event.player.uniqueId)
         busyFeedbackNanos.remove(event.player.uniqueId)
     }
 
@@ -626,7 +653,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         )
         session = active
         try {
-            idleHoverers.clear()
+            clearIdleInputs()
             if (blueprint != null) {
                 OriginWorkshopTablesModule.applyBlueprint(selectedTable, blueprint)
                 if (recipe.role == OriginWorkshopTableRole.UPHOLSTERER) {
@@ -636,7 +663,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
             }
             label?.remove()
             label = OriginWorkshopTablesModule.pointAt(tableId, labelAnchor(active, recipe.initialStage))?.let {
-                spawnLabel(it, instruction(active, recipe.initialStage) + " · ЛКМ", visibleByDefault = false)
+                spawnLabel(it, originWorkshopStageLabel(recipe, recipe.initialStage, blueprint?.name), visibleByDefault = false)
             }
             label?.showTo(player)
             setOccupancyLabel(player)
@@ -665,9 +692,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         active.progress = next
         active.activity.recordActivity(now)
         if (active.turn == null) showStage(active, player, "STAGE") else {
-            particleOwner?.invalidatePending()
-            active.targetMarker?.remove()
-            active.targetMarker = null
+            clearTarget(active)
             refreshGuidance(active, player, now, force = true)
         }
         animateMachine(active, now)
@@ -944,65 +969,48 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         advanceTimedStage(active, onlinePlayer, nowTick())
         animateMachine(active, nowTick())
         updateActiveHover(active, onlinePlayer)
-        showCueParticles(active, onlinePlayer, nowTick())
         if (active.carried != null || active.brush != null) carry(active, onlinePlayer)
         refreshGuidance(active, onlinePlayer, nowTick())
         if (active.progress.stage == OriginWorkshopGameStage.REWARDING) reward(active, onlinePlayer)
     }
 
-    private fun showCueParticles(active: Session, player: Player, now: Long) {
-        val marker = active.targetMarker ?: return
-        val center = marker.center
-        if (center.world.uid != player.world.uid || center.distanceSquared(player.location) > 64.0) return
-        if (active.lastCueParticleTick != Long.MIN_VALUE && now - active.lastCueParticleTick < CUE_PARTICLE_INTERVAL_TICKS) return
-        active.lastCueParticleTick = now
-        val at = center.clone().add(0.0, marker.pieces.first().geometry.center.y, 0.0)
-        // Private, sparse dust: two small particles per 0.6 seconds, only at the current clickable target.
-        particleOwner?.dust(player, at, CUE_PARTICLE_DUST, 2, 0.10, 0.06, 0.10, 0.0)
+    private fun clearIdleInputs() {
+        idleViewers.forEach { controls?.clear(it) }
+        idleViewers = emptySet()
     }
 
-    private fun updateIdleHover() {
+    private fun updateIdleInputs() {
         if (session != null || owner == null) return
         reconcileIdleStation()
-        if (idleTable == null) return
-        val station = OriginWorkshopTablesModule.pointAt(tableId, start) ?: return
-        val now = System.nanoTime()
-        val next = Bukkit.getOnlinePlayers().asSequence()
-            .filter { it.world.uid == station.world.uid && it.location.distanceSquared(station) <= 100.0 }
-            .filter { startInteractionDistance(it) != null }
-            .mapTo(linkedSetOf()) { it.uniqueId }
-        next.forEach { id ->
-            if (id !in idleHoverers) {
-                val prior = hoverSounds[id]
-                if (prior == null || now - prior >= HOVER_SOUND_NANOS) {
-                    Bukkit.getPlayer(id)?.let { player ->
-                        player.playSound(player.location, Sound.UI_BUTTON_CLICK, SoundCategory.PLAYERS, 0.20f, 1.45f)
-                        hoverSounds[id] = now
-                    }
-                }
+        val bench = idleTable ?: return
+        val station = OriginWorkshopTablesModule.pointAt(bench, start) ?: return
+        val nearby = station.world.players.filter { player ->
+            !player.isDead && player.location.distanceSquared(station) <= 100.0 &&
+                player.uniqueId !in pendingStatus && !originBusyElsewhere(player.uniqueId)
+        }
+        val viewers = nearby.mapTo(mutableSetOf()) { it.uniqueId }
+        if (viewers != idleViewers) {
+            (idleViewers - viewers).forEach { controls?.clear(it) }
+            val rim = OriginWorkshopTablesModule.craftControlDisplaysFor(bench, "start")
+            OriginWorkshopTablesModule.highlightCraftControl(bench, rim, viewers)
+            idleViewers = viewers
+        }
+        for (player in nearby) {
+            if (controls?.current(player) == false) {
+                val bounds = startInteractionBounds() ?: continue
+                controls?.showBoxes(player, idleOrder, originWorkshopInputBoxes(bench, bounds), REACH)
             }
         }
-        if (next != idleHoverers) {
-            idleHoverers.clear()
-            idleHoverers.addAll(next)
-            OriginWorkshopTablesModule.highlightCraftControl(tableId, "start", hovered = next.isNotEmpty())
-        }
-        hoverSounds.entries.removeIf { Bukkit.getPlayer(it.key) == null }
     }
 
     private fun updateActiveHover(active: Session, player: Player) {
-        if (active.turn != null) return
+        if (active.turn != null || active.progress.stage !in active.recipe.interactions) return
+        if (!player.isDead && controls?.current(player) == false) showInput(active, player)
         val hovered = activeTargetDistance(active, player) != null
         if (active.hoveredControl == hovered) return
         active.hoveredControl = hovered
         active.targetMarker?.cue(hovered)
-        if (hovered) {
-            val now = System.nanoTime()
-            if (now - active.lastHoverSound >= HOVER_SOUND_NANOS) {
-                player.playSound(player.location, Sound.UI_BUTTON_CLICK, SoundCategory.PLAYERS, 0.20f, 1.45f)
-                active.lastHoverSound = now
-            }
-        }
+        OriginWorkshopTablesModule.hoverCraftControl(active.tableId, hovered)
     }
 
     private fun advanceTimedStage(active: Session, player: Player, now: Long) {
@@ -1139,31 +1147,48 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     private fun target(active: Session, stage: OriginWorkshopGameStage): OriginWorkshopPoint =
         active.recipe.interactions[stage]?.target ?: active.recipe.timedStages[stage]?.target ?: active.recipe.resultAnchor
 
-    private fun control(active: Session, stage: OriginWorkshopGameStage): String? =
-        active.recipe.interactions[stage]?.control ?: active.recipe.timedStages[stage]?.control
-
-    private fun showStage(active: Session, player: Player, phase: String) {
-        val stage = active.progress.stage
-        particleOwner?.invalidatePending()
-        // Each stage has a new click target, not a physical cube travelling between controls.
+    private fun clearTarget(active: Session) {
+        controls?.clear(active.playerId)
+        OriginWorkshopTablesModule.removeCraftOverlay(active.tableId)
         active.targetMarker?.remove()
         active.targetMarker = null
-        val action = active.recipe.interactions[stage]?.action
-        if (action != null) {
-            val point = target(active, stage)
-            val fastenerDepth = if (active.recipe.role == OriginWorkshopTableRole.ASSEMBLER &&
-                action in setOf(OriginWorkshopGameAction.TIGHTEN_LEFT, OriginWorkshopGameAction.TIGHTEN_RIGHT)
-            ) 0.035 else null
-            val geometry = originWorkshopPlacementMarker(action, targetFaceDepth = fastenerDepth)
-            val marker = spawnProp(active, player, geometry, privateViewer = player)
-            active.targetMarker = marker
-            settle(active, marker, point)
-            marker.cue(false)
-        }
-        OriginWorkshopTablesModule.highlightCraftControl(tableId, null, viewer = player)
-        active.highlightedControl = control(active, stage)
+        active.highlightedControl = null
         active.hoveredControl = false
-        active.workpiece?.glow(null)
+    }
+
+    private fun showInput(active: Session, player: Player) {
+        val stage = active.progress.stage
+        val at = OriginWorkshopTablesModule.pointAt(active.tableId, target(active, stage)) ?: return
+        if (at.world.uid != player.world.uid) return
+        val bounds = originWorkshopTargetBounds(at, TARGET_RADIUS, targetMatrices(active))
+        controls?.showBoxes(player, active.id, originWorkshopInputBoxes(stage.name, bounds), REACH)
+    }
+
+    private fun showStage(active: Session, player: Player, phase: String) {
+        clearTarget(active)
+        val stage = active.progress.stage
+        val interaction = active.recipe.interactions[stage]
+        if (interaction != null) {
+            val action = interaction.action
+            active.highlightedControl = if (action == OriginWorkshopGameAction.PICK_PADDING) "padding" else interaction.control
+            val sources = currentPickableDisplay(active)?.displays() ?: active.highlightedControl?.let {
+                OriginWorkshopTablesModule.craftControlDisplaysFor(active.tableId, it)
+            }.orEmpty()
+            if (sources.isNotEmpty()) {
+                OriginWorkshopTablesModule.highlightCraftControl(active.tableId, sources, setOf(active.playerId))
+            } else {
+                // A placement or a particular edge has no separate physical part to outline.
+                val fastenerDepth = if (active.recipe.role == OriginWorkshopTableRole.ASSEMBLER &&
+                    action in setOf(OriginWorkshopGameAction.TIGHTEN_LEFT, OriginWorkshopGameAction.TIGHTEN_RIGHT)
+                ) 0.035 else null
+                val geometry = originWorkshopPlacementMarker(action, targetFaceDepth = fastenerDepth)
+                val marker = spawnProp(active, player, geometry, privateViewer = player)
+                active.targetMarker = marker
+                settle(active, marker, interaction.target)
+                marker.cue(false)
+            }
+            showInput(active, player)
+        }
         refreshGuidance(active, player, nowTick(), force = true)
         log(active, phase, stage)
     }
@@ -1189,15 +1214,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         active.lastGuideTick = now
         val stage = active.progress.stage
         val timed = timedProgress(active, now)
-        val instruction = instruction(active, stage)
-        val stepLabel = "Этап ${minOf(stage.step, active.recipe.totalSteps)}/${active.recipe.totalSteps} · $instruction"
-        val taskLabel = if (active.turn != null) {
-            "Поворачиваю заготовку…"
-        } else if (timed == null) {
-            "$stepLabel · ${if (active.recipe.interactions[stage] == null) "Станок работает" else "ЛКМ"}"
-        } else {
-            "$stepLabel · ${floor(timed * 100.0).toInt()}%"
-        }
+        val taskLabel = if (active.turn != null) "Поворачиваю заготовку…" else instruction(active, stage)
         val outsideRemaining = active.activity.outsideSince?.let { (WORKSHOP_RETURN_GRACE_TICKS - (now - it) + 19L) / 20L }
         val idleRemaining = ((settings?.rules?.timeout ?: 3_600L) - (now - active.activity.lastActivityAt) + 19L) / 20L
         val notice = when {
@@ -1209,14 +1226,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         label?.takeIf(PacketTextDisplay::isValid)?.let { currentLabel ->
             val at = OriginWorkshopTablesModule.pointAt(tableId, labelAnchor(active, stage))
             if (at != null && at.world.uid == active.worldId) currentLabel.teleport(at)
-            val shortLabel = if (active.turn != null) "Поворачиваю заготовку…" else buildString {
-                append(minOf(stage.step, active.recipe.totalSteps)).append('/').append(active.recipe.totalSteps)
-                if (active.blueprint != null && stage in active.recipe.interactions)
-                    append(" · ").append(active.blueprint.name)
-                append("\n").append(instruction)
-                if (timed != null) append(" · ").append(floor(timed * 100.0).toInt()).append('%')
-                else if (active.recipe.interactions[stage] != null) append(" · ЛКМ")
-            }
+            val shortLabel = if (active.turn != null) active.recipe.role.projectName else originWorkshopStageLabel(
+                active.recipe, stage, active.blueprint?.name, timed?.let { floor(it * 100.0).toInt() },
+            )
             currentLabel.text(Component.text(shortLabel))
         }
     }
@@ -1316,41 +1328,34 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     private fun moveProp(item: OriginWorkshopProp, center: Location, rotation: Quaternionf) =
         item.move(center, rotation)
 
-    /** Named controls and pickable materials use the exact rendered cubes, not a nearby control anchor. */
-    private fun activeTargetDistance(active: Session, player: Player): Double? {
-        if (active.targetMarker != null) {
-            val at = OriginWorkshopTablesModule.pointAt(tableId, target(active, active.progress.stage)) ?: return null
-            targetDistance(player, at)?.let { return it }
-        }
+    /** Always use original rendered cuboids, including the analytical geometry of an item-model board. */
+    private fun targetMatrices(active: Session): List<Matrix4f> {
         val pickable = currentPickableDisplay(active)
-        val displays = if (pickable == null) active.highlightedControl?.let {
-            OriginWorkshopTablesModule.craftControlDisplaysFor(tableId, it)
-        } else null
-        if (pickable == null && displays == null) {
-            return OriginWorkshopTablesModule.pointAt(tableId, target(active, active.progress.stage))?.let { targetDistance(player, it) }
+        if (pickable != null) {
+            if (pickable.center.world?.uid != active.worldId) return emptyList()
+            return pickable.pieces.mapNotNull { piece ->
+                piece.display?.let(::blockDisplayHitMatrix) ?: pickable.hitboxMatrix(piece)
+            }
+        }
+        val name = active.highlightedControl ?: active.recipe.timedStages[active.progress.stage]?.control ?: return emptyList()
+        return OriginWorkshopTablesModule.craftControlDisplaysFor(active.tableId, name)
+            .filterIsInstance<PacketBlockDisplay>().filter { it.location.world.uid == active.worldId }
+            .map(::blockDisplayHitMatrix)
+    }
+
+    private fun activeTargetDistance(active: Session, player: Player): Double? {
+        if (player.world.uid != active.worldId) return null
+        val stage = active.progress.stage
+        if (stage in active.recipe.interactions || active.recipe.timedStages[stage]?.control == null) {
+            val at = OriginWorkshopTablesModule.pointAt(active.tableId, target(active, stage)) ?: return null
+            targetDistance(player, at)?.let { return it }
         }
         val eye = player.eyeLocation
         val direction = eye.direction.normalize()
         val origin = OriginWorkshopVec3(eye.x, eye.y, eye.z)
         val ray = OriginWorkshopVec3(direction.x, direction.y, direction.z)
-        val reach = if (pickable != null) {
-            pickable.pieces.mapNotNull { piece ->
-                val display = piece.display
-                val matrix = if (display != null) {
-                    if (display.location.world.uid != player.world.uid) return@mapNotNull null
-                    blockDisplayHitMatrix(display)
-                } else {
-                    if (pickable.center.world?.uid != player.world.uid) return@mapNotNull null
-                    pickable.hitboxMatrix(piece) ?: return@mapNotNull null
-                }
-                originWorkshopRayTransformedCube(origin, ray, matrix, REACH)
-            }.minOrNull()
-        } else {
-            displays!!.filterIsInstance<PacketBlockDisplay>().mapNotNull { display ->
-                if (display.location.world.uid != player.world.uid) return@mapNotNull null
-                originWorkshopRayTransformedCube(origin, ray, blockDisplayHitMatrix(display), REACH)
-            }.minOrNull()
-        } ?: return null
+        val reach = targetMatrices(active).mapNotNull { originWorkshopRayTransformedCube(origin, ray, it, REACH) }
+            .minOrNull() ?: return null
         return reach.takeUnless {
             player.world.rayTraceBlocks(eye, direction, reach + BLOCK_EPSILON, FluidCollisionMode.NEVER, true) != null
         }
@@ -1445,7 +1450,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
 
     private fun finishSession(active: Session) {
         if (active !== session) return
-        particleOwner?.invalidatePending()
+        clearTarget(active)
         session = null
         OriginFurnitureWorkshopModule.releasePlayerTable(active.tableId, active.playerId)
         active.tasks.close()
@@ -1491,19 +1496,19 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         if (session != null || owner == null) return
         val next = OriginFurnitureWorkshopModule.availablePlayerTable()
         if (next == idleTable) return
+        clearIdleInputs()
         idleTable?.let { OriginWorkshopTablesModule.resetCraft(it) }
         label?.remove()
         label = null
-        idleHoverers.clear()
-        idleTable = next
+        idleTable = null
         if (next == null) return
         val product = OriginFurnitureWorkshopModule.productIdFor(next) ?: return
         val gameSettings = settings ?: return
         val recipe = OriginWorkshopTablesModule.recipeFor(next, product, gameSettings.rules, gameSettings.workpieceRenderer) ?: return
-        OriginWorkshopTablesModule.highlightCraftControl(next, "start", hovered = false)
+        idleTable = next
         label = OriginWorkshopTablesModule.pointAt(next, benchGuidanceAnchor(start))?.let {
-            val text = if (OriginAttractions.workshop) "${recipe.role.projectName} для города\nВыбрать чертёж · ЛКМ"
-                else recipe.title.substringBefore(" · ") + "\nСлучайная мебель · ЛКМ"
+            val text = if (OriginAttractions.workshop) "${recipe.role.projectName} для города\nЧертёж · $ORIGIN_WORKSHOP_CLICK_HINT"
+                else recipe.title.substringBefore(" · ") + "\nСлучайная мебель · $ORIGIN_WORKSHOP_CLICK_HINT"
             spawnLabel(it, text, visibleByDefault = true)
         }
     }
@@ -1609,6 +1614,9 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     private fun stop(reason: String) {
         generation++
         session?.let { cancel(it, reason, false) }
+        clearIdleInputs()
+        controls?.close()
+        controls = null
         pendingStatus.clear()
         accepted.clear()
         commonTasks.close()
@@ -1622,8 +1630,6 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         busyFeedbackNanos.clear()
         owner?.close()
         owner = null
-        particleOwner?.close()
-        particleOwner = null
         idleTable?.let { OriginWorkshopTablesModule.resetCraft(it) }
         idleTable = null
     }

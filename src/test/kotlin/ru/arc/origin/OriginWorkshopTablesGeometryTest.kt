@@ -7,6 +7,28 @@ import java.nio.file.Files
 import kotlin.math.abs
 
 class OriginWorkshopTablesGeometryTest : FreeSpec({
+    "all four stations outline the rim and resolve each named control to the real part" {
+        val dimensions = OriginWorkshopTableDimensions.DEFAULT
+        for (role in OriginWorkshopTableRole.entries) {
+            val pieces = originWorkshopTablePieces(role, 0, dimensions) + originWorkshopStationStockGeometry(role).blocks
+            val keys = pieces.associate { it.key to it.key }
+            val controls = OriginWorkshopTablesModule.craftControlDisplays(role, keys, listOf("stock"))
+            controls.getValue("start").toSet() shouldBe keys.keys.filter {
+                it.startsWith("long-edge-") || it.startsWith("end-edge-")
+            }.toSet()
+            val recipe = originWorkshopGameRecipe(role, "preview:${role.key}", dimensions, OriginWorkshopMachineTuning(),
+                OriginWorkshopPoint(-7.5, 0.54, 0.30), OriginWorkshopGameRules(), blueprints = true)
+            for (name in recipe.interactions.values.mapNotNull { it.control }) {
+                controls.getValue(name).isNotEmpty() shouldBe true
+            }
+            if (role == OriginWorkshopTableRole.ASSEMBLER) {
+                controls.getValue("leg-left") shouldBe listOf("assembly-leg-stock--0.55")
+                controls.getValue("leg-right") shouldBe listOf("assembly-leg-stock-0.55")
+            }
+            if (role == OriginWorkshopTableRole.UPHOLSTERER) controls.getValue("padding") shouldBe listOf("fabric-bale-1")
+        }
+    }
+
     "default table stays grounded and has the authored top height" {
         val dimensions = OriginWorkshopTableDimensions.DEFAULT
         val pieces = originWorkshopTablePieces(

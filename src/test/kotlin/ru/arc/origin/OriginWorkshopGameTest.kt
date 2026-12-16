@@ -2,6 +2,12 @@ package ru.arc.origin
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import org.bukkit.Location
+import org.bukkit.event.block.Action
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.joml.Matrix4f
 import kotlin.math.abs
 
@@ -81,6 +87,20 @@ class OriginWorkshopGameTest : FreeSpec({
         ready.stage shouldBe OriginWorkshopGameStage.SAW_REPOSITION
         ready.stageStartedAt shouldBe 900L
         originWorkshopAdvance(ready, 2000, rules) shouldBe ready
+    }
+
+    "either main-hand button can reach the same action in air and on a block" {
+        val event = mockk<PlayerInteractEvent>()
+        for (action in listOf(Action.LEFT_CLICK_BLOCK, Action.LEFT_CLICK_AIR, Action.RIGHT_CLICK_BLOCK, Action.RIGHT_CLICK_AIR)) {
+            every { event.action } returns action
+            every { event.hand } returns EquipmentSlot.HAND
+            event.isJobClick() shouldBe true
+            every { event.hand } returns EquipmentSlot.OFF_HAND
+            event.isJobClick() shouldBe false
+        }
+        every { event.action } returns Action.PHYSICAL
+        every { event.hand } returns EquipmentSlot.HAND
+        event.isJobClick() shouldBe false
     }
 
     "paired arm and interact packets count once but the next deliberate click is accepted" {
@@ -186,6 +206,44 @@ class OriginWorkshopGameTest : FreeSpec({
         val rotated = Matrix4f().translation(0.0f, 0.0f, -3f).rotateY(Math.PI.toFloat() / 2).translate(-0.5f, -0.05f, -0.1f).scale(1f, 0.1f, 0.2f)
         (abs(originWorkshopRayTransformedCube(origin, direction, rotated, 4.5)!! - 2.5) < 0.0001) shouldBe true
         originWorkshopRayTransformedCube(origin, direction, rotated, 2.4) shouldBe null
+    }
+
+    "native input covers the whole bench at both station orientations without extending into the aisle" {
+        val bench = originWorkshopStartInteractionAabb(OriginWorkshopTableDimensions.DEFAULT)
+        val rotated = OriginWorkshopAabb(bench.minZ, bench.minY, bench.minX, bench.maxZ, bench.maxY, bench.maxX)
+        for (bounds in listOf(bench, rotated)) {
+            val boxes = originWorkshopInputBoxes("start", bounds)
+            boxes.keys shouldBe setOf("start-0", "start-1", "start-2")
+            for (box in boxes.values) {
+                (abs((box.maxX - box.minX) - (box.maxZ - box.minZ)) < 1e-6) shouldBe true
+                (box.minX >= bounds.minX - 1e-6 && box.maxX <= bounds.maxX + 1e-6) shouldBe true
+                (box.minZ >= bounds.minZ - 1e-6 && box.maxZ <= bounds.maxZ + 1e-6) shouldBe true
+                box.minY shouldBe bounds.minY
+                box.maxY shouldBe bounds.maxY
+            }
+            for (i in 0..20) for (j in 0..20) {
+                val x = bounds.minX + (bounds.maxX - bounds.minX) * i / 20
+                val z = bounds.minZ + (bounds.maxZ - bounds.minZ) * j / 20
+                boxes.values.any { x in it.minX - 1e-6..it.maxX + 1e-6 && z in it.minZ - 1e-6..it.maxZ + 1e-6 } shouldBe true
+            }
+        }
+    }
+
+    "the same native input covers the marker and a rotated board but the original ray still rejects empty corners" {
+        val at = Location(null, -36.5, 71.4, -73.5)
+        val board = Matrix4f().translation(-36.5f, 71.4f, -73.5f).rotateY(Math.PI.toFloat() / 2)
+            .translate(-0.9f, -0.045f, -0.11f).scale(1.8f, 0.09f, 0.22f)
+        val marker = originWorkshopTargetBounds(at, 0.36, emptyList())
+        originWorkshopInputBoxes("place", marker).size shouldBe 1
+        val bounds = originWorkshopTargetBounds(at, 0.36, listOf(board))
+        (abs(bounds.minZ + 74.4) < 1e-4 && abs(bounds.maxZ + 72.6) < 1e-4) shouldBe true
+        bounds.minX shouldBe marker.minX
+        bounds.maxX shouldBe marker.maxX
+        val corner = OriginWorkshopVec3(-36.2, 73.0, -74.3)
+        val down = OriginWorkshopVec3(0.0, -1.0, 0.0)
+        (originWorkshopRayAabbHit(corner, down, bounds, 4.5) != null) shouldBe true
+        originWorkshopRayHit(corner, down, OriginWorkshopVec3(at.x, at.y, at.z), 0.36, 4.5) shouldBe null
+        originWorkshopRayTransformedCube(corner, down, board, 4.5) shouldBe null
     }
 
     "whole bench can be selected from front, side and above without extending reach" {

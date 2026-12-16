@@ -188,9 +188,9 @@ internal class OriginWorkshopProp(
     fun cue(hovered: Boolean) {
         currentPieces.mapNotNull { it.display }.forEach {
             it.isGlowing = true
-            it.glowColorOverride = if (hovered) Color.WHITE else Color.AQUA
+            it.glowColorOverride = Color.fromRGB(if (hovered) OriginJobFocus.NOW else OriginJobFocus.NEXT)
             it.brightness = Display.Brightness(15, 15)
-            it.blockData = (if (hovered) Material.WHITE_CONCRETE else Material.LIGHT_BLUE_CONCRETE).createBlockData()
+            it.blockData = (if (hovered) Material.WHITE_CONCRETE else Material.YELLOW_CONCRETE).createBlockData()
         }
     }
 
@@ -329,7 +329,7 @@ internal class OriginWorkshopProp(
         privateViewer?.let(display::showTo)
     }
 
-    private fun displays(): List<PacketDisplay> =
+    fun displays(): List<PacketDisplay> =
         currentItemDisplay?.let(::listOf) ?: currentPieces.mapNotNull { it.display }
 
     private fun Location.withoutViewRotation(): Location = apply {

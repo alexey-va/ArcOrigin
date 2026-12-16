@@ -56,6 +56,7 @@ internal data class JobPart(
     val item: (() -> ItemStack)? = null,
     val fixed: Boolean = false,
     val pitch: Double = 0.0,
+    val focusTarget: Int? = null,
 ) {
     val block get() = depth > 0.0
     fun stack() = item?.invoke() ?: ItemStack(material)
@@ -73,12 +74,21 @@ internal data class JobPart(
                 at.x - halfBay, at.y - .38, at.z - .038, at.x + halfBay, at.y + .38, at.z + .038,
             ), reach)
         }
+        return originWorkshopRayAabbHit(eye, ray, controlBounds(), reach)
+    }
+
+    /** The carrier covers the entire book and its name. hit() still resolves the two precise faces. */
+    fun controlBounds(): OriginWorkshopAabb {
+        if (label != null) {
+            val ink = OriginCharmsBench.inscription(at)
+            val halfBay = OriginCharmsBench.BAY_WIDTH / 2 - .036
+            return OriginWorkshopAabb(at.x - halfBay, at.y - .38, at.z - .038,
+                at.x + halfBay, ink.y + .214, ink.z + .014)
+        }
         val r = width * .54 + .10
         val y = height * .54 + .10
         val z = if (block) depth * .54 + .10 else r
-        return originWorkshopRayAabbHit(eye, ray, OriginWorkshopAabb(
-            at.x - r, at.y - y, at.z - z, at.x + r, at.y + y, at.z + z,
-        ), reach)
+        return OriginWorkshopAabb(at.x - r, at.y - y, at.z - z, at.x + r, at.y + y, at.z + z)
     }
 }
 
@@ -92,6 +102,26 @@ internal class OriginJobScene(
     private val displays = mutableMapOf<String, PacketDisplay>()
     var parts = emptyList<JobPart>()
         private set
+
+    private var focused: Int? = null
+
+    private fun outline(part: JobPart): Color? {
+        val color = part.glow ?: return null
+        val aimed = focused != null && (part.focusTarget ?: part.target) == focused
+        return Color.fromRGB(if (aimed && color == OriginJobFocus.NEXT) OriginJobFocus.NOW else color)
+    }
+
+    /** Only an already lit part responds to aim. The timer owns the wheel's highlight. */
+    fun focus(target: Int?) {
+        val previous = focused
+        if (previous == target) return
+        focused = target
+        for (part in parts) {
+            if (part.glow != OriginJobFocus.NEXT) continue
+            val group = part.focusTarget ?: part.target ?: continue
+            if (group == previous || group == target) displays[part.key]?.glowColorOverride = outline(part)
+        }
+    }
 
     private fun <T : PacketDisplay> T.mount(key: String): T {
         displays[key] = this
@@ -151,9 +181,10 @@ internal class OriginJobScene(
                 else if (before.at != part.at)
                     displays["label-${part.key}"]?.teleport(OriginCharmsBench.inscription(part.at).inWorld(world))
             }
-            if (before == null || before.block != part.block || before.glow != part.glow) {
+            if (before == null || before.block != part.block || before.glow != part.glow ||
+                before.focusTarget != part.focusTarget || before.target != part.target) {
                 display.isGlowing = part.glow != null
-                display.glowColorOverride = part.glow?.let(Color::fromRGB)
+                display.glowColorOverride = outline(part)
             }
             val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), if (part.block) part.depth.toFloat() else 1f)
             val rotation = Quaternionf().rotateY(part.yaw.toFloat()).rotateX(part.pitch.toFloat())
@@ -171,6 +202,7 @@ internal class OriginJobScene(
     override fun close() {
         displays.values.forEach(PacketDisplay::remove)
         displays.clear()
+        focused = null
         parts = emptyList()
     }
 }

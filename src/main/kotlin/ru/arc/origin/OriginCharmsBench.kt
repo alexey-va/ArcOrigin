@@ -121,7 +121,7 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
 
     private val covers = listOf(Material.RED_TERRACOTTA, Material.BLUE_TERRACOTTA, Material.GREEN_TERRACOTTA)
 
-    fun volumes(books: List<CharmOrder>?, layout: OriginCharmsLayout?, chosen: Int, opening: Double): List<JobPart> = buildList {
+    fun volumes(books: List<CharmOrder>?, layout: OriginCharmsLayout?, chosen: Int, opening: Double, requested: Int = -1): List<JobPart> = buildList {
         for ((i, at) in bays.withIndex()) {
             val binding = covers[i]
             val active = books != null && chosen < 0
@@ -135,7 +135,9 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
             val hinge = at.offset(-.236, .0, .102)
             fun leaf(key: String, mat: Material, right: Double, up: Double, front: Double, w: Double, h: Double, d: Double) {
                 val centre = hinge.offset(right * cos(yaw) + front * sin(yaw), up, front * cos(yaw) - right * sin(yaw))
-                add(JobPart("$key$i", centre, mat, w, h, d, yaw))
+                val guide = active && i == requested && key == "lid"
+                add(JobPart("$key$i", centre, mat, w, h, d, yaw, glow = OriginJobFocus.NEXT.takeIf { guide },
+                    focusTarget = i.takeIf { guide }))
             }
             leaf("lid", binding, .256, .0, .0, .512, .666, .036)
             leaf("clasp", Material.GOLD_BLOCK, .434, .0, .027, .147, .076, .018)
@@ -155,15 +157,16 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
         val depth = .187 * travel
         val stroke = (depth - .077).coerceAtLeast(.0)
         val pressTarget = CHARM_LAPIS.takeIf { active }
+        val guide = OriginJobFocus.NEXT.takeIf { active }
         add(JobPart("screw", at(PRESS_X, 1.53325 - depth / 2, PRESS_Z), Material.IRON_BLOCK, .132, .1965 + depth, .132))
         add(JobPart("die", at(PRESS_X, DIE_Y - depth, PRESS_Z), Material.CUT_COPPER, .473, .092, .442))
-        add(JobPart("lapis", lapis.offset(dy=-stroke), Material.LAPIS_BLOCK, .315, .232, .315, target=pressTarget))
+        add(JobPart("lapis", lapis.offset(dy=-stroke), Material.LAPIS_BLOCK, .315, .232, .315, glow = guide, target=pressTarget))
         // Handle rotates on the right cheek. Attach both the grip and its clickable target to the same axle.
         val a = -.63 + 1.17 * travel
         val pivot = at(PRESS_X + .4, 1.689, PRESS_Z - .046)
         fun handle(z: Double) = pivot.offset(dy=-z * sin(a), dz=z * cos(a))
         add(JobPart("bar", handle(.188), Material.STRIPPED_SPRUCE_WOOD, .079,.07,.430, pitch=a, target=pressTarget))
-        add(JobPart("knob", handle(.392), Material.RED_TERRACOTTA,.124,.139,.166, pitch=a, target=pressTarget))
+        add(JobPart("knob", handle(.392), Material.RED_TERRACOTTA,.124,.139,.166, pitch=a, glow = guide, target=pressTarget))
         // The channel is inset in the worktop. Light moves by changing block data, never by launching an item.
         for (i in 0..3) {
             val glow = charge >= (i+1)*.25

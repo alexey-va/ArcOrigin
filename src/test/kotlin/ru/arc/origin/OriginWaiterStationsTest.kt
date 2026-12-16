@@ -58,6 +58,14 @@ class OriginWaiterStationsTest : StringSpec({
         waiterStationRayDistance(eyeX, eyeY, eyeZ + 0.6, dx, dy, 0.0, point, 4.5) shouldBe null
     }
 
+    "the native interaction encloses the same rotated prop that the station ray can reach" {
+        val point = OriginDiningPoint(1.0, 70.0, 1.0, 45f)
+        val hit = checkNotNull(waiterStationRayDistance(1.3, 70.10, 0.0, 0.0, 0.0, 1.0, point, 4.5, compact = true))
+        val box = waiterStationInputBox(point, compact = true)
+        (1.3 in box.minX..box.maxX && 70.10 in box.minY..box.maxY && hit in box.minZ..box.maxZ) shouldBe true
+        waiterStationRayDistance(1.4, 70.10, 0.0, 0.0, 0.0, 1.0, point, 4.5, compact = true) shouldBe null
+    }
+
     "unchanged station props reuse handles while permanent furniture is never owned or removed by a worker" {
         val paper = MockBukkitTestRuntime.open()
         try {
@@ -90,7 +98,7 @@ class OriginWaiterStationsTest : StringSpec({
         } finally { paper.close() }
     }
 
-    "washing shares the moving tool and dish while the worker alone sees its outline and progress" {
+    "only the worker sees the ready tool glow and the outline clears during washing" {
         val paper = MockBukkitTestRuntime.open()
         try {
             val world = paper.addSimpleWorld(OriginDiningLayout.WORLD)
@@ -120,17 +128,13 @@ class OriginWaiterStationsTest : StringSpec({
                 washing = listOf(OriginWaiterWash.RINSE))
             stations.show(worker, job.id, waiterStationChoices(config, venue, job), layout, 0, job) { ItemStack(Material.BOWL) }
             val (tool, plate) = items
-            verify { tool.isVisibleByDefault = false; tool.showTo(worker); plate.isVisibleByDefault = true }
+            verify { tool.isVisibleByDefault = false; tool.showTo(worker); tool.isGlowing = true; plate.isVisibleByDefault = true }
             stations.begin(worker, job, "wash:RINSE", layout, 1600, 0, "Ополаскивание") { ItemStack(Material.BOWL) } shouldBe true
-            val highlight = items[2]
             stations.tick(600)
-            verify { tool.isVisibleByDefault = true; tool.hideFrom(worker); tool.isGlowing = false }
-            verify { highlight.isVisibleByDefault = false; highlight.showTo(worker); highlight.isGlowing = true }
+            items.size shouldBe 2
+            verify { tool.isVisibleByDefault = true; tool.isGlowing = false; tool.teleport(any<Location>()) }
             verify { label.isVisibleByDefault = false; label.showTo(worker) }
-            verify(exactly = 0) { highlight.showTo(observer); label.showTo(observer) }
-            val poses = mutableListOf<Location>()
-            verify { tool.teleport(capture(poses)) }
-            verify { highlight.teleport(poses.last()) }
+            verify(exactly = 0) { label.showTo(observer); tool.showTo(observer) }
             stations.aimed(observer, 5.0) shouldBe null
             stations.close()
             items.forEach { verify(exactly = 1) { it.remove() } }

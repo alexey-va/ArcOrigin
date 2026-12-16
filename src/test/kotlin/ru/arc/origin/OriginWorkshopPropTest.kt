@@ -9,6 +9,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
+import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.data.BlockData
@@ -193,7 +194,15 @@ class OriginWorkshopPropTest : FreeSpec({
         verify { marker.isVisibleByDefault = false }
         verify { marker.showTo(viewer) }
         verify(exactly = 0) { marker.showTo(match<Player> { it !== viewer }) }
+        prop.cue(hovered = false)
+        marker.blockData.material shouldBe Material.YELLOW_CONCRETE
+        verify { marker.isGlowing = true }
+        verify { marker.glowColorOverride = Color.fromRGB(OriginJobFocus.NEXT) }
+        prop.cue(hovered = true)
+        marker.blockData.material shouldBe Material.WHITE_CONCRETE
+        verify { marker.glowColorOverride = Color.fromRGB(OriginJobFocus.NOW) }
         prop.remove()
+        verify(exactly = 1) { marker.remove() }
     }
 
     "native horse parent preserves pose through motion and deformation without follower teleports" {

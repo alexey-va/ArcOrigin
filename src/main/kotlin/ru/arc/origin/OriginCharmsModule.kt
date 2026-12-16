@@ -15,7 +15,6 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
-import org.bukkit.event.block.Action
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerInteractEvent
@@ -48,7 +47,7 @@ internal object OriginCharmsModule : PluginModule {
         val source = ConfigManager.ofModule(plugin.legacyDataPath, "origin-charms.yml")
         if (!enabled(ConfigManager.ofModule(plugin.legacyDataPath, "origin-spawn.yml"), source)) return
         val world = Bukkit.getWorld(CHARMS_WORLD) ?: return
-        val host = OriginCharmsGame(OriginCharmsLayout(source), world, plugin.propDisplays(), OriginCharmPay())
+        val host = OriginCharmsGame(OriginCharmsLayout(source), world, plugin.propDisplays(), OriginCharmPay(), plugin = plugin)
         game = host
         try {
             host.open()
@@ -79,6 +78,7 @@ internal class OriginCharmsGame(
     private val displays: PaperPacketDisplays,
     private val pay: OriginCharmPay,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
+    plugin: org.bukkit.plugin.Plugin? = null,
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
 ) : Listener, AutoCloseable {
     private class Shift(val player: Player, val scene: OriginJobScene) {
@@ -97,6 +97,7 @@ internal class OriginCharmsGame(
     private val wheelIdle = OriginJobScene(displays, world, layout.frame)
     private val idle = OriginJobScene(displays, world, layout.frame)
     private val shifts = mutableMapOf<UUID, Shift>()
+    private val controls = plugin?.let { OriginJobControls(it, displays) { player -> click(player, spatial = true) } }
     private val separator = Component.text(" · ", NamedTextColor.GRAY)
     private var tick = 0L
     var closed = false
@@ -124,14 +125,14 @@ internal class OriginCharmsGame(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
-        if (event.hand != EquipmentSlot.HAND || event.action != Action.LEFT_CLICK_BLOCK && event.action != Action.LEFT_CLICK_AIR) return
+        if (!event.isJobClick()) return
         // Even when Spawn disallows breaking, a hit on a private prop is still a valid gesture.
         if (click(event.player)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (event.hand == EquipmentSlot.HAND && click(event.player)) event.isCancelled = true
+        if (event.hand == EquipmentSlot.HAND && click(event.player, swing = true)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -163,27 +164,40 @@ internal class OriginCharmsGame(
         if (event.world.uid == world.uid) close()
     }
 
-    private fun click(player: Player): Boolean {
-        val shift = shifts[player.uniqueId] ?: return false
-        if (!inHall(player)) return false
-        if (shift.lastTap == tick) return true // block event plus swing, in either order
-        val eye = player.eyeLocation
+    private fun targets(shift: Shift, case: OriginCharmsCase): List<JobPart> = when {
+        case.stage != CharmStage.GRIND -> shift.scene.parts
+        case.hits < 2 -> layout.grinder.tapTargets
+        else -> emptyList()
+    }
+
+    private fun aimed(shift: Shift, case: OriginCharmsCase): JobPart? {
+        val eye = shift.player.eyeLocation
         val from = eye.jobPoint()
+        if (!case.facesReader(from)) return null
         val direction = eye.direction
         val ray = JobPoint(direction.x, direction.y, direction.z)
-        val case = shift.case ?: return false
-        if (!case.facesReader(from)) return false
-        val targets = if (case.stage == CharmStage.GRIND) layout.grinder.tapTargets else shift.scene.parts
-        val part = targets.mapNotNull { part -> part.hit(from, ray)?.let { part to it } }
-            .minByOrNull { it.second }?.first ?: return false
-        // A forgiving click box cannot extend reach or make a wall transparent.
+        val part = targets(shift, case).mapNotNull { part -> part.hit(from, ray)?.let { part to it } }
+            .minByOrNull { it.second }?.first ?: return null
         val distance = (part.at - from).dot(ray)
-        if (distance <= 0.0 || world.rayTraceBlocks(eye, direction, distance, FluidCollisionMode.NEVER, true) != null) return false
+        if (distance <= 0.0 || world.rayTraceBlocks(eye, direction, distance, FluidCollisionMode.NEVER, true) != null) return null
+        return part
+    }
+
+    private fun click(player: Player, swing: Boolean = false, spatial: Boolean = false): Boolean {
+        val shift = shifts[player.uniqueId] ?: return false
+        if (!inHall(player)) return false
+        if (swing && shift.lastTap == tick) return true // paired swing after the target has disappeared
+        val case = shift.case ?: return false
+        val part = aimed(shift, case) ?: return false
+        val from = player.eyeLocation.jobPoint()
         val inReach = if (case.grinding) case.atGrinder(from) else from.near(part.at, layout.reach)
         if (!inReach) {
             player.sendActionBar(layout.line(if (case.grinding) "grind-approach" else "approach"))
             return true
         }
+        // An arm swing might follow or precede the entity packet. A near miss must not
+        // open a shorter retry window on one button than on the other.
+        if (!spatial && case.stage == CharmStage.GRIND && controls?.intercept(player) == true) return true
         if (tick - shift.lastTap >= layout.clickGap) {
             shift.lastTap = tick
             guarded(shift) { tap(shift, part) }
@@ -262,12 +276,13 @@ internal class OriginCharmsGame(
             }
             if (shifts[player.uniqueId] !== shift) return
         }
+        val grinding = case.stage == CharmStage.GRIND
         player.playSound(at, when (case.stage) {
             CharmStage.GRIND -> Sound.BLOCK_GRINDSTONE_USE
             CharmStage.LAPIS -> Sound.ITEM_BOOK_PAGE_TURN
             CharmStage.ENCHANTING -> Sound.BLOCK_AMETHYST_BLOCK_CHIME
             else -> Sound.ENTITY_ITEM_PICKUP
-        }, .52f, 1.24f)
+        }, if (grinding) .33f else .40f, if (grinding) .76f + .27f * case.hits else 1.17f)
         render(shift, case, true)
     }
 
@@ -281,11 +296,13 @@ internal class OriginCharmsGame(
             return
         }
         val animate = case.animating
+        val ready = case.canStrike
         case.advance()
+        if (ready != case.canStrike) shift.nextHint = tick
         val contact = layout.transfer * .3
         if (case.stage == CharmStage.ENCHANTING && case.elapsed >= contact && case.elapsed - layout.frame < contact) {
             val at = layout.bench.lapis.offset(dy = -.09).inWorld(world)
-            player.spawnParticle(Particle.ENCHANT, at, 8, .10, .05, .10, .12)
+            player.spawnParticle(Particle.ENCHANT, at, 3, .06, .025, .06, .04)
             player.playSound(at, Sound.BLOCK_COPPER_HIT, .36f, 1.12f)
         }
         if (case.stage == CharmStage.DELIVERED) {
@@ -301,11 +318,7 @@ internal class OriginCharmsGame(
         }
         if (before == CharmStage.ENCHANTING && case.stage == CharmStage.HANDOVER) {
             val at = case.focus().inWorld(world)
-            player.spawnParticle(Particle.END_ROD, at, 7, .14, .14, .14, .022)
-            player.playSound(at, Sound.BLOCK_ENCHANTMENT_TABLE_USE, .56f, 1.15f)
-        }
-        if (before == CharmStage.GRIND && case.stage == CharmStage.HANDOVER) {
-            player.playSound(case.focus().inWorld(world), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .48f, 1.36f)
+            player.playSound(at, Sound.BLOCK_ENCHANTMENT_TABLE_USE, .35f, 1.15f)
         }
         render(shift, case, before != case.stage, animate)
     }
@@ -315,6 +328,22 @@ internal class OriginCharmsGame(
             shift.scene.show(case.parts())
             shift.bar.progress(case.progress)
         }
+        val interactive = when (case.stage) {
+            CharmStage.GRIND -> case.hits < 2
+            CharmStage.DELIVERED, CharmStage.ENCHANTING -> false
+            else -> true
+        }
+        val id = shift.player.uniqueId
+        if (!interactive) {
+            if (changed) controls?.clear(id)
+        } else if (changed || controls?.current(shift.player) == false) {
+            controls?.show(shift.player, case.id, targets(shift, case), layout.reach)
+        }
+        val focus = if (interactive && case.stage != CharmStage.GRIND) {
+            val from = shift.player.eyeLocation.jobPoint()
+            aimed(shift, case)?.takeIf { from.near(it.at, layout.reach) }?.target
+        } else null
+        shift.scene.focus(focus)
         if (case.stage == CharmStage.DELIVERED) {
             if (shift.creditedAt == null) shift.player.sendActionBar(layout.line("delivered"))
             return
@@ -328,7 +357,12 @@ internal class OriginCharmsGame(
             val order = layout.line("$kind-${case.order.key}")
             shift.bar.name(if (training) layout.line("training").append(separator).append(order) else order)
         }
-        val key = if (case.stage == CharmStage.HANDOVER) "give-${case.order.key}" else case.stage.name.lowercase()
+        val key = when {
+            case.stage == CharmStage.HANDOVER -> "give-${case.order.key}"
+            case.canStrike && "strike" in layout.text -> "strike"
+            case.stage == CharmStage.GRIND && case.hits == 2 && "clean" in layout.text -> "clean"
+            else -> case.stage.name.lowercase()
+        }
         var cue = layout.line(key, case.hits, case.order)
         if (case.grinding) {
             if (!case.atGrinder(shift.player.eyeLocation.jobPoint())) cue = layout.line("grind-approach")
@@ -367,6 +401,7 @@ internal class OriginCharmsGame(
     fun stop(player: Player, silent: Boolean = false): Boolean {
         val shift = shifts.remove(player.uniqueId) ?: return false
         try {
+            controls?.clear(player.uniqueId)
             shift.scene.close()
             if (!closed) shift.case?.let { resting(it).setVisibleFor(player.uniqueId, true) }
             player.hideBossBar(shift.bar)
@@ -387,6 +422,7 @@ internal class OriginCharmsGame(
             wheelIdle.close()
             idle.close()
             station.close()
+            controls?.close()
             pay.close()
         }
     }

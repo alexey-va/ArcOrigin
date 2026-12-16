@@ -46,6 +46,19 @@ private fun guildConfig(): Config {
 }
 
 class OriginGuildTest : StringSpec({
+    "the far sample stays on its real ray and its right-click carrier fits survival reach" {
+        val eye = JobPoint(50.0, 73.62, 23.5)
+        val part = JobPoint(47.27, 73.42, 20.5)
+        val survival = JobView(eye, 3.0)
+        val (at, scale) = survival.carrier(part, .67, .67, 4.25)
+        at.near(eye, 3.0) shouldBe true
+        (scale in .50.. .90) shouldBe true
+        (eye - (eye - at) * (1.0 / scale)).near(part, .00001) shouldBe true
+        JobView(eye, 5.0).carrier(part, .67, .67, 4.25) shouldBe (part to 1.0)
+        val far = part.offset(dz = -4.0)
+        survival.carrier(far, .67, .67, 4.25) shouldBe (far to 1.0)
+    }
+
     "both Spawn switches and the exact world are required" {
         val spawn = guildConfig().apply { setBoolean("enabled", true) }
         val guild = guildConfig()
@@ -63,6 +76,9 @@ class OriginGuildTest : StringSpec({
 
     "each delivery round has all eight recipients and every shelf has four distinguishable items" {
         val labels: Map<String, String> = guildConfig().map("text")
+        for (key in listOf("order", "seal")) {
+            TextUtils.plain(TextUtils.mm(labels.getValue(key))).includesJobClickButtons() shouldBe true
+        }
         val deck = GuildDeck(Random(121))
         val orders = List(160) { deck.draw() }
         orders.chunked(GuildOrder.entries.size).forEach { group -> group.map { it.order }.toSet() shouldBe GuildOrder.entries.toSet() }
@@ -110,11 +126,14 @@ class OriginGuildTest : StringSpec({
         case.tap(GUILD_SEAL) shouldBe false
         frame() shouldBe start
         for (slot in slots) {
+            frame().filter { it.glow != null }.map { it.key }.toSet() shouldBe
+                case.needed.map { "sample${case.samples.indexOf(it)}" }.toSet()
             val item = frame().single { it.target == slot }
             case.tap(slot) shouldBe true
             frame().single { it.key == item.key }.at shouldBe item.at
             frame().none { it.target != null } shouldBe true
             repeat(3) {
+                frame().none { it.glow != null } shouldBe true
                 case.tap(GUILD_SEAL) shouldBe false
                 case.advance()
             }
@@ -128,6 +147,9 @@ class OriginGuildTest : StringSpec({
         val stamp = frame().single { it.target != null }
         val pad = frame().single { it.key == "pad1" }
         stamp.target shouldBe GUILD_SEAL
+        val grip = frame().single { it.key == "knob" }
+        grip.focusTarget shouldBe stamp.target
+        frame().filter { it.glow != null } shouldBe listOf(stamp, grip)
         stamp.at.x shouldBe pad.at.x
         stamp.at.z shouldBe pad.at.z
         (abs(stamp.bottom - pad.top) < 1e-8) shouldBe true
@@ -135,6 +157,7 @@ class OriginGuildTest : StringSpec({
         repeat(13) {
             case.tap(GUILD_SEAL) shouldBe false
             frame().none { it.target != null } shouldBe true
+            frame().none { it.glow != null } shouldBe true
             if (case.elapsed == 8) {
                 val parts = frame().associateBy { it.key }
                 val wax = parts.getValue("wax")
@@ -181,8 +204,27 @@ class OriginGuildTest : StringSpec({
         }
     }
 
-    "Survival and Creative pack and dispatch with empty or occupied hands using block clicks plus swings" {
-        for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) GuildFixture().use { f ->
+    "only a main-hand hit packs a sample with either button on a block or in the air" {
+        for ((block, air) in jobClickActions) for (action in listOf(block, air)) GuildFixture().use { f ->
+            val case = f.begin()
+            val target = case.parts(GUILD_TABLE).first { it.target != null && it.material in case.needed }
+            f.aim(target.at)
+            f.interact(action, EquipmentSlot.OFF_HAND) shouldBe false
+            f.swing(EquipmentSlot.OFF_HAND) shouldBe false
+            case.progress shouldBe 0f
+            f.aim(GUILD_TABLE.offset(dy = 5.0))
+            f.interact(action) shouldBe false
+            case.progress shouldBe 0f
+            f.aim(target.at)
+            f.interact(action) shouldBe true
+            case.progress shouldBe 1f / 3
+            f.swing()
+            case.progress shouldBe 1f / 3
+        }
+    }
+
+    "Survival and Creative pack and dispatch exactly once with either button and keep both hands intact" {
+        for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) for ((block, air) in jobClickActions) GuildFixture().use { f ->
             failOnUnsupportedMockBukkitOperation {
                 val p = f.player
                 p.gameMode = mode
@@ -200,8 +242,9 @@ class OriginGuildTest : StringSpec({
                 f.aim(case.parts(GUILD_TABLE).first { it.target != null && it.material !in case.needed }.at)
                 f.swing() shouldBe true
                 case.progress shouldBe 0f
-                f.complete(case)
+                f.complete(case, block, air)
                 f.paid shouldBe listOf(case.id)
+                verify(exactly = 1) { f.pay.completed(f.id, any(), case.id, any()) }
                 f.receipt(20)
                 f.receipt(20)
                 f.clock.tick(24)
@@ -331,7 +374,19 @@ private class GuildFixture : AutoCloseable {
         player.teleport(feet)
     }
 
-    fun swing() = PlayerArmSwingEvent(player, EquipmentSlot.HAND).also(game::onSwing).isCancelled
+    fun swing(hand: EquipmentSlot = EquipmentSlot.HAND) = PlayerArmSwingEvent(player, hand).also(game::onSwing).isCancelled
+
+    fun interact(action: Action, hand: EquipmentSlot = EquipmentSlot.HAND, blocked: Boolean = false): Boolean {
+        val block = when (action) {
+            Action.LEFT_CLICK_BLOCK, Action.RIGHT_CLICK_BLOCK -> world.getBlockAt(48, 72, 20)
+            else -> null
+        }
+        val item = if (hand == EquipmentSlot.HAND) player.inventory.itemInMainHand else player.inventory.itemInOffHand
+        val event = PlayerInteractEvent(player, action, item.takeUnless { it.type.isAir }, block, BlockFace.UP, hand)
+        event.isCancelled = blocked
+        game.onInteract(event)
+        return event.useItemInHand() == org.bukkit.event.Event.Result.DENY && event.useInteractedBlock() == org.bukkit.event.Event.Result.DENY
+    }
 
     fun swap(sneaking: Boolean): Boolean {
         player.isSneaking = sneaking
@@ -346,23 +401,22 @@ private class GuildFixture : AutoCloseable {
         return checkNotNull(game.currentCase(id))
     }
 
-    fun complete(case: OriginGuildCase) {
+    fun complete(case: OriginGuildCase, block: Action = Action.LEFT_CLICK_BLOCK, air: Action = Action.LEFT_CLICK_AIR) {
         for ((i, good) in case.needed.reversed().withIndex()) {
             clock.tick(6)
             val target = case.parts(GUILD_TABLE).single { it.target != null && it.material == good }
             aim(target.at, x = if (i == 0) 47.15 else 49.85, z = 21.65)
-            val click = PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null,
-                world.getBlockAt(48, 72, 20), BlockFace.UP, EquipmentSlot.HAND)
-            click.isCancelled = true
-            game.onInteract(click)
-            swing() shouldBe true
+            val action = if (i == 0) block else air
+            val blocked = action == Action.LEFT_CLICK_BLOCK
+            interact(action, blocked = blocked) shouldBe true
+            if (blocked) swing() shouldBe true
             case.moving shouldBe true
             paid.isEmpty() shouldBe true
         }
         clock.tick(6)
         aim(case.parts(GUILD_TABLE).single { it.key == "knob" }.at)
-        swing() shouldBe true
-        swing() shouldBe true
+        interact(air) shouldBe true
+        swing()
         case.sealed shouldBe true
     }
 

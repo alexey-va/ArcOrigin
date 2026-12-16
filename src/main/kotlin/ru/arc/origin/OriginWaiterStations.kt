@@ -10,6 +10,7 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
@@ -22,6 +23,7 @@ import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -52,9 +54,21 @@ internal fun waiterStationRayDistance(eyeX: Double, eyeY: Double, eyeZ: Double, 
     val eye = Vector(x * cos(yaw) + z * sin(yaw), eyeY - point.y, -x * sin(yaw) + z * cos(yaw))
     val direction = Vector(dx * cos(yaw) + dz * sin(yaw), dy, -dx * sin(yaw) + dz * cos(yaw))
     // The prop's visible edge and the counter immediately below it accept the same click.
+    return waiterStationBounds(compact).rayTrace(eye, direction, range)?.hitPosition?.distance(eye)
+}
+
+private fun waiterStationBounds(compact: Boolean): BoundingBox {
     val radius = if (compact) 0.225 else 0.36
-    return BoundingBox(-radius, -0.03, -radius, radius, if (compact) 0.16 else 0.35, radius).rayTrace(eye, direction, range)
-        ?.hitPosition?.distance(eye)
+    return BoundingBox(-radius, -0.03, -radius, radius, if (compact) 0.16 else 0.35, radius)
+}
+
+/** A native hitbox carries the input. The original rotated ray test selects and validates the action. */
+internal fun waiterStationInputBox(point: OriginDiningPoint, compact: Boolean): OriginWorkshopAabb {
+    val bounds = waiterStationBounds(compact)
+    val yaw = Math.toRadians(point.yaw.toDouble())
+    val radius = bounds.maxX * (abs(cos(yaw)) + abs(sin(yaw)))
+    return OriginWorkshopAabb(point.x - radius, point.y + bounds.minY, point.z - radius,
+        point.x + radius, point.y + bounds.maxY, point.z + radius)
 }
 
 internal fun waiterStationChoices(config: OriginWaiterConfig, venue: OriginWaiterVenue, job: OriginWaiterJob): List<OriginWaiterStationChoice> {
@@ -129,6 +143,7 @@ internal class OriginWaiterStations(
         val food: MutableMap<String, FoodModel> = mutableMapOf(),
         var ingredients: List<OriginWaiterStationChoice> = emptyList())
     private var owner: PaperPacketDisplays? = null
+    private var controls: OriginJobControls? = null
     private val scenes = mutableMapOf<UUID, Scene>()
     private fun renderer() = owner ?: createOwner().also { owner = it }
     private fun key(choice: OriginWaiterStationChoice) = if (choice.id in setOf("pickup", "plate", "assembly-plate")) "dish" else choice.id
@@ -227,7 +242,8 @@ internal class OriginWaiterStations(
         val plate = OriginWaiterStationChoice("plate", platePoint, Material.BOWL, false, jobBefore.dish.id, true, null)
         if (put(player, scene, "dish", plate, item) == null) return false
         // Staged choices stay private until the worker actually picks up the tool or ingredient.
-        if (tool != null) audience(player, tool, shared = true, next = tool.choice.next)
+        controls?.clear(player.uniqueId)
+        if (tool != null) audience(player, tool, shared = true, next = false)
         if (scene.ingredients.isNotEmpty()) scene.food.values.forEach { model ->
             if (model.highlighted) {
                 model.blocks.values.forEach { it.isGlowing = false }
@@ -399,7 +415,7 @@ internal class OriginWaiterStations(
                 block.isVisibleByDefault = shared
                 if (!shared) block.showTo(player)
                 block.isGlowing = highlighted
-                if (highlighted) block.glowColorOverride = Color.fromRGB(0x9BD48D)
+                if (highlighted) block.glowColorOverride = Color.fromRGB(OriginJobFocus.NEXT)
             }
             block.teleportDuration = if (moving) 1 else 0
             block.interpolationDuration = if (moving) 1 else 0
@@ -471,7 +487,7 @@ internal class OriginWaiterStations(
         val display = prop.display
         display.isVisibleByDefault = shared
         display.isGlowing = !shared && next
-        if (!shared && next) display.glowColorOverride = Color.fromRGB(0x9BD48D)
+        if (!shared && next) display.glowColorOverride = Color.fromRGB(OriginJobFocus.NEXT)
         if (shared && next) {
             // One model per client: the worker sees the highlighted twin instead of the public model.
             display.hideFrom(player)
@@ -479,7 +495,7 @@ internal class OriginWaiterStations(
                 prop.highlight = it
                 configure(it, player)
                 it.isGlowing = true
-                it.glowColorOverride = Color.fromRGB(0x9BD48D)
+                it.glowColorOverride = Color.fromRGB(OriginJobFocus.NEXT)
             }
         } else {
             prop.highlight?.remove()
@@ -556,13 +572,27 @@ internal class OriginWaiterStations(
         display.teleportDuration = 0
     }
 
+    private fun Scene.actionChoices() = (props.values.map { it.choice } + ingredients).filter { it.action != null }
+
+    fun showControls(plugin: Plugin, player: Player, range: Double, click: (Player) -> Boolean) {
+        val scene = scenes[player.uniqueId] ?: return
+        val boxes = if (scene.action != null) emptyMap() else scene.actionChoices().associate { choice ->
+            "${scene.stepIndex}:${choice.id}:${choice.action}" to waiterStationInputBox(choice.point, choice in scene.ingredients)
+        }
+        if (boxes.isEmpty()) {
+            controls?.clear(player.uniqueId)
+            return
+        }
+        val input = controls ?: OriginJobControls(plugin, renderer(), click).also { controls = it }
+        input.showBoxes(player, scene.requestId, boxes, range)
+    }
+
     fun aimed(player: Player, range: Double): OriginWaiterStationHit? {
         val scene = scenes[player.uniqueId] ?: return null
         if (scene.action != null) return null
         val eye = player.eyeLocation
         val direction = eye.direction
-        val choices = scene.props.values.map { it.choice } + scene.ingredients
-        val selected = choices.filter { it.action != null }.mapNotNull { choice ->
+        val selected = scene.actionChoices().mapNotNull { choice ->
             waiterStationRayDistance(eye.x, eye.y, eye.z, direction.x, direction.y, direction.z, choice.point, range,
                 compact = choice in scene.ingredients)?.let { choice to it }
         }.minByOrNull { it.second } ?: return null
@@ -585,10 +615,13 @@ internal class OriginWaiterStations(
         clearLabel(scene)
     }
     fun remove(playerId: UUID) {
+        controls?.clear(playerId)
         scenes.remove(playerId)?.let { scene -> clearTransient(scene); clearStack(scene); scene.audience.close(); scene.rackAudience.close() }
     }
     override fun close() {
         scenes.keys.toList().forEach(::remove)
+        controls?.close()
+        controls = null
         owner?.close()
         owner = null
     }

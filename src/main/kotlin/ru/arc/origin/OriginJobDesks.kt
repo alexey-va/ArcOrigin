@@ -1,6 +1,7 @@
 package ru.arc.origin
 
 import net.citizensnpcs.api.CitizensAPI
+import net.citizensnpcs.api.event.NPCLeftClickEvent
 import net.citizensnpcs.api.event.NPCRightClickEvent
 import net.citizensnpcs.api.npc.NPC
 import net.kyori.adventure.text.format.TextColor
@@ -101,16 +102,28 @@ internal class OriginJobDeskListener(
         onMasterClick(event, master)
     }
 
+    private fun available(master: OriginMaster, player: Player) = when (master.job) {
+        OriginDeskJob.GUILD -> OriginGuildModule.available()
+        OriginDeskJob.CHARMS -> OriginCharmsModule.available()
+        OriginDeskJob.WAITER -> !player.isSneaking && OriginDiningModule.hasWaiterDesk(master.npcId)
+        OriginDeskJob.WORKSHOP -> OriginWorkshopGame.hasDesk()
+        null -> true
+    }
+
+    // Shared desks need the original right-click event to authorize a later hand-in.
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    fun onLeftClick(event: NPCLeftClickEvent) {
+        val master = OriginMaster.entries.firstOrNull { !it.sharedDesk && it.npcId == event.npc.id } ?: return
+        val player = event.clicker
+        if (!near(player, master, event.npc) || !available(master, player)) return
+        event.isCancelled = true
+        trails.remove(player.uniqueId)
+        show(player, master)
+    }
+
     private fun onMasterClick(event: NPCRightClickEvent, master: OriginMaster) {
         val player = event.clicker
-        if (!near(player, master, event.npc)) return
-        when (master.job) {
-            OriginDeskJob.GUILD -> if (!OriginGuildModule.available()) return
-            OriginDeskJob.CHARMS -> if (!OriginCharmsModule.available()) return
-            OriginDeskJob.WAITER -> if (player.isSneaking || !OriginDiningModule.hasWaiterDesk(master.npcId)) return
-            OriginDeskJob.WORKSHOP -> if (!OriginWorkshopGame.hasDesk()) return
-            null -> Unit
-        }
+        if (!near(player, master, event.npc) || !available(master, player)) return
         trails.remove(player.uniqueId)
         if (master.sharedDesk) {
             // ArcContracts alone grants access on an uncancelled real click. It checks this exact
@@ -168,8 +181,8 @@ internal class OriginJobDeskListener(
                     "professions" -> player.performCommand("arcjobs")
                     "boosts" -> player.performCommand("arcjobs boost list")
                     "shop" -> player.performCommand("arcjobs shop")
-                    "packages" -> guide(player, Location(player.world, 48.5, 72.1, 21.9), "Крис · ПКМ")
-                    "pottery" -> pottery?.let { guide(player, Location(player.world, it.x, it.y, it.z), "Круг · ПКМ") }
+                    "packages" -> guide(player, Location(player.world, 48.5, 72.1, 21.9), "Крис · ЛКМ или ПКМ")
+                    "pottery" -> pottery?.let { guide(player, Location(player.world, it.x, it.y, it.z), "Круг · ЛКМ или ПКМ") }
                 }
             }
         } else originDeskScreen(job, working, policy, activate = {
@@ -178,7 +191,7 @@ internal class OriginJobDeskListener(
                     OriginDeskJob.CHARMS -> if (working) OriginCharmsModule.stop(player) else OriginCharmsModule.start(player)
                     OriginDeskJob.GUILD -> if (working) OriginGuildModule.stop(player) else OriginGuildModule.start(player)
                     OriginDeskJob.WAITER -> OriginDiningModule.atWaiterDesk(player, master.npcId, working)
-                    OriginDeskJob.WORKSHOP -> OriginWorkshopGame.fromMaster(player) { guide(player, it, "Верстак · ЛКМ") }
+                    OriginDeskJob.WORKSHOP -> OriginWorkshopGame.fromMaster(player) { guide(player, it, "Верстак · ЛКМ или ПКМ") }
                 }
             }
         }, secondary = {

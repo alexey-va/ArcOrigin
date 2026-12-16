@@ -16,6 +16,7 @@ import ru.arc.config.ConfigManager
 import ru.arc.core.PluginModule
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import java.nio.file.Path
 import java.util.UUID
@@ -661,8 +662,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
     override val name = "OriginWorkshopTables"
     override val priority = 24
 
-    private val craftGlow = Color.fromRGB(0xD8, 0x91, 0x35)
-    private val craftHoverGlow = Color.fromRGB(0xFF, 0xD2, 0x63)
+    private val craftGlow = Color.fromRGB(OriginJobFocus.NEXT)
 
     private var displays: PaperPacketDisplays? = null
     private val handles = mutableListOf<PacketDisplay>()
@@ -671,12 +671,10 @@ internal object OriginWorkshopTablesModule : PluginModule {
     private val activeMechanisms = mutableMapOf<String, OriginWorkshopMechanism>()
     private val runningDrives = mutableSetOf<String>()
     private val activeCraftKeys = mutableMapOf<String, Set<String>>()
-    private val activeCraftHighlights = mutableMapOf<String, Map<PacketDisplay, Color>>()
     private val activeCraftOverlays = mutableMapOf<String, CraftGlowOverlay>()
 
     private data class CraftGlowOverlay(
-        val viewerId: UUID,
-        val control: String,
+        var viewers: Set<UUID>,
         val sourceToOverlay: Map<PacketDisplay, PacketDisplay>,
     )
 
@@ -808,7 +806,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                     settings.machineTuning,
                     world,
                     settings.driveCycleTicks,
-                    craftControlDisplays(table.role, machineParts, stockHandles),
+                    craftControlDisplays(table.role, machineParts.mapValues { it.value.display }, stockHandles),
                 )
             }
             settings.warehouse?.let { anchor ->
@@ -874,17 +872,14 @@ internal object OriginWorkshopTablesModule : PluginModule {
         return craftStockHandles
     }
 
-    private fun craftControlDisplays(
+    internal fun <T : Any> craftControlDisplays(
         role: OriginWorkshopTableRole,
-        pieces: Map<String, WorkshopMachinePart>,
-        stock: List<PacketDisplay>,
-    ): Map<String, List<PacketDisplay>> {
-        fun parts(vararg keys: String) = keys.map { pieces.getValue(it).display }
-        val benchBody = pieces.values.filter { part ->
-            val key = part.piece.key
-            key.startsWith("tabletop-plank-") || key.startsWith("long-edge-") || key.startsWith("end-edge-")
-        }.map { it.display }
-        val controls = linkedMapOf("start" to benchBody, "stock" to stock)
+        pieces: Map<String, T>,
+        stock: List<T>,
+    ): Map<String, List<T>> {
+        fun parts(vararg keys: String) = keys.map { pieces.getValue(it) }
+        val rim = parts("long-edge--1.0", "long-edge-1.0", "end-edge--1.0", "end-edge-1.0")
+        val controls = linkedMapOf("start" to rim, "stock" to stock)
         when (role) {
             OriginWorkshopTableRole.CARPENTER -> controls.putAll(mapOf(
                 "saw" to parts("carpenter-saw-control-handle"),
@@ -896,7 +891,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                 "leg-right" to parts("carpenter-leg-right"),
             ))
             OriginWorkshopTableRole.UPHOLSTERER -> controls.putAll(mapOf(
-                "padding" to listOfNotNull(pieces["fabric-bale-1"]?.display),
+                "padding" to listOfNotNull(pieces["fabric-bale-1"]),
                 "press" to parts("upholsterer-press-control-grip"),
                 "sewing" to parts("upholsterer-drive-handwheel-hub", "upholsterer-drive-handwheel-spoke-x"),
                 "sewing-foot" to parts(
@@ -909,6 +904,8 @@ internal object OriginWorkshopTablesModule : PluginModule {
             OriginWorkshopTableRole.ASSEMBLER -> controls.putAll(mapOf(
                 "vise" to parts("assembler-vise-handle"),
                 "anvil" to parts("assembler-hammer-head"),
+                "leg-left" to listOfNotNull(pieces["assembly-leg-stock--0.55"]),
+                "leg-right" to listOfNotNull(pieces["assembly-leg-stock-0.55"]),
             ))
             OriginWorkshopTableRole.FINISHER -> controls.putAll(mapOf(
                 "rack" to parts("finisher-rack-control-grip"),
@@ -996,7 +993,6 @@ internal object OriginWorkshopTablesModule : PluginModule {
         activeMechanisms.clear()
         runningDrives.clear()
         activeCraftKeys.clear()
-        activeCraftHighlights.clear()
         activeCraftOverlays.clear()
     }
 
@@ -1047,103 +1043,69 @@ internal object OriginWorkshopTablesModule : PluginModule {
         )
     }
 
-    /** Glow only the real stock, machine or source-part displays that correspond to a game control. */
-    fun highlightCraftControl(
-        tableId: String,
-        control: String?,
-        hovered: Boolean = false,
-        viewer: org.bukkit.entity.Player? = null,
-    ) {
-        val table = machineTables[tableId] ?: return
-        val color = if (hovered) craftHoverGlow else craftGlow
+    /** Read only the original geometry. A private outline must never enlarge the accepted hit. */
+    internal fun craftControlDisplaysFor(tableId: String, control: String): List<PacketDisplay> =
+        machineTables[tableId]?.craftControls?.get(control).orEmpty().filter { it.isValid && it.isVisibleByDefault }
 
-        if (viewer != null) {
-            clearSharedCraftHighlight(tableId)
-            val name = control
-            if (name == null) {
-                removeCraftOverlay(tableId)
-                return
+    /** The idle rim can be offered to several nearby players. During a job only its owner gets a cue. */
+    fun highlightCraftControl(tableId: String, sources: List<PacketDisplay>, viewers: Set<UUID>) {
+        val owner = displays ?: return
+        if (sources.isEmpty() || viewers.isEmpty()) {
+            removeCraftOverlay(tableId)
+            return
+        }
+        val current = activeCraftOverlays[tableId]
+        if (current != null && current.sourceToOverlay.keys == sources.toSet() &&
+            current.sourceToOverlay.values.all(PacketDisplay::isValid)
+        ) {
+            val left = current.viewers - viewers
+            val joined = viewers - current.viewers
+            current.sourceToOverlay.values.forEach { copy ->
+                left.forEach(copy::hideFrom)
+                joined.forEach(copy::showTo)
             }
-            val sources = (table.craftControls[name] ?: error("Unknown ${table.definition.role.key} craft control '$name'"))
-                .distinct().filter(PacketDisplay::isValid)
-            val current = activeCraftOverlays[tableId]
-            val reusable = current != null && current.viewerId == viewer.uniqueId && current.control == name &&
-                current.sourceToOverlay.keys == sources.toSet() && current.sourceToOverlay.values.all(PacketDisplay::isValid)
-            val overlay = if (reusable) current else {
-                removeCraftOverlay(tableId)
-                val copies = linkedMapOf<PacketDisplay, PacketDisplay>()
-                val owner = displays ?: return
-                sources.forEach { source ->
-                    val sourceBlock = source as? PacketBlockDisplay
-                        ?: error("${table.definition.role.key} craft control '$name' contains a non-block display")
-                    val copy = owner.spawnBlock(source.location, sourceBlock.blockData)
-                    handles += copy
-                    copy.isVisibleByDefault = false
-                    copy.showTo(viewer)
-                    copy.billboard = source.billboard
-                    copy.brightness = source.brightness
-                    copy.interpolationDelay = source.interpolationDelay
-                    copy.interpolationDuration = source.interpolationDuration
-                    copy.teleportDuration = source.teleportDuration
-                    copy.viewRange = source.viewRange
-                    copy.shadowRadius = source.shadowRadius
-                    copy.shadowStrength = source.shadowStrength
-                    copy.displayWidth = source.displayWidth
-                    copy.displayHeight = source.displayHeight
-                    copy.transformation = expandedGlowTransform(source.transformation)
-                    copy.isGlowing = true
-                    copies[source] = copy
-                }
-                CraftGlowOverlay(viewer.uniqueId, name, copies).also { activeCraftOverlays[tableId] = it }
-            }
-            overlay.sourceToOverlay.values.forEach { copy ->
-                if (copy.isValid && copy.glowColorOverride != color) copy.glowColorOverride = color
-            }
+            current.viewers = viewers
             return
         }
 
         removeCraftOverlay(tableId)
-        val next = control?.let { name ->
-            (table.craftControls[name] ?: error("Unknown carpenter craft control '$name'"))
-                .distinct().associateWith { color }
-        }.orEmpty()
-        val previous = activeCraftHighlights[tableId].orEmpty()
-        (previous.keys - next.keys).forEach { display ->
-            if (display.isValid && display.isGlowing) {
-                display.isGlowing = false
-                display.glowColorOverride = null
+        val copies = linkedMapOf<PacketDisplay, PacketDisplay>()
+        activeCraftOverlays[tableId] = CraftGlowOverlay(viewers, copies)
+        for (source in sources) {
+            val copy = when (source) {
+                is PacketBlockDisplay -> owner.spawnBlock(source.location, source.blockData)
+                is PacketItemDisplay -> owner.spawnItem(source.location, source.itemStack.clone()).apply {
+                    itemDisplayTransform = source.itemDisplayTransform
+                }
+                else -> error("Unsupported workshop control display")
             }
-        }
-        next.forEach { (display, nextColor) ->
-            if (!display.isValid) return@forEach
-            val currentColor = previous[display]
-            if (currentColor == null) {
-                display.glowColorOverride = nextColor
-                display.isGlowing = true
-            } else if (currentColor != nextColor) {
-                display.glowColorOverride = nextColor
-            }
-        }
-        if (next.isEmpty()) activeCraftHighlights.remove(tableId) else activeCraftHighlights[tableId] = next
-    }
-
-    /** Physical display hitboxes behind a named game control. */
-    internal fun craftControlDisplaysFor(tableId: String, control: String): List<PacketDisplay> {
-        val overlay = activeCraftOverlays[tableId]?.takeIf { it.control == control }
-        return overlay?.sourceToOverlay?.values?.filter(PacketDisplay::isValid)
-            ?: machineTables[tableId]?.craftControls?.get(control).orEmpty().filter(PacketDisplay::isValid)
-    }
-
-    private fun clearSharedCraftHighlight(tableId: String) {
-        activeCraftHighlights.remove(tableId).orEmpty().keys.forEach { display ->
-            if (display.isValid) {
-                display.isGlowing = false
-                display.glowColorOverride = null
-            }
+            copies[source] = copy
+            handles += copy
+            copy.isVisibleByDefault = false
+            copy.billboard = source.billboard
+            copy.brightness = source.brightness
+            copy.interpolationDuration = 0
+            copy.teleportDuration = 0
+            copy.viewRange = source.viewRange
+            copy.shadowRadius = 0f
+            copy.displayWidth = source.displayWidth
+            copy.displayHeight = source.displayHeight
+            copy.transformation = if (source is PacketBlockDisplay) expandedGlowTransform(source.transformation)
+                else source.transformation
+            copy.glowColorOverride = craftGlow
+            copy.isGlowing = true
+            viewers.forEach(copy::showTo)
         }
     }
 
-    private fun removeCraftOverlay(tableId: String) {
+    fun hoverCraftControl(tableId: String, hovered: Boolean) {
+        val color = if (hovered) Color.fromRGB(OriginJobFocus.NOW) else craftGlow
+        activeCraftOverlays[tableId]?.sourceToOverlay?.values?.forEach { copy ->
+            if (copy.isValid) copy.glowColorOverride = color
+        }
+    }
+
+    fun removeCraftOverlay(tableId: String) {
         activeCraftOverlays.remove(tableId)?.sourceToOverlay?.values?.forEach { copy ->
             if (copy.isValid) copy.remove()
             handles.remove(copy)
@@ -1276,16 +1238,10 @@ internal object OriginWorkshopTablesModule : PluginModule {
             }
         }
         resetFinishedPanel(table)
-        activeCraftHighlights.remove(tableId).orEmpty().keys.forEach { display ->
-            if (display.isValid) {
-                display.isGlowing = false
-                display.glowColorOverride = null
-            }
-        }
     }
 
     private fun expandedGlowTransform(source: Transformation): Transformation {
-        val scale = Vector3f(source.scale).mul(1.04f)
+        val scale = Vector3f(source.scale).mul(1.005f)
         val localCenter = Vector3f(0.5f, 0.5f, 0.5f).also(source.rightRotation::transform)
         val oldCenter = Vector3f(localCenter).mul(source.scale).also(source.leftRotation::transform)
         val newCenter = Vector3f(localCenter).mul(scale).also(source.leftRotation::transform)

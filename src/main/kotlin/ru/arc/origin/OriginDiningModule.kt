@@ -8,8 +8,10 @@ import com.github.retrooper.packetevents.protocol.packettype.PacketType
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity
 import dev.lone.itemsadder.api.CustomStack
 import de.tr7zw.changeme.nbtapi.NBT
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.astar.pathfinder.MinecraftBlockExaminer
+import net.citizensnpcs.api.event.NPCLeftClickEvent
 import net.citizensnpcs.api.event.NPCRightClickEvent
 import net.citizensnpcs.trait.RotationTrait
 import net.citizensnpcs.api.trait.trait.Equipment as CitizensEquipment
@@ -100,7 +102,9 @@ object OriginDiningModule : PluginModule, Listener {
         service = current
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         if (Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
-            citizensListener = OriginDiningCitizensListener { player, npcId -> current.interactNpc(player, npcId) }.also {
+            citizensListener = OriginDiningCitizensListener(
+                { player, npcId -> current.interactNpc(player, npcId) }, current::interactWorkNpc,
+            ).also {
                 Bukkit.getPluginManager().registerEvents(it, ArcOriginPlugin.instance)
             }
         }
@@ -165,7 +169,7 @@ object OriginDiningModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onBlockInteract(event: PlayerInteractEvent) {
-        if (event.hand != EquipmentSlot.HAND || event.action !in setOf(Action.RIGHT_CLICK_BLOCK, Action.RIGHT_CLICK_AIR)) return
+        if (event.hand != EquipmentSlot.HAND || event.action == Action.PHYSICAL) return
         if (service?.interactWorkstation(event.player) == true) {
             event.isCancelled = true
             return
@@ -177,6 +181,13 @@ object OriginDiningModule : PluginModule, Listener {
             // registers restaurant service and must not cancel or replace it.
             if (handled) event.setUseItemInHand(org.bukkit.event.Event.Result.DENY)
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    fun onWorkPlateAttack(event: PrePlayerAttackEntityEvent) {
+        // An Interaction can be targeted even when Paper reports no native attack.
+        if (event.willAttack() && event.isCancelled) return
+        if (service?.interactWorkPlate(event.player, event.attacked) == true) event.isCancelled = true
     }
 
     @EventHandler
@@ -211,6 +222,7 @@ private class OriginDiningPacketListener(
 
 internal class OriginDiningCitizensListener(
     private val interact: (Player, Int) -> Boolean,
+    private val interactWorking: (Player, Int) -> Boolean,
 ) : Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcClick(event: NPCRightClickEvent) {
@@ -218,6 +230,11 @@ internal class OriginDiningCitizensListener(
             event.isCancelled = true
             event.setDelayedCancellation(true)
         }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    fun onNpcLeftClick(event: NPCLeftClickEvent) {
+        if (interactWorking(event.clicker, event.npc.id)) event.isCancelled = true
     }
 }
 
@@ -1257,6 +1274,7 @@ private class OriginDiningService : AutoCloseable {
         mealDisplay = { target -> guestMeals[target.tableId]?.display?.takeIf { it.isValid } },
         updateKitchen = waiterKitchen::update,
         brawl = waiterBrawl,
+        inputPlugin = ArcOriginPlugin.instance,
     )
     private var nextAmbientAt = 0L
     private var nextGuestSeatReconcileAt = 0L
@@ -1954,6 +1972,11 @@ private class OriginDiningService : AutoCloseable {
 
     fun interactNpc(player: Player, npcId: Int, source: String = "citizens-event"): Boolean =
         waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
+
+    fun interactWorkNpc(player: Player, npcId: Int): Boolean = waiterGame.interactWorkNpc(player, npcId)
+
+    fun interactWorkPlate(player: Player, entity: Entity): Boolean =
+        guestMealEntity[entity.uniqueId]?.let { waiterGame.interactMeal(player, it.table.id) } == true
 
     fun interactWaiter(player: Player, npcId: Int, source: String = "citizens-event"): Boolean {
         if (npcId !in OriginDiningLayout.waiterIds) return false

@@ -99,7 +99,9 @@ internal class OriginGuildCase(val order: GuildOrder, val samples: List<Material
             val start = table.offset(sampleX[slot], PAD_HEIGHT + material.foot(.40))
             val index = packed.indexOf(slot)
             if (index < 0) {
-                if (packed.size < 2) add(JobPart("sample$slot", start, material, .40, target = slot.takeUnless { moving }, fixed = true))
+                if (packed.size < 2) add(JobPart("sample$slot", start, material, .40,
+                    glow = OriginJobFocus.NEXT.takeIf { !moving && material in order.goods },
+                    target = slot.takeUnless { moving }, fixed = true))
             } else {
                 val t = if (index == packed.lastIndex && moving) elapsed.toDouble() / LOAD_TICKS else 1.0
                 val size = .40 - .10 * t - .03 * sent
@@ -127,10 +129,11 @@ internal class OriginGuildCase(val order: GuildOrder, val samples: List<Material
             val base = table.offset(sampleX[1] + (SEAL_X - sampleX[1]) * slide,
                 rest + (.455 - rest) * phase + .30 * sin(phase * PI), .11 * slide)
             add(JobPart("stamp", base, Material.RED_CONCRETE, .36, .078, .25,
-                glow = if (ready) 0xffc15c else null, target = GUILD_SEAL.takeIf { ready }))
+                glow = OriginJobFocus.NEXT.takeIf { ready }, target = GUILD_SEAL.takeIf { ready }))
             add(JobPart("brass", base.offset(dy = .06), Material.GOLD_BLOCK, .32, .042, .21))
             add(JobPart("grip", base.offset(dy = .156), Material.DARK_OAK_PLANKS, .135, .15, .135))
-            add(JobPart("knob", base.offset(dy = .265), Material.RED_TERRACOTTA, .225, .068, .18))
+            add(JobPart("knob", base.offset(dy = .265), Material.RED_TERRACOTTA, .225, .068, .18,
+                glow = OriginJobFocus.NEXT.takeIf { ready }, focusTarget = GUILD_SEAL.takeIf { ready }))
         }
     }
 }

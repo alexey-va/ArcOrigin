@@ -34,17 +34,13 @@ object WorkshopPreviewExport {
     ): Map<String, Any> {
         val interaction = recipe.interactions[stage]
         val step = minOf(stage.step, recipe.totalSteps)
-        val actionHint = when {
-            recipe.timedStages[stage] != null -> " · ${progressPercent ?: 0}%"
-            interaction != null -> " · ЛКМ"
-            else -> ""
-        }
         val stock = originWorkshopUsesStockGuidance(recipe.role, interaction)
         return mapOf(
             "stage" to stage.name,
             "step" to step,
             "totalSteps" to recipe.totalSteps,
-            "text" to "$step/${recipe.totalSteps}\n${stage.instruction}$actionHint",
+            "text" to originWorkshopStageLabel(recipe, stage, progressPercent = progressPercent),
+            "actionBar" to stage.instruction,
             "anchorMode" to if (stock) "stock-behind-target" else "back-half-workbench",
             "anchor" to pointMetadata(guidanceAnchor(dimensions, recipe, stage)),
             "style" to mapOf(
@@ -221,14 +217,20 @@ object WorkshopPreviewExport {
         fun state(id: String, title: String, role: OriginWorkshopTableRole, machine: String? = null,
             progress: Double = 0.0, extras: List<Map<String, Any>> = emptyList(), finished: Boolean = false,
             hidden: Set<String> = emptySet(), guidance: Map<String, Any>? = null,
-            extraMachines: List<Pair<String, Double>> = emptyList(), camera: Map<String, Any>? = null) {
+            extraMachines: List<Pair<String, Double>> = emptyList(), camera: Map<String, Any>? = null,
+            focusControl: String? = null, hovered: Boolean = false) {
             val poses = buildList {
                 machine?.let { add(originWorkshopCraftMachinePose(it, progress, dimensions, tuning)) }
                 extraMachines.forEach { (machineId, machineProgress) ->
                     add(originWorkshopCraftMachinePose(machineId, machineProgress, dimensions, tuning))
                 }
             }
-            val pieces = originWorkshopTablePieces(role, 0, dimensions, tuning)
+            val model = originWorkshopTablePieces(role, 0, dimensions, tuning)
+            val focused = focusControl?.let {
+                OriginWorkshopTablesModule.craftControlDisplays(role, model.associate { p -> p.key to p.key }, emptyList())
+                    .getValue(it)
+            }.orEmpty()
+            val pieces = model
                 .filter { it.kind == OriginWorkshopTablePieceKind.BLOCK && it.key !in hidden }
                 .filterNot { finished && it.key in originWorkshopFinishedAssemblyFixturePieceKeys(role) }
                 .mapNotNull { piece ->
@@ -243,7 +245,9 @@ object WorkshopPreviewExport {
                         "width" to piece.width, "height" to piece.height * (motion?.scaleYFactor ?: 1.0), "depth" to piece.depth,
                         "rotationX" to if (axis == OriginWorkshopRotationAxis.X) motion.rotationDegrees else restX,
                         "rotationY" to if (axis == OriginWorkshopRotationAxis.Y) motion.rotationDegrees else 0.0,
-                        "rotationZ" to if (axis == OriginWorkshopRotationAxis.Z) motion.rotationDegrees else 0.0)
+                        "rotationZ" to if (axis == OriginWorkshopRotationAxis.Z) motion.rotationDegrees else 0.0) +
+                        if (piece.key in focused) mapOf("nativeGlow" to true, "hovered" to hovered,
+                            "glowColor" to if (hovered) OriginJobFocus.NOW else OriginJobFocus.NEXT) else emptyMap()
                 }
             val scene = mutableMapOf<String, Any>("id" to id, "title" to title, "role" to role.key, "pieces" to pieces + extras)
             guidance?.let { scene["guidance"] = it }
@@ -266,7 +270,7 @@ object WorkshopPreviewExport {
             "load-drill" to OriginWorkshopGameStage.CARRY_BOARD_TO_DRILL, "assembly-slot" to OriginWorkshopGameStage.CARRY_BOARD_TO_JIG)) {
             val target = recipe.interactions.getValue(stage).target
             val marker = originWorkshopPlacementMarker().mapIndexed { i, p ->
-                cuboid("target-$i", p.material.name, target.x + p.center.x, target.y + p.center.y, target.z + p.center.z,
+                cuboid("target-$i", "YELLOW_CONCRETE", target.x + p.center.x, target.y + p.center.y, target.z + p.center.z,
                     p.size.x.toDouble(), p.size.y.toDouble(), p.size.z.toDouble()) + ("cue" to true)
             }
             state(id, "Столяр · ${stage.instruction}", OriginWorkshopTableRole.CARPENTER, extras = marker)
@@ -413,30 +417,31 @@ object WorkshopPreviewExport {
                 )
             }
         }
-        fun cue(recipe: OriginWorkshopGameRecipe, stage: OriginWorkshopGameStage, hovered: Boolean = false): List<Map<String, Any>> {
+        fun cue(recipe: OriginWorkshopGameRecipe, stage: OriginWorkshopGameStage): List<Map<String, Any>> {
             val interaction = recipe.interactions.getValue(stage)
+            if (interaction.control != null) return emptyList()
             val targetFaceDepth = if (
                 recipe.role == OriginWorkshopTableRole.ASSEMBLER &&
                 interaction.action in setOf(OriginWorkshopGameAction.TIGHTEN_LEFT, OriginWorkshopGameAction.TIGHTEN_RIGHT)
             ) originWorkshopAssemblerLegPieces(fastened = true).last().size.z.toDouble() else null
             return prop("cue", originWorkshopPlacementMarker(interaction.action, targetFaceDepth), interaction.target)
-                .map { it + mapOf("cue" to true, "nativeGlow" to true, "hovered" to hovered) +
-                    if (hovered) mapOf("material" to "WHITE_CONCRETE") else emptyMap() }
+                .map { it + mapOf("cue" to true, "nativeGlow" to true, "hovered" to false,
+                    "glowColor" to OriginJobFocus.NEXT, "material" to "YELLOW_CONCRETE") }
         }
         fun recipeFor(role: OriginWorkshopTableRole) = originWorkshopGameRecipe(role, "preview:${role.key}",
             dimensions, tuning, OriginWorkshopPoint(-7.5, 0.405, 0.30), rules)
         val upholster = recipeFor(OriginWorkshopTableRole.UPHOLSTERER)
         val pressAt = upholster.interactions.getValue(OriginWorkshopGameStage.UPHOLSTER_PLACE_FABRIC).target
         state("press-cue", "Обивщик · нижняя ручка и первый шов", OriginWorkshopTableRole.UPHOLSTERER,
-            extras = prop("cloth", originWorkshopUpholsteryPieces(2, 0), pressAt) + cue(upholster, OriginWorkshopGameStage.UPHOLSTER_START_PRESS))
+            extras = prop("cloth", originWorkshopUpholsteryPieces(2, 0), pressAt), focusControl = "press")
         state("press-cue-hover", "Обивщик · наведение на ручку", OriginWorkshopTableRole.UPHOLSTERER,
-            extras = prop("cloth", originWorkshopUpholsteryPieces(2, 0), pressAt) + cue(upholster, OriginWorkshopGameStage.UPHOLSTER_START_PRESS, hovered = true))
+            extras = prop("cloth", originWorkshopUpholsteryPieces(2, 0), pressAt), focusControl = "press", hovered = true)
         val sewingStart = originWorkshopSewingClothPoint(dimensions, 0.0)
         val sewingMid = originWorkshopSewingClothPoint(dimensions, 0.5)
         val sewingFinish = originWorkshopSewingClothPoint(dimensions, 1.0)
         state("sewing-feed-ready", "Обивщик · ткань уложена под лапку", OriginWorkshopTableRole.UPHOLSTERER,
-            extras = prop("sewing-cloth", originWorkshopUpholsteryPieces(stretchedEdges = 2), sewingStart) +
-                cue(upholster, OriginWorkshopGameStage.UPHOLSTER_LOWER_SEWING_FOOT),
+            extras = prop("sewing-cloth", originWorkshopUpholsteryPieces(stretchedEdges = 2), sewingStart),
+            focusControl = "sewing-foot",
             hidden = setOf("upholsterer-sewing-fabric"),
             guidance = guidanceMetadata(dimensions, upholster, OriginWorkshopGameStage.UPHOLSTER_LOWER_SEWING_FOOT),
             extraMachines = listOf("sewing-foot" to 1.0))
@@ -500,12 +505,16 @@ object WorkshopPreviewExport {
             extras = prop("top", originWorkshopJoinedTopPieces(2, 2), assemblyAt) + assembledLegs + cue(assembler, OriginWorkshopGameStage.ASSEMBLER_TIGHTEN_RIGHT),
             guidance = guidanceMetadata(dimensions, assembler, OriginWorkshopGameStage.ASSEMBLER_TIGHTEN_RIGHT))
         val assemblerStage14 = OriginWorkshopGameStage.ASSEMBLER_PICK_LEFT_LEG
+        val stockLeg = originWorkshopStationStockGeometry(assembler.role).blocks.single { it.key == "assembly-leg-stock--0.55" }
+        val stockAt = assembler.interactions.getValue(assemblerStage14).target
+        val outlinedLeg = cuboid(stockLeg.key, stockLeg.material.name, stockAt.x, stockLeg.y, stockAt.z,
+            stockLeg.width, stockLeg.height, stockLeg.depth) + mapOf("nativeGlow" to true, "glowColor" to OriginJobFocus.NEXT)
         state("assembler-stage14", "Сборщик · 14/19 · ${assemblerStage14.instruction}", OriginWorkshopTableRole.ASSEMBLER,
-            extras = prop("top", originWorkshopJoinedTopPieces(2, 2), assemblyAt, flip = true) + cue(assembler, assemblerStage14),
+            extras = prop("top", originWorkshopJoinedTopPieces(2, 2), assemblyAt, flip = true) + outlinedLeg,
             guidance = guidanceMetadata(dimensions, assembler, assemblerStage14))
         val finisher = recipeFor(OriginWorkshopTableRole.FINISHER)
         state("rack-cue", "Отделочник · нижняя ручка сушилки", OriginWorkshopTableRole.FINISHER,
-            extras = cue(finisher, OriginWorkshopGameStage.FINISHER_START_PANEL))
+            focusControl = "rack")
         val panelAt = OriginWorkshopPoint(0.0, dimensions.height + 0.04, -0.45)
         val panelTurnAt = panelAt
         val frontSandedPanel = originWorkshopFinishingPanelPieces(sandedFront = 3)
@@ -531,6 +540,7 @@ object WorkshopPreviewExport {
                     2 -> OriginWorkshopGameStage.FINISHER_COAT_FAR
                     else -> if (back) OriginWorkshopGameStage.FINISHER_HANG_PANEL else OriginWorkshopGameStage.FINISHER_FLIP_FOR_BACK_COAT
                 }),
+            focusControl = if (back && coat == 3) "rack" else null,
             hidden = setOf("finisher-drying-panel-center"))
         for (role in OriginWorkshopTableRole.entries) {
             val product = when (role) {
