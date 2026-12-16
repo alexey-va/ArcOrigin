@@ -1,0 +1,139 @@
+package ru.arc.origin
+
+import net.kyori.adventure.text.Component
+import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.NamespacedKey
+import org.bukkit.World
+import org.bukkit.plugin.ServicePriority
+import org.bukkit.event.HandlerList
+import ru.arc.config.Config
+import ru.arc.config.ConfigManager
+import ru.arc.core.PluginModule
+import ru.arc.logging.ArcLogging.info
+import ru.arc.network.NetworkPlayerName
+import ru.arc.origin.api.ArcOriginPillory
+import ru.arc.origin.api.ArcOriginPilloryAudience
+import ru.arc.text.LocaleCatalog
+import ru.arc.text.LocalizedMiniMessage
+import java.util.UUID
+
+internal enum class PilloryKind {
+    STOCKS, CAGE, HANGING;
+
+    val id = name.lowercase()
+    val key = NamespacedKey("arcorigin", "pillory_$id")
+}
+
+internal enum class PilloryThrow { TOMATO, MANURE }
+
+internal object OriginPilloryModule : PluginModule {
+    override val name = "OriginPillory"
+    private var game: OriginPillory? = null
+
+    override fun init() {
+        val plugin = ArcOriginPlugin.instance
+        val source = ConfigManager.ofModule(plugin.legacyDataPath, "origin-pillory.yml")
+        val spawn = ConfigManager.ofModule(plugin.legacyDataPath, "origin-spawn.yml")
+        if (!enabled(spawn, source)) return
+        val world = checkNotNull(Bukkit.getWorld(OriginDiningLayout.WORLD))
+        val host = OriginPillory(world, PillorySettings(source, world), plugin.propDisplays(), announce = { player ->
+            plugin.server.servicesManager.load(ArcOriginPilloryAudience::class.java)?.announce(player)
+        })
+        game = host
+        try {
+            host.open()
+            plugin.server.pluginManager.registerEvents(host, plugin)
+            plugin.server.pluginManager.registerEvents(host.spectators, plugin)
+            plugin.server.servicesManager.register(ArcOriginPillory::class.java, host, plugin, ServicePriority.Normal)
+            info("ORIGIN_PILLORY phase=READY world={} places={} active={}", world.name, host.settings.feet.size, host.sentences.size)
+        } catch (failure: Exception) {
+            shutdown()
+            throw failure
+        }
+    }
+
+    fun enabled(spawn: Config, source: Config) =
+        spawn.bool("enabled", false) && source.bool("enabled", false) &&
+            spawn.string("world") == OriginDiningLayout.WORLD && source.string("world") == OriginDiningLayout.WORLD
+
+    override fun shutdown() {
+        val old = game ?: return
+        game = null
+        Bukkit.getServicesManager().unregister(ArcOriginPillory::class.java, old)
+        HandlerList.unregisterAll(old)
+        HandlerList.unregisterAll(old.spectators)
+        old.close()
+    }
+}
+
+internal class PillorySettings(source: Config, world: World) {
+    private val yaw = source.real("yaw").also { require(it in -180.0..180.0 && it % 90.0 == 0.0) }
+
+    private fun point(source: Config, key: String, world: World): Location {
+        val point = OriginTrainingDummyPoint.parse(source.string(key), yaw, 0.0).inWorld(world)
+        require(point.x.isFinite() && point.z.isFinite() && point.y >= world.minHeight && point.y + 3 < world.maxHeight)
+        return point
+    }
+
+    val feet = PilloryKind.entries.associateWith { point(source, it.id, world) }
+    val piles = PilloryThrow.entries.associateWith { point(source, it.name.lowercase(), world) }
+    val exit = point(source, "exit", world).apply { yaw = Location.normalizeYaw(yaw + 180f) }
+    private val openers = source.stringListOrNull("openers").orEmpty().distinct()
+    init {
+        require(feet.values.all { at ->
+            at.distanceSquared(exit) >= 4 && feet.values.all { it === at || at.distanceSquared(it) >= 16 }
+        }) { "Leave four blocks between pillories and two blocks to the exit" }
+        val props = feet.values + piles.values + exit
+        require(props.all { at -> props.all { it === at || at.distanceSquared(it) >= 4 } }) {
+            "Leave two blocks between fixtures, supplies and the exit"
+        }
+        require(openers.size >= 4 && openers.all(::validPilloryText)) { "origin-pillory needs at least four distinct openers" }
+    }
+
+    fun opener(previous: String?, occupied: Collection<PillorySentence>): String =
+        openers.filter { line -> line != previous && occupied.none { it.opener == line } }.random()
+
+    private val text = LocalizedMiniMessage(listOf("ru", "en").associateWith { language ->
+        val messages = source.map<String>(language)
+        object : LocaleCatalog {
+            override fun scalar(path: String) = messages[path]
+            override fun lines(path: String): List<String>? = null
+        }
+    }, { "ru" })
+
+    fun line(key: String, language: String? = null, sentence: PillorySentence? = null, now: Long = 0L): Component {
+        return text.render(key, language, if (sentence == null) emptyMap() else mapOf(
+            "kind" to text.render(sentence.kind.id, language),
+            "player" to Component.text(sentence.name),
+            "time" to Component.text(sentence.remaining(now)),
+            "opener" to Component.text(sentence.opener),
+            "crime" to Component.text(sentence.crime),
+        ))
+    }
+}
+
+/** World PDC owns the reservations, including players who have disconnected. */
+internal data class PillorySentence(
+    val kind: PilloryKind, val id: UUID, val name: String, val until: Long, val opener: String, val crime: String,
+) {
+    fun encode() = "$id\n$name\n$until\n$opener\n$crime"
+    fun remaining(now: Long): String {
+        val seconds = ((until - now).coerceAtLeast(0L) + 999) / 1000
+        return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    }
+
+    companion object {
+        fun read(kind: PilloryKind, raw: String, now: Long): PillorySentence? {
+            val parts = raw.split('\n', limit = 6)
+            if (parts.size != 5 || !validPilloryText(parts[3]) || !validPilloryText(parts[4])) return null
+            val id = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: return null
+            val name = NetworkPlayerName.parseOrNull(parts[1]) ?: return null
+            val until = parts[2].toLongOrNull()?.takeIf { it > now && it <= now + 3_600_000 } ?: return null
+            return PillorySentence(kind, id, name.value, until, parts[3], parts[4])
+        }
+    }
+}
+
+internal fun validPilloryText(value: String) = value.isNotBlank() && value.codePointCount(0, value.length) <= 64 &&
+    value.none { it.isISOControl() || it == '§' || it == '\u2028' || it == '\u2029' || it.category == CharCategory.FORMAT }

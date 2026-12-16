@@ -207,7 +207,7 @@ open class ArcOriginPlugin : JavaPlugin() {
             OriginAmbientScenesModule, OriginFurnitureWorkshopModule, OriginWorkshopGame, OriginSlimefunWorkshopModule,
             OriginSlimefunTerminalModule,
             OriginTrainingDummyModule, OriginMountYardModule, OriginOddJobsModule, OriginCharmsModule,
-            OriginGuildModule, OriginJobDesks,
+            OriginGuildModule, OriginJobDesks, OriginPilloryModule,
         )
         ModuleRegistry.initAll()
         commandService = OriginCommandService().also {
@@ -237,6 +237,7 @@ open class ArcOriginPlugin : JavaPlugin() {
     private fun mergeDefaults() {
         val resources = listOf(
             "modules/origin-spawn.yml",
+            "modules/origin-pillory.yml",
             "modules/origin-attractions.yml",
             "modules/origin-mount-yard.yml",
             "modules/origin-mount-care.yml",

@@ -1,0 +1,96 @@
+package ru.arc.origin
+
+import org.bukkit.Location
+import org.bukkit.Sound
+import ru.arc.paper.display.PaperPacketDisplays
+
+/** The frames are shared and stationary. Each throw owns only its transient packet displays. */
+internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) : AutoCloseable {
+    private class Flight(
+        val kind: PilloryKind,
+        val motion: OriginPilloryMotion,
+        val impact: Location,
+        val scene: OriginJobScene,
+        var age: Int = 0,
+    )
+
+    private val frames = mutableMapOf<PilloryKind, OriginJobScene>()
+    private val flights = mutableListOf<Flight>()
+    private var piles: OriginJobScene? = null
+
+    fun supplies(tomatoes: Location, manure: Location) {
+        val scene = piles ?: OriginJobScene(renderer, requireNotNull(tomatoes.world), frameTicks = 0)
+        scene.render(originPilloryPile(PilloryThrow.TOMATO, tomatoes) + originPilloryPile(PilloryThrow.MANURE, manure))
+        piles = scene
+    }
+
+    fun clearSupplies() {
+        piles?.close()
+        piles = null
+    }
+
+    fun show(kind: PilloryKind, feet: Location) {
+        hide(kind)
+        val frame = OriginJobScene(renderer, requireNotNull(feet.world), frameTicks = 0)
+        frame.render(originPilloryFrame(kind, feet))
+        frames[kind] = frame
+    }
+
+    fun hide(kind: PilloryKind) {
+        frames.remove(kind)?.close()
+        flights.removeIf { flight ->
+            if (flight.kind != kind) false else {
+                flight.scene.close()
+                true
+            }
+        }
+    }
+
+    fun throwAt(kind: PilloryKind, item: PilloryThrow, from: Location, impact: Location) {
+        val world = from.world ?: return
+        if (kind !in frames || world != impact.world) return
+        val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
+        val scene = OriginJobScene(renderer, world, frameTicks = 1)
+        scene.render(motion.frame(0))
+        flights += Flight(kind, motion, impact.clone(), scene)
+        world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
+    }
+
+    fun tick() {
+        if (flights.isEmpty()) return
+        flights.removeIf { flight ->
+            val frame = flight.motion.frame(++flight.age)
+            if (frame.isEmpty()) {
+                flight.scene.close()
+                return@removeIf true
+            }
+            flight.scene.render(frame)
+            if (flight.age == flight.motion.hitTick) {
+                val at = flight.impact
+                val world = requireNotNull(at.world)
+                if (flight.motion.item == PilloryThrow.TOMATO) {
+                    world.playSound(at, Sound.ENTITY_SLIME_SQUISH_SMALL, .82f, 1.28f)
+                    world.playSound(at, Sound.BLOCK_SWEET_BERRY_BUSH_PICK_BERRIES, .6f, .9f)
+                } else {
+                    world.playSound(at, Sound.BLOCK_MUD_PLACE, 1f, .69f)
+                    world.playSound(at, Sound.BLOCK_COMPOSTER_FILL, .75f, .76f)
+                }
+            }
+            false
+        }
+    }
+
+    private fun OriginJobScene.render(parts: List<JobPart>) {
+        try {
+            show(parts)
+        } catch (failure: Exception) {
+            close()
+            throw failure
+        }
+    }
+
+    override fun close() {
+        clearSupplies()
+        PilloryKind.entries.forEach(::hide)
+    }
+}

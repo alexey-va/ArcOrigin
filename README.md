@@ -4,8 +4,8 @@ ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and con
 
 The runtime and its Java API have independent immutable Maven coordinates:
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.79`
-- Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.1`
+- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.97`
+- Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
 
@@ -23,6 +23,22 @@ Use JDK 25. Unit tests use the shared Paper test kit. Redis integration tests ru
 CI runs the pinned `arc-core` consumer verifier, unit and integration tests, deterministic packaging, and JAR ownership checks. A green push or manual CI run on `main` publishes the runtime JAR/POM and API JAR, sources JAR, POM, and Gradle module metadata to the RusCrafting Maven repository. The publisher checks all immutable coordinates before upload and verifies public readback. There is no GitHub Release step.
 
 For composite development, set `arcCoreDir` to a local `arc-core` checkout. CI resolves the immutable `2.7.79` release.
+
+## Pillory on the Origin plaza
+
+Enable `plugins/ARC/modules/origin-pillory.yml` only on Spawn with Origin Spawn enabled.
+ARC must provide `arc-origin-api` 0.1.3. ARC authenticates `/pillory` with
+`arc.origin.pillory.admin` (op by default) and resolves the online player on the
+current backend. ArcOrigin reserves the destination for 20 seconds during a
+transfer and commits a 1–60 minute sentence to the world only after placement.
+A reconnect restores the original deadline. Only first placement triggers the
+network invitation. The prisoner sees a personal countdown.
+
+Use `/pillory stocks|cage|hanging Player [minutes] offence`, `/pillory list` or
+`/pillory release Player`. The public reason is limited to 64 characters.
+A spectator left-clicks either pile to pick up a single prop and left-clicks
+an occupied fixture to throw it. The prop never enters inventory. Removing
+the last visible fixture clears the piles, held props and flights.
 
 ## Controlled NPC movement
 
