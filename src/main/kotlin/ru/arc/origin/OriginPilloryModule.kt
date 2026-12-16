@@ -84,6 +84,17 @@ internal class PillorySettings(source: Config, world: World) {
     val piles = PilloryThrow.entries.associateWith { point(source, it.name.lowercase(), world) }
     val exit = point(source, "exit", world).apply { yaw = Location.normalizeYaw(yaw + 180f) }
     private val openers = source.stringListOrNull("openers").orEmpty().distinct()
+    private val hits = PilloryThrow.entries.associateWith { item ->
+        source.stringListOrNull("hit-${item.name.lowercase()}").orEmpty()
+            .filter { it.length <= 12 && validPilloryText(it) }.distinct()
+            .ifEmpty { listOf(if (item == PilloryThrow.TOMATO) "Получай!" else "Обосран!") }
+    }
+
+    fun hitLine(item: PilloryThrow, previous: String?): String {
+        val lines = hits.getValue(item)
+        return if (previous == null || lines.size == 1) lines.first() else lines.filterNot { it == previous }.random()
+    }
+
     init {
         require(feet.values.all { at ->
             at.distanceSquared(exit) >= 4 && feet.values.all { it === at || at.distanceSquared(it) >= 16 }

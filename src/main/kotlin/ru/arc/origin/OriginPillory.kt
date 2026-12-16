@@ -51,7 +51,7 @@ internal class OriginPillory(
     private val announce: (Player) -> Unit,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer),
+    private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::hitLine),
     carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
     private val openMenu: (Player, PaperDialogScreen) -> Unit = { player, screen ->

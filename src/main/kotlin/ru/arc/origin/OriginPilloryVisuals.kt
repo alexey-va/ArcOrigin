@@ -9,7 +9,10 @@ import ru.arc.paper.display.PaperPacketDisplays
 internal const val PILLORY_VIEW_RANGE = 48f / 64f
 
 /** The frames are shared and stationary. Each throw owns only its transient packet displays. */
-internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) : AutoCloseable {
+internal class OriginPilloryVisuals(
+    private val renderer: PaperPacketDisplays,
+    private val hitLine: (PilloryThrow, String?) -> String,
+) : AutoCloseable {
     private class Flight(
         val kind: PilloryKind,
         val motion: OriginPilloryMotion,
@@ -18,7 +21,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
         var age: Int = 0,
     )
 
-    private class Frame(val scene: OriginJobScene, val stains: OriginPilloryStains)
+    private class Frame(val scene: OriginJobScene, val stains: OriginPilloryStains, val impact: PilloryImpact)
     private val frames = mutableMapOf<PilloryKind, Frame>()
     private val flights = mutableListOf<Flight>()
     private var piles: OriginJobScene? = null
@@ -39,7 +42,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
         val frame = OriginJobScene(renderer, requireNotNull(feet.world), frameTicks = 0, displayRange = PILLORY_VIEW_RANGE)
         frame.render(originPilloryFrame(kind, feet))
         val marks = OriginPilloryStains(renderer, kind, feet.clone(), player)
-        frames[kind] = Frame(frame, marks)
+        frames[kind] = Frame(frame, marks, PilloryImpact(renderer, feet, kind, hitLine))
         try {
             stains.forEach { marks.add(it) }
         } catch (failure: Exception) {
@@ -50,6 +53,7 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
 
     fun hide(kind: PilloryKind) {
         frames.remove(kind)?.let {
+            it.impact.close()
             it.stains.close()
             it.scene.close()
         }
@@ -77,7 +81,10 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
     }
 
     fun tick(onStains: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
-        frames.values.forEach { it.stains.tick() }
+        frames.values.forEach {
+            it.impact.tick()
+            it.stains.tick()
+        }
         if (flights.isEmpty()) return
         flights.removeIf { flight ->
             val frame = flight.motion.frame(++flight.age)
@@ -87,7 +94,10 @@ internal class OriginPilloryVisuals(private val renderer: PaperPacketDisplays) :
             }
             flight.scene.render(frame)
             if (flight.age == flight.motion.hitTick) {
-                frames[flight.kind]?.stains?.add(flight.motion.item)?.let { onStains(flight.kind, it) }
+                frames[flight.kind]?.let { target ->
+                    target.stains.add(flight.motion.item)?.let { onStains(flight.kind, it) }
+                    target.impact.show(flight.motion.item)
+                }
                 val at = flight.impact
                 val world = requireNotNull(at.world)
                 if (flight.motion.item == PilloryThrow.TOMATO) {

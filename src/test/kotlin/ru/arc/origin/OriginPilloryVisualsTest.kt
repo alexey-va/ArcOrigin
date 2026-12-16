@@ -10,6 +10,7 @@ import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -127,6 +128,56 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "impacts speak on contact even at the stain limit, replace a burst and fade when idle" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = paper.addSimpleWorld("square")
+                val at = Location(world, -25.0, 67.0, 1.0, -90f, 0f)
+                val hand = at.clone().add(4.0, .85, .0)
+                val hit = at.clone().add(.32, 2.34, .0)
+                val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+                val labels = mutableListOf<PacketTextDisplay>()
+                every { renderer.spawnText(any(), any()) } answers {
+                    val anchor = firstArg<Location>()
+                    (abs(anchor.x + 23.96) < .001 && abs(anchor.y - 69.90) < .001) shouldBe true
+                    mockk<PacketTextDisplay>(relaxed = true).also(labels::add)
+                }
+                val said = mutableListOf<Pair<PilloryThrow, String?>>()
+                val visuals = OriginPilloryVisuals(renderer) { item, previous ->
+                    said += item to previous
+                    item.name
+                }
+                val kind = PilloryKind.HANGING
+                val mud = PilloryThrow.MANURE
+                visuals.show(kind, at, pilloryPrisoner(at), List(mud.stainLimit()) { mud })
+                val duration = OriginPilloryMotion(mud, hand.jobPoint(), hit.jobPoint()).hitTick
+                visuals.throwAt(kind, mud, hand, hit)
+                repeat(duration - 1) { visuals.tick() }
+                labels.size shouldBe 0
+                visuals.tick { _, _ -> error("already covered in manure") }
+                val label = labels.single()
+                verify { label.viewRange = 48f / 64f }
+                visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit)
+                repeat(duration) { visuals.tick() }
+                said shouldBe listOf(mud to null, PilloryThrow.TOMATO to null)
+                labels.size shouldBe 1
+                verify(exactly = 1) { label.text(any()) }
+                repeat(23) { visuals.tick() }
+                verify { label.textOpacity = 50.toByte() }
+                verify(exactly = 0) { label.remove() }
+                visuals.tick()
+                verify(exactly = 1) { label.remove() }
+                visuals.throwAt(kind, mud, hand, hit)
+                repeat(duration) { visuals.tick() }
+                labels.size shouldBe 2
+                said.last() shouldBe (mud to mud.name)
+                visuals.hide(kind)
+                visuals.close()
+                labels.forEach { verify(exactly = 1) { it.remove() } }
+            }
+        }
+    }
+
     "release cancels only that prisoner's flight and shutdown removes every remaining display once" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
@@ -141,7 +192,7 @@ class OriginPilloryVisualsTest : StringSpec({
                         every { display.remove() } answers { check(live.remove(id)) { "Removed display $id twice" } }
                     }
                 }
-                val visuals = OriginPilloryVisuals(renderer)
+                val visuals = OriginPilloryVisuals(renderer) { item, _ -> item.name }
                 val tomatoes = Location(world, 17.5, 67.0, 22.5)
                 val manure = Location(world, 13.5, 67.0, 22.5)
                 val cage = Location(world, 15.5, 67.0, 25.5)
@@ -272,7 +323,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 verify(exactly = 5) { head.transformation = any() }
                 verify(exactly = 2) { fixed.transformation = any() }
                 marks.close()
-                val visuals = OriginPilloryVisuals(renderer)
+                val visuals = OriginPilloryVisuals(renderer) { item, _ -> item.name }
                 val frameSize = originPilloryFrame(kind, at).size
                 visuals.show(kind, at, pilloryPrisoner(at), saved)
                 displays.size shouldBe frameSize + 2 * total

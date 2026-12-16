@@ -77,6 +77,18 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
+    "each projectile has a short distinct callout without consecutive repeats" {
+        for ((item, first) in mapOf(PilloryThrow.MANURE to "Обосран!", PilloryThrow.TOMATO to "Получай!")) {
+            var phrase = f.settings.hitLine(item, null)
+            phrase shouldBe first
+            repeat(40) {
+                val next = f.settings.hitLine(item, phrase)
+                (next != phrase && next.length <= 12) shouldBe true
+                phrase = next
+            }
+        }
+    }
+
     "chat is opt-in and a standalone announcement flag is never displayed as part of the offence" {
         f.assign("stocks", "--announce") shouldContain "64"
         f.announcements.size shouldBe 0
