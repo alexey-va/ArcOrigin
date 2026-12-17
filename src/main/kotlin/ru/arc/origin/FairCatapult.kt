@@ -10,6 +10,10 @@ import kotlin.math.sin
 
 internal class FairCatapult(fair: FairPlay, at: Location, val landing: Location) : FairAct(fair, at) {
     private val model = FairCatapultModel
+    init {
+        model.checkPath(at, landing)
+    }
+
     private val impact = model.impact(at, landing)
     private val end = model.end(at, landing)
     private val bucket = listOf(target("bucket", model.bucket(at), .71, .46, .65))
@@ -17,15 +21,18 @@ internal class FairCatapult(fair: FairPlay, at: Location, val landing: Location)
         target("lever", model.handle(at), .36, .23, .23),
         target("lever", model.handle(at, .42), .16, .29, .21),
     )
-    private val moving = scene()
+    // The hay can be a hundred blocks away. Assign each part once at spawn, before any motion.
+    private val origin = at.jobPoint()
+    private val machine = scenery(local(.0, 1.8, .0), 3.2)
+    private val hay = scenery(landing.clone().add(.0, 1.5, .0), 2.4)
+    private val moving = scene { if (it.near(origin, 5.0)) machine else hay }
     private val idle = model.moving(at, landing, 0, false)
     private var rider: Player? = null
     private var waiting = 0
     private var shot = 0
 
     init {
-        model.checkPath(at, landing)
-        scene().show(model.chassis(at))
+        scene { machine }.show(model.chassis(at))
         moving.show(idle)
     }
 

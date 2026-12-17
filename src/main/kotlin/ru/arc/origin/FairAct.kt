@@ -5,7 +5,10 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.util.BoundingBox
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
@@ -45,9 +48,20 @@ internal fun fairVictim(player: Player, candidates: Collection<Player>, range: D
 internal abstract class FairAct(val fair: FairPlay, val at: Location) : AutoCloseable {
     val world: World = requireNotNull(at.world)
     val renderer: PaperPacketDisplays get() = fair.renderer
-    private val scenes = mutableListOf<OriginJobScene>()
-    fun scene(ticks: Int = 1) =
-        OriginJobScene(renderer, world, ticks, displayRange = PILLORY_VIEW_RANGE).also(scenes::add)
+    private val resources = mutableListOf<AutoCloseable>()
+    fun scene(ticks: Int = 1, audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = null) =
+        OriginJobScene(renderer, world, ticks, displayRange = if (audienceAt == null) PILLORY_VIEW_RANGE else PLAZA_PART_RANGE, audienceAt = audienceAt).also(resources::add)
+
+    protected fun scenery(center: Location, radius: Double) = renderer.plazaGroup(center, radius).also(resources::add)
+
+    // Actors leave their stage. Check the current pose and keep the original cadence for visible action.
+    protected fun moving(radius: Double, center: () -> Location?): PacketDisplayAudienceGroup {
+        val audience = PaperVisualAudience(PLAZA_DISTANCE, PLAZA_DISTANCE, PLAZA_DISTANCE)
+        return renderer.createAudienceGroup { player ->
+            val at = center() ?: return@createAudienceGroup true
+            audience.detail(player, at, radius) != VisualDetail.HIDDEN
+        }.also(resources::add)
+    }
 
     fun local(x: Double, y: Double, z: Double): Location {
         val angle = -Math.toRadians(at.yaw.toDouble())
@@ -65,7 +79,7 @@ internal abstract class FairAct(val fair: FairPlay, val at: Location) : AutoClos
     open fun leave(id: UUID) {}
 
     override fun close() {
-        scenes.forEach(OriginJobScene::close)
-        scenes.clear()
+        resources.asReversed().forEach(AutoCloseable::close)
+        resources.clear()
     }
 }

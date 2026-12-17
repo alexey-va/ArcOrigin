@@ -37,6 +37,8 @@ import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import ru.arc.paper.npc.PacketNpcInteraction
 import ru.arc.paper.npc.PacketNpcProfile
 import ru.arc.paper.npc.PacketPlayerNpc
@@ -97,7 +99,7 @@ internal class AuctionShowcaseManager(
         val text: PacketTextDisplay,
         val interaction: Interaction,
         val trim: List<PacketBlockDisplay>,
-        val audience: PacketDisplayAudienceGroup?,
+        val audiences: List<PacketDisplayAudienceGroup>,
     ) {
         var listing: ArcOriginAuctions.Listing? = null
         val listingId get() = listing?.id
@@ -493,13 +495,10 @@ internal class AuctionShowcaseManager(
             val view = listing?.let { AuctionLotView.resolve(it.item) } ?: AuctionLotView(AuctionStand.ITEM)
             if (pedestal.listing == listing && pedestal.view == view) return
             if (view.stand != pedestal.view?.stand) {
-                val standAudience = if (view.stand == AuctionStand.FURNITURE) pedestal.audience else null
                 (listOf(pedestal.base) + pedestal.trim).zip(view.stand.layers).forEach { (display, layer) ->
                     display.block = layer.material.createBlockData()
                     display.transformation = layer.pose()
-                    display.audienceGroup = standAudience
                 }
-                pedestal.text.audienceGroup = standAudience
                 pedestal.text.transformation = view.stand.card
             }
             pedestal.view = view
@@ -566,7 +565,7 @@ internal class AuctionShowcaseManager(
     private fun spawnPedestal(world: org.bukkit.World, spec: AuctionPedestalSpec): Pedestal {
         val created = mutableListOf<PacketDisplay>()
         var createdInteraction: Interaction? = null
-        var audience: PacketDisplayAudienceGroup? = null
+        val audiences = mutableListOf<PacketDisplayAudienceGroup>()
         try {
             val floor = Location(world, spec.x, spec.y, spec.z, spec.yaw, 0f)
             val base = displays.spawnBlock(floor, Material.POLISHED_DEEPSLATE.createBlockData()).also(created::add)
@@ -586,10 +585,22 @@ internal class AuctionShowcaseManager(
             val item = displays.spawnItem(floor.clone().add(0.0, if (gallery) 0.0 else 1.22, 0.0), ItemStack(Material.AIR)).also(created::add)
             configureDisplay(item)
             item.itemDisplayTransform = if (gallery) ItemDisplay.ItemDisplayTransform.NONE else ItemDisplay.ItemDisplayTransform.GROUND
-            if (gallery) {
-                audience = displays.createAudienceGroup { inspections[it.uniqueId]?.pedestal?.spec?.id != spec.id }
-                item.audienceGroup = audience
-            }
+            val center = floor.clone().add(.0, if (gallery) 1.15 else 2.0, .0)
+            val radius = if (gallery) 1.75 else 2.5
+            val sight = PaperVisualAudience(12.0, 24.0, SHOWCASE_VIEW_RANGE * 64.0)
+            val stock = displays.createDetailGroup(sight, center, radius) {
+                inspections[it.uniqueId]?.pedestal?.spec?.id != spec.id
+            }.also(audiences::add)
+            item.audienceGroup = stock
+            // Share the line-of-sight cache. Only the rotating item can freeze at a distance.
+            // Even the same material can acquire a different stand shape with a new lot.
+            val stand = if (!gallery) stock else displays.createAudienceGroup { player ->
+                val inspected = inspections[player.uniqueId]?.pedestal
+                (inspected == null || inspected.spec.id != spec.id || inspected.view?.stand != AuctionStand.FURNITURE) &&
+                    sight.detail(player, center, radius) != VisualDetail.HIDDEN
+            }.also(audiences::add)
+            base.audienceGroup = stand
+            trim.forEach { it.audienceGroup = stand }
             item.interpolationDelay = 0
             item.interpolationDuration = maxOf((config?.rotationTicks ?: 2L).toInt(), 2)
             item.transformation =
@@ -597,6 +608,7 @@ internal class AuctionShowcaseManager(
 
             val text = displays.spawnText(floor.clone().add(0.0, if (gallery) .22 else 3.62, 0.0), Component.empty()).also(created::add)
             configureDisplay(text)
+            text.audienceGroup = stand
             text.billboard = if (gallery) Display.Billboard.VERTICAL else Display.Billboard.CENTER
             text.alignment = TextDisplay.TextAlignment.CENTER
             text.lineWidth = if (gallery) 184 else 220
@@ -613,11 +625,11 @@ internal class AuctionShowcaseManager(
             interaction.isInvulnerable = true
 
             interaction.addScoreboardTag(ENTITY_TAG)
-            return Pedestal(spec, base, item, text, interaction, trim, audience).also {
+            return Pedestal(spec, base, item, text, interaction, trim, audiences).also {
                 interactionSlots[interaction.uniqueId] = it
             }
         } catch (failure: Exception) {
-            audience?.close()
+            audiences.forEach(PacketDisplayAudienceGroup::close)
             created.asReversed().forEach { display ->
                 runCatching { display.remove() }.exceptionOrNull()?.let(failure::addSuppressed)
             }
@@ -631,7 +643,7 @@ internal class AuctionShowcaseManager(
         display.brightness = Display.Brightness(12, 15)
         display.shadowRadius = 0f
         display.shadowStrength = 0f
-        display.viewRange = 1.5f
+        display.viewRange = SHOWCASE_VIEW_RANGE + 4f / 64f
         display.displayWidth = 4f
         display.displayHeight = 4.5f
     }
@@ -654,7 +666,7 @@ internal class AuctionShowcaseManager(
         inspections.values.forEach(Inspection::remove)
         inspections.clear()
         pedestals.forEach { pedestal ->
-            pedestal.audience?.close()
+            pedestal.audiences.forEach(PacketDisplayAudienceGroup::close)
             pedestal.trim.forEach(PacketDisplay::remove)
             listOf(pedestal.base, pedestal.item, pedestal.text).forEach(PacketDisplay::remove)
             if (pedestal.interaction.isValid) pedestal.interaction.remove()
@@ -673,6 +685,7 @@ internal class AuctionShowcaseManager(
         const val ENTITY_TAG = "arc_origin_auction_showcase"
         // The native hitbox extends 1.4 blocks towards the viewer in addition to normal Creative reach.
         private const val VIEW_RANGE = 7.0
+        private const val SHOWCASE_VIEW_RANGE = 1.5f
         const val ITEM_SCALE = 3.75f
         const val ITEM_SCALE_PULSE = 0.035f
         const val ITEM_BOB = 0.045f

@@ -75,7 +75,7 @@ class OriginPilloryTest : StringSpec({
             f.game.shown(PilloryKind.STOCKS) shouldBe true
             f.target.location shouldBe f.settings.feet.getValue(PilloryKind.STOCKS)
             f.notices.single() shouldBe "Offender\n" + "▌".repeat(12) + " 0%\n" + record.opener + "\n<red>обокрал новичка"
-            verify { f.texts.single().viewRange = 48f / 64f }
+            verify { f.texts.single().viewRange = 56f / 64f }
             val anchor = PilloryKind.STOCKS.impactAnchor(f.target.location)
             verify { f.renderer.spawnText(anchor, any()) }
             verify { f.texts.single().transformation = match { it.translation.y == .82f && it.scale.y == 1.36f } }

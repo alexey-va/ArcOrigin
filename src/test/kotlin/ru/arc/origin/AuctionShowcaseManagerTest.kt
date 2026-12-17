@@ -91,7 +91,7 @@ class AuctionShowcaseManagerTest : FreeSpec({
                         verify { text.lineWidth = 220 }
                         verify { text.isShadowed = true }
                         verify { text.isSeeThrough = false }
-                        verify { base.viewRange = 1.5F; item.viewRange = 1.5F; text.viewRange = 1.5F }
+                        verify { base.viewRange = 100f / 64f; item.viewRange = 100f / 64f; text.viewRange = 100f / 64f }
                         verify(exactly = 1) { legacy.remove() }
                         verify { interaction.interactionWidth = 2.8F; interaction.interactionHeight = 4.15F }
                         verify { interaction.addScoreboardTag(AuctionShowcaseManager.ENTITY_TAG) }

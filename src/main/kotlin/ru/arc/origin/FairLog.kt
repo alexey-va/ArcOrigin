@@ -23,8 +23,9 @@ internal class FairLog(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private val places = sides.associateWith { s -> target("fish$s", s * model.PICK_X, 1.66, .0, model.PICK_HALF, .44, .327) }
     private val crate = listOf(target("tomato", .0, model.CRATE_Y + .35, model.CRATE_Z, .637, .393, .51))
     private val idle = sides.flatMap { model.fish(at, it) }
-    private val fish = scene()
-    private val pile = scene(0)
+    private val arena = scenery(local(.0, 1.1, .0), 3.7)
+    private val fish = scene { arena }
+    private val pile = scene(0) { arena }
     private val fruit = scene()
     private val held = mutableMapOf<UUID, Int>()
     private val seats = mutableMapOf<Int, Seat>()
@@ -36,7 +37,7 @@ internal class FairLog(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private val playing get() = seats.size == 2 && now >= start && finish == 0
 
     init {
-        scene(0).show(model.arena(at))
+        scene(0) { arena }.show(model.arena(at))
         pile.show(model.pile(at, playing = false))
         fish.show(idle)
     }

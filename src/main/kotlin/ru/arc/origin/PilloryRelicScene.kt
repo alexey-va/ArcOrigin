@@ -19,8 +19,8 @@ internal class PilloryRelicScene(
     private val at: Location,
     private val impact: PilloryImpact,
     monologue: List<List<String>>,
+    private val fixture: PilloryDisplayFixture,
 ) : AutoCloseable {
-    private val scene = OriginJobScene(renderer, requireNotNull(at.world), frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
     private val marks = ArrayDeque<PilloryThrow>()
     private val story = PilloryMonologue(monologue, ::showSource)
     private var nameplate: Component = Component.empty()
@@ -63,7 +63,7 @@ internal class PilloryRelicScene(
         updateVoice()
     }
 
-    private fun render() = scene.show(PilloryRelic.frame(at, age, marks, withSkull = !headAway))
+    private fun render() = fixture.scene.show(PilloryRelic.frame(at, age, marks, withSkull = !headAway))
 
     private fun showSource(quoting: Boolean, twoLines: Boolean) {
         val display = title ?: return
@@ -85,12 +85,13 @@ internal class PilloryRelicScene(
         val display = renderer.spawnText(relicImpactAnchor(at), nameplate)
         title = display
         display.apply {
+            audienceGroup = fixture.audience
             lineWidth = 512
             billboard = Display.Billboard.CENTER
             isShadowed = true
             backgroundColor = Color.fromARGB(148, 25, 16, 11)
             brightness = Display.Brightness(15, 15)
-            viewRange = PILLORY_VIEW_RANGE
+            viewRange = PLAZA_PART_RANGE
             transformation = Transformation(Vector3f(0f, .60f, 0f), Quaternionf(), Vector3f(1.14f), Quaternionf())
         }
     }
@@ -129,7 +130,7 @@ internal class PilloryRelicScene(
         impact.close()
         title?.remove()
         title = null
-        scene.close()
+        fixture.close()
     }
 }
 

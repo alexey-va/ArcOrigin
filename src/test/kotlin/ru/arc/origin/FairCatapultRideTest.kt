@@ -8,6 +8,7 @@ import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.entity.Player
 import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -47,6 +48,7 @@ class FairCatapultRideTest : StringSpec({
 
     "a solo rider can launch once from the basket and stay mounted beyond the audience radius" {
         withCatapult(96.0) {
+            verify { arm.audienceGroup = machineGroup; straw.audienceGroup = landingGroup }
             act.click(passenger, "bucket")
             act.freeAim(id) shouldBe true
             act.freeAim(helper.uniqueId) shouldBe false
@@ -64,11 +66,14 @@ class FairCatapultRideTest : StringSpec({
             advance(end - 66)
             exits shouldBe listOf(id to finish)
             act.inRange(id, high) shouldBe false
+            verify(exactly = 0) { arm.audienceGroup = landingGroup; straw.audienceGroup = machineGroup }
             verify(exactly = 1) { fair.say(any(), "А-а-а-а-а!", false, any()) }
             launch()
             advance(75)
             act.leave(id)
             exits.last() shouldBe (id to start)
+            act.close()
+            verify(exactly = 1) { machineGroup.close(); landingGroup.close() }
         }
     }
 
@@ -131,12 +136,18 @@ private class CatapultFixture(paper: MockBukkitTestRuntime, range: Double) {
     val hay = Location(world, .0, 67.0, range)
     val impact = FairCatapultModel.impact(machine, hay)
     val end = FairCatapultModel.end(machine, hay)
+    val machineGroup = mockk<PacketDisplayAudienceGroup>(relaxed = true)
+    val landingGroup = mockk<PacketDisplayAudienceGroup>(relaxed = true)
+    val arm = mockk<PacketBlockDisplay>(relaxed = true)
+    val straw = mockk<PacketBlockDisplay>(relaxed = true)
     val act: FairCatapult
     private var time = 0
 
     init {
         val renderer = mockk<PaperPacketDisplays>()
-        every { renderer.spawnBlock(any(), any()) } returns mockk<PacketBlockDisplay>(relaxed = true)
+        every { renderer.createDetailGroup(any(), match { it.z == machine.z }, any(), null, any()) } returns machineGroup
+        every { renderer.createDetailGroup(any(), match { it.z == hay.z }, any(), null, any()) } returns landingGroup
+        every { renderer.spawnBlock(any(), any()) } answers { if (firstArg<Location>().z < range / 2) arm else straw }
         every { fair.renderer } returns renderer
         every { fair.free(any()) } returns true
         every { fair.eligible(any()) } returns true

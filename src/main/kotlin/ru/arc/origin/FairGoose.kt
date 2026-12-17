@@ -22,8 +22,6 @@ internal class FairGoose(fair: FairPlay, at: Location, private val relic: Pillor
         var age = 0
     }
 
-    private val bird = scene(2)
-    private val skull = scene(2)
     private val socket = PilloryRelic.pivot(at)
     private val returns = listOf(FairTarget("return", socket, .38, .36, .38))
     private val inHand = PilloryRelic.detached(Location(null, .0, .0, .0))
@@ -34,6 +32,16 @@ internal class FairGoose(fair: FairPlay, at: Location, private val relic: Pillor
     private var expires = 0
     private var splat = -100
     private var pose = FairGoosePose(at, phase)
+    private val body = moving(1.6) { pose.feet.clone().add(.0, .75, .0) }
+    private val face = moving(1.6) {
+        when (val state = head) {
+            is Beak -> pose.feet.clone().add(.0, .75, .0)
+            is Ground -> state.center
+            else -> null // A pass has its own trajectory and must never be gated by the goose.
+        }
+    }
+    private val bird = scene(2) { body }
+    private val skull = scene(2) { face }
     private var previous = emptyList<JobPart>()
     val headAway get() = relic.headAway
 

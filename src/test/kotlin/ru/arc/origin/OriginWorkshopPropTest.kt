@@ -33,6 +33,21 @@ class OriginWorkshopPropTest : FreeSpec({
     beforeEach { paper = MockBukkitTestRuntime.open() }
     afterEach { paper.close() }
 
+    "private outline remains restricted by its source geometry and its own explicit audience" {
+        val group = mockk<ru.arc.paper.display.PacketDisplayAudienceGroup>()
+        val source = mockk<PacketBlockDisplay>()
+        every { source.audienceGroup } returns group
+        every { source.viewRange } returns 70f / 64f
+        val copy = mockk<PacketBlockDisplay>(relaxed = true)
+        copy.restrictWorkshopOutline(source)
+        verify {
+            copy.isVisibleByDefault = false
+            copy.audienceGroup = group
+            copy.viewRange = 70f / 64f
+        }
+        verify(exactly = 0) { copy.showTo(any<UUID>()) }
+    }
+
     "public workpiece is fully posed at one shared group pivot" {
         val harness = PropDisplayHarness()
         val piece = workshopPiece(OriginWorkshopPoint(0.20, 0.10, -0.30))

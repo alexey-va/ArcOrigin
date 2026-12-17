@@ -188,7 +188,7 @@ class FairTavernTest : StringSpec({
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use {
                 val world = mockk<World>(relaxed = true)
-                val renderer = mockk<PaperPacketDisplays>()
+                val renderer = tavernRenderer()
                 val block = mockk<PacketBlockDisplay>(relaxed = true)
                 every { renderer.spawnBlock(any(), any()) } returns block
                 val fair = mockk<FairPlay>(relaxUnitFun = true)
@@ -231,7 +231,7 @@ class FairTavernTest : StringSpec({
         MockBukkitTestRuntime.open().use {
             val world = mockk<World>(relaxed = true)
             val block = mockk<PacketBlockDisplay>(relaxed = true)
-            val renderer = mockk<PaperPacketDisplays>()
+            val renderer = tavernRenderer()
             every { renderer.spawnBlock(any(), any()) } returns block
             val fair = mockk<FairPlay>(relaxUnitFun = true)
             every { fair.renderer } returns renderer
@@ -263,7 +263,7 @@ class FairTavernTest : StringSpec({
                 for (outcome in listOf("stay", "dodge", "leave", "miss")) {
                     val world = mockk<World>(relaxed = true)
                     val block = mockk<PacketBlockDisplay>(relaxed = true)
-                    val renderer = mockk<PaperPacketDisplays>()
+                    val renderer = tavernRenderer()
                     every { renderer.spawnBlock(any(), any()) } returns block
                     val fair = mockk<FairPlay>(relaxUnitFun = true)
                     every { fair.renderer } returns renderer
@@ -326,6 +326,11 @@ class FairTavernTest : StringSpec({
         }
     }
 })
+
+private fun tavernRenderer() = mockk<PaperPacketDisplays> {
+    every { createDetailGroup(any(), any(), any(), null, any()) } returns mockk(relaxed = true)
+    every { createAudienceGroup(any()) } returns mockk(relaxed = true)
+}
 
 private fun tavernGuest(id: UUID, pos: Location) = mockk<Player>(relaxed = true) {
     every { uniqueId } returns id

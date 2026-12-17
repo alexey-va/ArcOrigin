@@ -25,6 +25,7 @@ class FairPrivyRideTest : StringSpec({
                 val id = guest.uniqueId
                 val fair = mockk<FairPlay>(relaxUnitFun = true)
                 val renderer = mockk<PaperPacketDisplays>()
+                every { renderer.createDetailGroup(any(), any(), any(), null, any()) } returns mockk(relaxed = true)
                 every { renderer.spawnBlock(any(), any()) } returns mockk<PacketBlockDisplay>(relaxed = true)
                 every { fair.renderer } returns renderer
                 every { fair.free(any()) } returns true

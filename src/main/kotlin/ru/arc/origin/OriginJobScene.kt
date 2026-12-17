@@ -14,6 +14,7 @@ import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
@@ -116,6 +117,8 @@ internal class OriginJobScene(
     private val frameTicks: Int,
     private val viewer: UUID? = null,
     private val displayRange: Float = 14f / 64f,
+    // A public fixture can lend the same gate to several scenes. Resolve only on mount.
+    private val audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = null,
 ) : AutoCloseable {
     private val displays = mutableMapOf<String, PacketDisplay>()
     var parts = emptyList<JobPart>()
@@ -141,8 +144,9 @@ internal class OriginJobScene(
         }
     }
 
-    private fun <T : PacketDisplay> T.mount(key: String): T {
+    private fun <T : PacketDisplay> T.mount(key: String, point: JobPoint): T {
         displays[key] = this
+        if (audienceAt != null) audienceGroup = audienceAt(point)
         // These are targets and their supports. Even a stationary player pressing F must see the reset.
         pauseWhenNotObserved = false
         isVisibleByDefault = viewer == null
@@ -159,7 +163,7 @@ internal class OriginJobScene(
 
     private fun label(part: JobPart) {
         val at = OriginCharmsBench.inscription(part.at).inWorld(world)
-        val label = renderer.spawnText(at, checkNotNull(part.label)).mount("label-${part.key}")
+        val label = renderer.spawnText(at, checkNotNull(part.label)).mount("label-${part.key}", part.at)
         label.billboard = Display.Billboard.FIXED
         label.isShadowed = false
         label.backgroundColor = Color.fromARGB(0)
@@ -179,7 +183,7 @@ internal class OriginJobScene(
             val display = displays[part.key] ?: run {
                 val created = if (part.block) renderer.spawnBlock(at, part.material.createBlockData())
                     else renderer.spawnItem(at, part.stack())
-                created.mount(part.key)
+                created.mount(part.key, part.at)
                 if (created is PacketItemDisplay) {
                     created.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                 }

@@ -32,8 +32,11 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginAuctions
 import ru.arc.origin.menu.OriginMenus
 import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import ru.arc.paper.npc.PacketPlayerNpc
 import ru.arc.paper.npc.PaperPacketNpcs
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -138,10 +141,14 @@ class AuctionGalleryTest : FreeSpec({
                 val stock = mockk<PacketItemDisplay>(relaxed = true)
                 val enlarged = mockk<PacketItemDisplay>(relaxed = true)
                 val seesStock = slot<(Player) -> Boolean>()
+                val detail = slot<PaperVisualAudience>()
+                val itemGroup = mockk<PacketDisplayAudienceGroup>(relaxed = true)
+                val standGroup = mockk<PacketDisplayAudienceGroup>(relaxed = true)
                 val displays = mockk<PaperPacketDisplays>(relaxed = true) {
                     every { spawnBlock(any(), any()) } returns base
                     every { spawnItem(any(), any()) } returnsMany listOf(stock, enlarged)
-                    every { createAudienceGroup(capture(seesStock)) } returns mockk(relaxed = true)
+                    every { createDetailGroup(capture(detail), any(), any(), null, capture(seesStock)) } returns itemGroup
+                    every { createAudienceGroup(any()) } returns standGroup
                 }
                 val store = mockk<AuctionPedestalStore> {
                     every { load() } returns CompletableFuture.completedFuture(null)
@@ -202,6 +209,11 @@ class AuctionGalleryTest : FreeSpec({
                     try {
                         manager.apply(config)
                         scheduler.tick(2)
+                        verify { stock.audienceGroup = itemGroup; base.audienceGroup = standGroup }
+                        detail.captured.atOffset(12.0, .0, .0) shouldBe VisualDetail.FULL
+                        detail.captured.atOffset(24.0, .0, .0) shouldBe VisualDetail.REDUCED
+                        detail.captured.atOffset(96.0, .0, .0) shouldBe VisualDetail.STATIC
+                        detail.captured.atOffset(96.01, .0, .0) shouldBe VisualDetail.HIDDEN
                         scheduler.tick(99)
                         click()
                         scheduler.tick(2) // cross the page boundary immediately after starting the fitting
@@ -256,6 +268,8 @@ class AuctionGalleryTest : FreeSpec({
                     } finally {
                         manager.shutdown()
                     }
+                    verify(exactly = 1) { itemGroup.close(); standGroup.close() }
+                    verify(exactly = 0) { enlarged.audienceGroup = any() }
                     verify(exactly = 6) { enlarged.remove() }
                     scheduler.pendingCount() shouldBe 0
                     scheduler.timerCount() shouldBe 0

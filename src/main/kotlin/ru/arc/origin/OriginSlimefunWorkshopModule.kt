@@ -27,6 +27,8 @@ import ru.arc.core.PluginModule
 import ru.arc.origin.scene.faceOriginScenePoint
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import java.nio.file.Path
 import java.util.logging.Level
 import kotlin.math.cos
@@ -250,7 +252,11 @@ private class SlimefunWorkshopRuntime(
     private data class ActorState(
         val mainHand: ItemStack?, val offHand: ItemStack?, val lookClose: Boolean?, val paused: Boolean,
     )
-    private class StationState(val station: SlimefunWorkshopStation) {
+    private inner class StationState(val station: SlimefunWorkshopStation) {
+        val center = location(station.point(SlimefunWorkshopPoint(0.0, 1.4, 0.0)))
+        val radius = 3.0 * station.scale
+        val sight = PaperVisualAudience(minOf(12.0, settings.audienceRange), settings.audienceRange, settings.audienceRange)
+        val audience = owner.createDetailGroup(sight, center, radius)
         var age = -station.initialDelayTicks
         var lastPhase: SlimefunWorkshopPhase? = null
         var lastContact = -1
@@ -260,8 +266,8 @@ private class SlimefunWorkshopRuntime(
         val previous = linkedMapOf<String, SlimefunWorkshopPart>()
     }
     private val tasks = LifecycleTaskScope()
-    private val states = settings.stations.map(::StationState)
     private val owner = PaperPacketDisplays(ArcOriginPlugin.instance, "slimefun-workshop")
+    private val states = settings.stations.map(::StationState)
     private val blocks = SlimefunWorkshopMachine.entries.flatMap {
         slimefunWorkshopFrame(it, 0.0, settings.timing).parts.map(SlimefunWorkshopPart::material)
     }.distinct().associateWith { Material.valueOf(it).createBlockData() }
@@ -322,7 +328,9 @@ private class SlimefunWorkshopRuntime(
                 (actor.entity as? LivingEntity)?.swingMainHand()
                 val contact = location(station.point(frame.contact))
                 for (viewer in world.slimefunWorkshopViewers(contact, settings.audienceRange)) {
-                    viewer.spawnParticle(Particle.ELECTRIC_SPARK, contact, 3, .05, .035, .05, .015)
+                    if (state.sight.detail(viewer, state.center, state.radius) != VisualDetail.HIDDEN) {
+                        viewer.spawnParticle(Particle.ELECTRIC_SPARK, contact, 3, .05, .035, .05, .015)
+                    }
                     viewer.playSound(contact, if (station.machine == SlimefunWorkshopMachine.PRESS) Sound.BLOCK_ANVIL_USE else Sound.BLOCK_COPPER_PLACE, .13f, 1.35f)
                 }
             }
@@ -371,7 +379,8 @@ private class SlimefunWorkshopRuntime(
             if (state.previous[part.key] == part) continue
             val display = state.displays.getOrPut(part.key) {
                 owner.spawnBlock(Location(world, state.station.x, state.station.floorY, state.station.z), blocks.getValue(part.material)).apply {
-                    viewRange = (settings.audienceRange / 64.0).toFloat()
+                    audienceGroup = state.audience
+                    viewRange = ((settings.audienceRange + state.radius) / 64.0).toFloat()
                     displayWidth = 7f
                     displayHeight = 7f
                     if (part.material == "SEA_LANTERN") brightness = Display.Brightness(15, 15)

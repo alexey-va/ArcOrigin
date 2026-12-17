@@ -12,6 +12,8 @@ import ru.arc.config.Config
 import ru.arc.logging.ArcLogging.info
 import ru.arc.logging.ArcLogging.warn
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import java.util.UUID
 
 internal fun fairLocation(value: String, world: World): Location {
@@ -83,12 +85,21 @@ internal class FairPlay(
         if (eligible(player)) splashes.hit(player.uniqueId, item, System.currentTimeMillis())
     }
 
-    private class Speech(val bubble: PilloryRetort, var at: Location, val follow: (() -> Location?)?, var left: Int)
+    private class Speech(renderer: PaperPacketDisplays, var at: Location, skeleton: Boolean, val follow: (() -> Location?)?) {
+        private val sight = PaperVisualAudience(PLAZA_DISTANCE, PLAZA_DISTANCE, PLAZA_DISTANCE)
+        private val group = renderer.createAudienceGroup { sight.detail(it, at, 1.5) != VisualDetail.HIDDEN }
+        val bubble = PilloryRetort(renderer, at, skeleton, reclining = false, audience = group)
+        var left = PILLORY_REPLY_TICKS
+        fun close() {
+            bubble.close()
+            group.close()
+        }
+    }
     fun say(at: Location, line: String, skeleton: Boolean = false, follow: (() -> Location?)? = null) {
         if (speech.any { it.at.distanceSquared(at) < 16.0 }) return
-        val bubble = PilloryRetort(renderer, at, skeleton, reclining = false)
-        speech += Speech(bubble, at.clone(), follow, PILLORY_REPLY_TICKS)
-        bubble.say(line, at)
+        val voice = Speech(renderer, at.clone(), skeleton, follow)
+        speech += voice
+        voice.bubble.say(line, at)
     }
 
     private fun voices() {
@@ -96,7 +107,7 @@ internal class FairPlay(
             if (voice.follow != null) {
                 val next = voice.follow.invoke()
                 if (next == null || next.world != world) {
-                    voice.bubble.close()
+                    voice.close()
                     return@removeIf true
                 }
                 if (voice.at.distanceSquared(next) > .0001) {
@@ -105,7 +116,7 @@ internal class FairPlay(
                 }
             }
             voice.bubble.tick()
-            --voice.left == 0
+            if (--voice.left == 0) { voice.close(); true } else false
         }
     }
 
@@ -238,7 +249,7 @@ internal class FairPlay(
         } finally {
             input.close()
         }
-        speech.forEach { it.bubble.close() }
+        speech.forEach(Speech::close)
         speech.clear()
         hand.clear()
         goose = null

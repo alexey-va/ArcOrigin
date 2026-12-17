@@ -10,6 +10,7 @@ import org.bukkit.inventory.ItemStack
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 
 internal enum class PillorySurface { SHIRT, HEAD, SLEEVE, FOREARM, FACE, HAIR, BACK, RIGHT_LEG, LEFT_LEG }
@@ -207,6 +208,7 @@ internal class OriginPilloryStains(
     private val kind: PilloryKind?,
     private val feet: Location,
     private val player: Player,
+    private val audience: PacketDisplayAudienceGroup? = null,
 ) : AutoCloseable {
     private class Mark(
         val item: PilloryThrow,
@@ -257,6 +259,11 @@ internal class OriginPilloryStains(
                 it.viewRange = PILLORY_VIEW_RANGE
                 it.brightness = Display.Brightness(15, 15)
                 it.pauseWhenNotObserved = false
+            }
+            // Only the rail belongs to the fixture. The worn layer follows the native carrier.
+            if (audience != null) fixed?.displays()?.forEach { display ->
+                display.audienceGroup = audience
+                display.viewRange = PLAZA_PART_RANGE
             }
             marks += Mark(item, stain.surface, worn, fixed)
         } catch (failure: Exception) {

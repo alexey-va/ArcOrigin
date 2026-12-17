@@ -9,6 +9,7 @@ import org.bukkit.entity.Display
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 
@@ -37,12 +38,13 @@ internal class PilloryImpact(
     feet: Location,
     kind: PilloryKind?,
     private val retortLine: (Boolean, String?) -> String,
+    private val audience: PacketDisplayAudienceGroup? = null,
     private val hitLine: (PilloryThrow, String?) -> String,
 ) : AutoCloseable {
     private val anchor = kind?.impactAnchor(feet) ?: relicImpactAnchor(feet)
     private val skeleton = kind == null
     private val besideHead = kind == PilloryKind.STOCKS
-    private val reply = PilloryRetort(renderer, anchor, skeleton)
+    private val reply = PilloryRetort(renderer, anchor, skeleton, audience = audience)
     private var lastReply: String? = null
     private var pending: Location? = null
     private var reading = 0
@@ -74,9 +76,10 @@ internal class PilloryImpact(
         val text = Component.text(line, TextColor.color(color), TextDecoration.BOLD)
         val label = display?.also { it.text(text) } ?: renderer.spawnText(anchor, text).also {
             display = it
+            it.audienceGroup = audience
             it.billboard = Display.Billboard.CENTER
             it.isShadowed = true
-            it.viewRange = PILLORY_VIEW_RANGE
+            it.viewRange = if (audience == null) PILLORY_VIEW_RANGE else PLAZA_PART_RANGE
             it.brightness = Display.Brightness(15, 15)
         }
         age = 0

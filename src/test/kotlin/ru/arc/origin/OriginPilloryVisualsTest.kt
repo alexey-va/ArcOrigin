@@ -14,14 +14,61 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 import kotlin.math.abs
 
 class OriginPilloryVisualsTest : StringSpec({
+    "each fixture shares a sightline including the face and caption, while supplies stay independent" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("square")
+            val at = Location(world, -24.38, 67.0, -4.18, -90f, 0f)
+            val renderer = mockk<PaperPacketDisplays>()
+            val sight = mutableListOf<PaperVisualAudience>()
+            val centers = mutableListOf<Location>()
+            val groups = mutableListOf<PacketDisplayAudienceGroup>()
+            every { renderer.createDetailGroup(capture(sight), capture(centers), any(), null, any()) } answers {
+                mockk<PacketDisplayAudienceGroup>(relaxed = true).also(groups::add)
+            }
+            val body = mockk<PacketBlockDisplay>(relaxed = true)
+            val title = mockk<PacketTextDisplay>(relaxed = true)
+            every { renderer.spawnBlock(any(), any()) } returns body
+            every { renderer.spawnText(any(), any()) } returns title
+            val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> "" }) { _, _ -> "" }
+            visuals.relic(at, "addscoren")
+            val figure = groups.single()
+            verify(exactly = PilloryRelic.frame(at, 0, emptyList()).size) { body.audienceGroup = figure }
+            verify { title.audienceGroup = figure }
+            val tomatoes = Location(world, -24.25, 67.0, 3.25)
+            val manure = Location(world, -24.25, 67.0, -1.25)
+            repeat(2) { visuals.supplies(tomatoes, manure) }
+            centers.map { it.z } shouldBe listOf(at.z, tomatoes.z, manure.z)
+            val prisoner = visuals.show(PilloryKind.HANGING, at, pilloryPrisoner(at))
+            groups.size shouldBe 4
+            visuals.flightStatus().endsWith("plazaFixtures=4") shouldBe true
+            verify { body.audienceGroup = prisoner; title.isVisibleByDefault = false }
+            sight.first().atOffset(48.0, .0, .0) shouldBe VisualDetail.REDUCED
+            // Both static piles and the fixed cage must retain identical interpolation at all ranges.
+            sight.drop(1).forEach { it.atOffset(48.0, .0, .0) shouldBe VisualDetail.FULL }
+            for (policy in sight) {
+                policy.atOffset(16.0, .0, .0) shouldBe VisualDetail.FULL
+                policy.atOffset(48.001, .0, .0) shouldBe VisualDetail.HIDDEN
+            }
+            visuals.hide(PilloryKind.HANGING)
+            verify { title.isVisibleByDefault = true }
+            verify(exactly = 0) { figure.close() }
+            repeat(2) { visuals.close() }
+            visuals.flightStatus().endsWith("plazaFixtures=0") shouldBe true
+            groups.forEach { group -> verify(exactly = 1) { group.close() } }
+        }
+    }
+
     "all frames sit on the floor, face the prisoner and leave their eyes clear" {
         for (kind in PilloryKind.entries) {
             val feet = Location(null, .0, .0, .0)
@@ -223,7 +270,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 tick()
                 hits shouldBe listOf(full)
                 val label = labels.single()
-                verify { label.viewRange = 48f / 64f }
+                verify { label.viewRange = 56f / 64f }
                 verify { label.transformation = match { it.translation.x == 0f } }
                 repeat(46) { tick() }
                 labels.size shouldBe 3
@@ -508,6 +555,11 @@ class OriginPilloryVisualsTest : StringSpec({
                 var hits = 0
                 visuals.throwAtPlayer(PilloryThrow.TOMATO, hand, target) { hits++ }
                 verify { fruit.teleportDuration = 1; fruit.interpolationDuration = 1 }
+                verify(exactly = 0) {
+                    shots.createDetailGroup(any(), any(), any(), any(), any())
+                    shots.createAudienceGroup(any())
+                    fruit.audienceGroup = any()
+                }
                 for (tick in 1 until motion.hitTick) {
                     visuals.tick()
                     poses.size shouldBe tick

@@ -319,15 +319,16 @@ internal class OriginPillory(
             if (!atPlace(player, at)) return Placement.FAILED
             if (kind != PilloryKind.CAGE && player.isSneaking) player.isSneaking = false
             if (kind.mounted && !sit(player, kind, at)) return Placement.FAILED
-            visuals.show(kind, at.clone(), player, record.stains)
+            val audience = visuals.show(kind, at.clone(), player, record.stains)
             if (!hasTargets) showSupplies()
             val notice = renderer.spawnText(kind.impactAnchor(at), settings.notice(record))
             notices[kind] = notice
             notice.apply {
+                audienceGroup = audience
                 billboard = Display.Billboard.CENTER
                 isShadowed = true
                 backgroundColor = Color.fromARGB(140, 0, 0, 0)
-                viewRange = PILLORY_VIEW_RANGE
+                viewRange = PLAZA_PART_RANGE
                 lineWidth = 112
                 transformation = Transformation(Vector3f(0f, kind.noticeLift, 0f), Quaternionf(), Vector3f(1.36f), Quaternionf())
             }

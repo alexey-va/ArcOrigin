@@ -16,8 +16,10 @@ import ru.arc.config.ConfigManager
 import ru.arc.core.PluginModule
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
 import java.nio.file.Path
 import java.util.UUID
 import java.util.logging.Level
@@ -666,6 +668,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
 
     private var displays: PaperPacketDisplays? = null
     private val handles = mutableListOf<PacketDisplay>()
+    private val audiences = mutableListOf<PacketDisplayAudienceGroup>()
     private val machineTables = linkedMapOf<String, WorkshopMachineTable>()
     private val activeMachineKeys = mutableMapOf<String, Set<String>>()
     private val activeMechanisms = mutableMapOf<String, OriginWorkshopMechanism>()
@@ -722,9 +725,15 @@ internal object OriginWorkshopTablesModule : PluginModule {
             return
         }
         val created = mutableListOf<PacketDisplay>()
+        val groups = mutableListOf<PacketDisplayAudienceGroup>()
+        // Tables retain their default 64-block view range. Stock may be twelve blocks from its table.
+        fun group(x: Double, y: Double, z: Double, radius: Double, full: Double = 64.0) =
+            owner.createDetailGroup(PaperVisualAudience(full, 64.0, 64.0), Location(world, x, y, z), radius)
+                .also(groups::add)
         val createdMachineTables = linkedMapOf<String, WorkshopMachineTable>()
         try {
             settings.tables.forEach { table ->
+                val audience = group(table.x, table.floorY + settings.dimensions.height, table.z, 3.25, full = 16.0)
                 val machineParts = linkedMapOf<String, WorkshopMachinePart>()
                 val driveKeys = originWorkshopDrivePose(table.role, 0.0, settings.dimensions, settings.machineTuning).pieces.keys
                 val workKeys = OriginWorkshopMechanism.entries.filter { supports(table.role, it) }.flatMap {
@@ -751,6 +760,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                         }
                         val display = owner.spawnBlock(location, block)
                         created += display
+                        display.audienceGroup = audience
                         display.transformation = cuboidTransform(piece.width, piece.height, piece.depth)
                         if (piece.key == "assembler-hammer-arm" || piece.key == "assembler-hammer-head") {
                             display.transformation = centeredRotation(
@@ -782,6 +792,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                         )
                         val display = owner.spawnItem(location, ItemStack(piece.material))
                         created += display
+                        display.audienceGroup = audience
                         display.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.NONE
                         display.transformation = itemTransform(piece.width, piece.flat)
                         machineParts[piece.key] = WorkshopMachinePart(
@@ -797,7 +808,8 @@ internal object OriginWorkshopTablesModule : PluginModule {
                 val stockHandles = table.stockOffsetX?.let { stockX ->
                     val (dx, dz) = rotateLocal(stockX, 0.0, table.yaw)
                     spawnStock(owner, created, world, table.x + dx, table.floorY, table.z + dz,
-                        table.yaw, originWorkshopStationStockGeometry(table.role), machineParts)
+                        table.yaw, originWorkshopStationStockGeometry(table.role),
+                        group(table.x + dx, table.floorY + .65, table.z + dz, 2.0), machineParts)
                 }.orEmpty()
                 createdMachineTables[table.id] = WorkshopMachineTable(
                     table,
@@ -810,16 +822,21 @@ internal object OriginWorkshopTablesModule : PluginModule {
                 )
             }
             settings.warehouse?.let { anchor ->
-                spawnStock(owner, created, world, anchor.x, anchor.floorY, anchor.z, 0, originWorkshopWarehouseGeometry())
+                spawnStock(owner, created, world, anchor.x, anchor.floorY, anchor.z, 0, originWorkshopWarehouseGeometry(),
+                    group(anchor.x, anchor.floorY + .75, anchor.z, 4.8))
             }
+            // The group owns the strict 64-block cutoff. Cover the whole warehouse at its edge.
+            created.forEach { it.viewRange = 70f / 64f }
             clearScene()
             handles += created
+            audiences += groups
             machineTables.putAll(createdMachineTables)
             ArcOriginPlugin.instance.logger.info(
                 "Origin workshop tables loaded: tables=${settings.tables.size} local-stock=${settings.tables.count { it.stockOffsetX != null }} warehouse=${settings.warehouse != null} client-only displays=${created.size}",
             )
         } catch (failure: Exception) {
             created.forEach(PacketDisplay::remove)
+            groups.forEach(PacketDisplayAudienceGroup::close)
             ArcOriginPlugin.instance.logger.log(Level.WARNING, "Origin workshop tables could not be constructed; keeping current scene", failure)
         }
     }
@@ -833,6 +850,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
         z: Double,
         yaw: Int,
         stock: OriginWorkshopWarehouseGeometry,
+        audience: PacketDisplayAudienceGroup,
         station: MutableMap<String, WorkshopMachinePart>? = null,
     ): List<PacketDisplay> {
         val craftStockHandles = mutableListOf<PacketDisplay>()
@@ -844,6 +862,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                 piece.material.createBlockData(),
             )
             created += display
+            display.audienceGroup = audience
             display.transformation = cuboidTransform(piece.width, piece.height, piece.depth)
             if (local.key in BLUEPRINT_SOURCES || local.key == "fabric-bale-1") station?.put(local.key, WorkshopMachinePart(
                 display, piece, display.location.clone(), copyTransformation(display.transformation), display.isVisibleByDefault,
@@ -866,6 +885,7 @@ internal object OriginWorkshopTablesModule : PluginModule {
                     z + dz, yaw + piece.yaw, 0f), item,
             )
             created += display
+            display.audienceGroup = audience
             display.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.NONE
             display.transformation = itemTransform(piece.scale, flat = false)
         }
@@ -988,6 +1008,8 @@ internal object OriginWorkshopTablesModule : PluginModule {
         }
         handles.forEach(PacketDisplay::remove)
         handles.clear()
+        audiences.forEach(PacketDisplayAudienceGroup::close)
+        audiences.clear()
         machineTables.clear()
         activeMachineKeys.clear()
         activeMechanisms.clear()
@@ -1081,12 +1103,11 @@ internal object OriginWorkshopTablesModule : PluginModule {
             }
             copies[source] = copy
             handles += copy
-            copy.isVisibleByDefault = false
+            copy.restrictWorkshopOutline(source)
             copy.billboard = source.billboard
             copy.brightness = source.brightness
             copy.interpolationDuration = 0
             copy.teleportDuration = 0
-            copy.viewRange = source.viewRange
             copy.shadowRadius = 0f
             copy.displayWidth = source.displayWidth
             copy.displayHeight = source.displayHeight
@@ -1386,4 +1407,11 @@ internal object OriginWorkshopTablesModule : PluginModule {
         Quaternionf(),
     )
 
+}
+
+/** A private glow must also disappear whenever its public source is occluded. */
+internal fun PacketDisplay.restrictWorkshopOutline(source: PacketDisplay) {
+    isVisibleByDefault = false
+    audienceGroup = source.audienceGroup
+    viewRange = source.viewRange
 }

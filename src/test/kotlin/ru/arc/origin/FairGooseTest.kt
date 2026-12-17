@@ -107,7 +107,8 @@ class FairGooseTest : StringSpec({
                 val title = mockk<PacketTextDisplay>(relaxed = true)
                 every { renderer.spawnText(any(), any()) } returns title
                 every { renderer.spawnBlock(any(), any()) } returns mockk<PacketBlockDisplay>(relaxed = true)
-                val relic = PilloryRelicScene(renderer, feet, mockk(relaxed = true), emptyList())
+                val relic = PilloryRelicScene(renderer, feet, mockk(relaxed = true), emptyList(),
+                    PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.0, .0), 2.0, 1))
                 relic.open("addscoren")
                 val fair = mockk<FairPlay>(relaxed = true)
                 every { fair.renderer } returns renderer

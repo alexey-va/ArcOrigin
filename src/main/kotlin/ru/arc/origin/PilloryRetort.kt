@@ -10,6 +10,7 @@ import org.bukkit.entity.Display
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.DialogTextLayout
@@ -22,6 +23,7 @@ internal class PilloryRetort(
     private val anchor: Location,
     private val skeleton: Boolean,
     private val reclining: Boolean = skeleton,
+    private val audience: PacketDisplayAudienceGroup? = null,
 ) : AutoCloseable {
     private val paper = if (skeleton) 0xE0F2F1 else 0xFFF0C5
     private val ink = TextColor.color(if (skeleton) 0x172932 else 0x341E17)
@@ -58,9 +60,10 @@ internal class PilloryRetort(
     }
 
     private fun label(text: Component) = renderer.spawnText(anchor, text).apply {
+        audienceGroup = audience
         billboard = Display.Billboard.CENTER
         lineWidth = 512
-        viewRange = PILLORY_VIEW_RANGE
+        viewRange = if (audience == null) PILLORY_VIEW_RANGE else PLAZA_PART_RANGE
         brightness = Display.Brightness(15, 15)
     }
 

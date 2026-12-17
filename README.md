@@ -54,7 +54,12 @@ run once at a time. The dunk tank prefers the middle and the spinning chair
 prefers the left. If occupied, a free bay is used.
 Install the `origin_pillory_platform` world scene in `rc_origin_spawn`
 before using these anchors. The piles and exit stay at Y=67. The displays have a
-48-block view range. Either mouse button picks up a prop from a glowing pile.
+48-block view range. ArcCore checks direction and line of sight for each
+fixture, including the piles and the skeleton. Each observer sees the current
+scene when returning. Auction pedestals, fair scenery and workshop models
+share the same visibility policy, with reduced animation at a distance.
+The thrower's nearby flight and the server hit clock keep their full cadence.
+Either mouse button picks up a prop from a glowing pile.
 Left-click to throw. Right-click also works when the client sends a use event,
 except for the administrator's move action. A miss flies up to ten blocks or to
 the first wall. Select the same pile again, change slots or wait 12 seconds to

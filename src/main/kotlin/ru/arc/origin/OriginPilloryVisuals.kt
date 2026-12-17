@@ -3,11 +3,31 @@ package ru.arc.origin
 import org.bukkit.Location
 import org.bukkit.Sound
 import org.bukkit.entity.Player
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
 
 // Native display range is expressed in multiples of 64 blocks. Interaction keeps its own reach.
 internal const val PILLORY_VIEW_RANGE = 48f / 64f
+// Only the common gate sets the logical range. Allow for moving parts and high notices.
+internal const val PLAZA_PART_RANGE = PILLORY_VIEW_RANGE + 8f / 64f
+internal const val PLAZA_DISTANCE = PILLORY_VIEW_RANGE * 64.0
 internal const val FLIGHT_SOURCE = "pillory-flights"
+
+// Keep every pose inside throwing range. Static props need no interpolation change on approach.
+internal fun PaperPacketDisplays.plazaGroup(center: Location, radius: Double, animated: Boolean = true) =
+    createDetailGroup(PaperVisualAudience(if (animated) 16.0 else PLAZA_DISTANCE, PLAZA_DISTANCE, PLAZA_DISTANCE), center, radius)
+
+/** One sightline for the entire fixture, including its captions and temporary attachments. */
+internal class PilloryDisplayFixture(renderer: PaperPacketDisplays, center: Location, radius: Double, frameTicks: Int) : AutoCloseable {
+    val audience = renderer.plazaGroup(center, radius, animated = frameTicks > 0)
+    val scene = OriginJobScene(renderer, requireNotNull(center.world), frameTicks, displayRange = PLAZA_PART_RANGE) { audience }
+
+    override fun close() {
+        scene.close()
+        audience.close()
+    }
+}
 
 /** Each fixture reuses a single scene. Each throw owns only its transient packet displays. */
 internal class OriginPilloryVisuals(
@@ -28,7 +48,7 @@ internal class OriginPilloryVisuals(
         var led: Boolean = false,
     )
 
-    private class Frame(val scene: OriginJobScene, val stains: OriginPilloryStains, val impact: PilloryImpact)
+    private class Frame(val fixture: PilloryDisplayFixture, val stains: OriginPilloryStains, val impact: PilloryImpact)
     private val frames = mutableMapOf<PilloryKind, Frame>()
     private val flights = mutableListOf<Flight>()
     private var launches = 0L
@@ -36,43 +56,49 @@ internal class OriginPilloryVisuals(
 
     fun flightStatus(): String =
         "airborne=${flights.count { it.age < it.motion.hitTick }} bursts=${flights.count { it.age >= it.motion.hitTick }} " +
-            "launched=$launches landed=$contacts stepTicks=1"
+            "launched=$launches landed=$contacts stepTicks=1 " +
+            "plazaFixtures=${frames.size + piles.size + (if (relic == null) 0 else 1)}"
 
-    private var piles: OriginJobScene? = null
+    private val piles = mutableMapOf<PilloryThrow, PilloryDisplayFixture>()
     var relic: PilloryRelicScene? = null
         private set
 
     fun relic(feet: Location, name: String) {
         check(relic == null)
-        val impact = PilloryImpact(renderer, feet, null, retortLine, hitLine)
-        val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue)
+        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.0, .0), 2.0, 1)
+        val impact = PilloryImpact(renderer, feet, null, retortLine, fixture.audience, hitLine)
+        val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue, fixture)
         relic = prop
         prop.open(name)
         prop.muted = frames.isNotEmpty()
     }
 
     fun supplies(tomatoes: Location, manure: Location) {
-        val scene = piles ?: OriginJobScene(renderer, requireNotNull(tomatoes.world), frameTicks = 0, displayRange = PILLORY_VIEW_RANGE)
-        scene.render(originPilloryPile(PilloryThrow.TOMATO, tomatoes) + originPilloryPile(PilloryThrow.MANURE, manure))
-        piles = scene
+        // The piles can be on opposite sides of a wall. Do not test a point between them.
+        for (item in PilloryThrow.entries) {
+            val at = if (item == PilloryThrow.TOMATO) tomatoes else manure
+            val pile = piles.getOrPut(item) { PilloryDisplayFixture(renderer, at.clone().add(.0, .39, .0), 1.0, 0) }
+            pile.scene.render(originPilloryPile(item, at))
+        }
     }
 
     fun clearSupplies() {
-        piles?.close()
-        piles = null
+        piles.values.forEach(PilloryDisplayFixture::close)
+        piles.clear()
     }
 
-    fun show(kind: PilloryKind, feet: Location, player: Player, stains: List<PilloryThrow> = emptyList()) {
+    fun show(kind: PilloryKind, feet: Location, player: Player, stains: List<PilloryThrow> = emptyList()): PacketDisplayAudienceGroup {
         hide(kind)
         val moving = kind == PilloryKind.DUNK || kind == PilloryKind.SPIN
-        val frame = OriginJobScene(renderer, requireNotNull(feet.world), frameTicks = if (moving) 1 else 0,
-            displayRange = PILLORY_VIEW_RANGE)
-        frame.render(originPilloryFrame(kind, feet))
-        val marks = OriginPilloryStains(renderer, kind, feet.clone(), player)
-        frames[kind] = Frame(frame, marks, PilloryImpact(renderer, feet, kind, retortLine, hitLine))
+        val height = (kind.impactAnchor(feet).y - feet.y + kind.noticeLift) / 2
+        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, height, .0), height + 1.0, if (moving) 1 else 0)
+        val marks = OriginPilloryStains(renderer, kind, feet.clone(), player, fixture.audience)
+        frames[kind] = Frame(fixture, marks, PilloryImpact(renderer, feet, kind, retortLine, fixture.audience, hitLine))
         try {
+            fixture.scene.show(originPilloryFrame(kind, feet))
             stains.forEach { marks.add(it) }
             relic?.muted = true
+            return fixture.audience
         } catch (failure: Exception) {
             hide(kind)
             throw failure
@@ -81,7 +107,7 @@ internal class OriginPilloryVisuals(
 
     fun animate(kind: PilloryKind, feet: Location, tick: Int) {
         val frame = frames[kind] ?: return
-        frame.scene.render(originPilloryFrame(kind, feet, tick))
+        frame.fixture.scene.render(originPilloryFrame(kind, feet, tick))
         // Lead the moving rider once, including throws already airborne when a cycle starts.
         for (flight in flights) {
             if (flight.kind != kind || flight.onContact != null || flight.led || flight.age >= flight.motion.hitTick) continue
@@ -97,7 +123,7 @@ internal class OriginPilloryVisuals(
         frames.remove(kind)?.let {
             it.impact.close()
             it.stains.close()
-            it.scene.close()
+            it.fixture.close()
             if (frames.isEmpty()) relic?.muted = false
         }
         flights.removeIf { flight ->

@@ -16,7 +16,8 @@ internal class FairPrivy(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private val knob = target("exit", local(.383, FairPrivyModel.KNOB, .66), .144, .136, .097)
     private val exit = local(.0, .0, FairPrivyModel.EXIT)
     private val idle = model.frame(at, 1.0, 0)
-    private val cabin = scene().also { it.show(idle) }
+    private val shell = scenery(local(.0, 1.3, -.60), 3.4)
+    private val cabin = scene { shell }.also { it.show(idle) }
     private val flies = scene(2)
     private val swarms = mutableMapOf<UUID, Int>()
     private var rider: Player? = null

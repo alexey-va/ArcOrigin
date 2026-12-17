@@ -17,12 +17,13 @@ import kotlin.random.Random
 
 /** The visitor keeps normal movement, both hands and their real equipment throughout. */
 internal class FairGoblin(fair: FairPlay, at: Location) : FairAct(fair, at) {
-    private val actor = scene(2)
     private val taunts = OriginJobDeck(listOf("Догони себя!", "Как в зеркало!", "Кто тут настоящий?"))
     private val blushes = OriginJobDeck(listOf("Ладно, нос твой!", "Я только примерил!", "А мне шло..."))
     private val resting = mutableMapOf<UUID, Int>()
     private var next = 0
     private var run: FairGoblinRun? = null
+    private val mask = moving(1.0) { run?.feet?.clone()?.add(.0, .65, .0) }
+    private val actor = scene(2) { mask }
     private var skin: (() -> ItemStack)? = null
     private var hit = emptyList<FairTarget>()
 

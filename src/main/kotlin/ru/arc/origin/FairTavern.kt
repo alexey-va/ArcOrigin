@@ -75,11 +75,13 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         var height = .0
     }
 
-    private val tray = scene(0)
-    private val keeper = scene(2)
-    private val projectiles = scene()
     private val home = local(-1.5, -1.0, .93).apply { yaw = normalizedNpcYaw(yaw) }
     private val feet = home.clone()
+    private val counter = scenery(local(.0, .22, .0), 1.0)
+    private val innkeeper = moving(1.6) { feet.clone().add(.0, 1.0, .0) }
+    private val tray = scene(0) { counter }
+    private val keeper = scene(2) { innkeeper }
+    private val projectiles = scene()
     // The open brewery yard ends before the kitchen, staff counter and the public street.
     private val room = NpcRouteProfile("tavern", home.blockY,
         NpcRouteBounds(at.blockX - 9, at.blockX + 6, at.blockZ - 12, at.blockZ), maxVisited = 160)
