@@ -363,7 +363,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     } else mockk<PacketTextDisplay>(relaxed = true)
                 }
                 val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Бывшая и то нежнее!" },
-                    listOf(listOf("«Не собиралась", "ни в жёны»", "А я кольцо купил."))) { _, _ -> "Хлюп!" }
+                    listOf(listOf("«Не собиралась", "ни в жёны»", "А я всё о ней."))) { _, _ -> "Хлюп!" }
                 visuals.relic(feet, "addscoren")
                 val normal = captions.single()
                 val letter = "addscoren · из письма бывшей"

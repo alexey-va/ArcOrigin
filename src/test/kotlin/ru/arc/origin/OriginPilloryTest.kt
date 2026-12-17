@@ -824,7 +824,10 @@ class OriginPilloryTest : StringSpec({
             excerpts.first() shouldBe "«Я не знаю, поймёшь ли ты меня, услышишь ли, но серьёзно…» " +
                 "Я, дурак, до сих пор жду, что она напишет."
             excerpts[2] shouldContain "и не видела, не собиралась ни в девушки тебе, ни в жёны»"
-            excerpts.count { !it.endsWith('»') } shouldBe 3
+            excerpts.map { it.substringAfter('»').trim() }.filter(String::isNotEmpty) shouldBe listOf(
+                "Я, дурак, до сих пор жду, что она напишет.",
+                "А я всё о ней. Уже и мозгов-то нет.",
+            )
             story.last().last() shouldBe "что мне, что тебе»"
             val head = PilloryRelic.head(feet)
             verify(exactly = 1) { f.visuals.relic(feet, "addscoren") }
