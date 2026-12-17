@@ -7,10 +7,12 @@ import ru.arc.paper.display.PaperPacketDisplays
 
 // Native display range is expressed in multiples of 64 blocks. Interaction keeps its own reach.
 internal const val PILLORY_VIEW_RANGE = 48f / 64f
+internal const val FLIGHT_SOURCE = "pillory-flights"
 
 /** Each fixture reuses a single scene. Each throw owns only its transient packet displays. */
 internal class OriginPilloryVisuals(
     private val renderer: PaperPacketDisplays,
+    private val flightRenderer: PaperPacketDisplays,
     private val retortLine: (Boolean, String?) -> String,
     private val monologue: List<List<String>> = emptyList(),
     private val hitLine: (PilloryThrow, String?) -> String,
@@ -29,6 +31,13 @@ internal class OriginPilloryVisuals(
     private class Frame(val scene: OriginJobScene, val stains: OriginPilloryStains, val impact: PilloryImpact)
     private val frames = mutableMapOf<PilloryKind, Frame>()
     private val flights = mutableListOf<Flight>()
+    private var launches = 0L
+    private var contacts = 0L
+
+    fun flightStatus(): String =
+        "airborne=${flights.count { it.age < it.motion.hitTick }} bursts=${flights.count { it.age >= it.motion.hitTick }} " +
+            "launched=$launches landed=$contacts stepTicks=1"
+
     private var piles: OriginJobScene? = null
     var relic: PilloryRelicScene? = null
         private set
@@ -134,9 +143,10 @@ internal class OriginPilloryVisuals(
         val world = from.world ?: return
         if (world != impact.world || kind != null && kind !in frames) return
         val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
-        val scene = OriginJobScene(renderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
+        val scene = OriginJobScene(flightRenderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
         scene.render(motion.frame(0))
         flights += Flight(kind, motion, impact.clone(), scene, onContact, relicTarget)
+        launches++
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
     }
 
@@ -155,6 +165,7 @@ internal class OriginPilloryVisuals(
             }
             flight.scene.render(frame)
             if (flight.age == flight.motion.hitTick) {
+                contacts++
                 val kind = flight.kind
                 when {
                     flight.onContact != null -> flight.onContact.invoke()

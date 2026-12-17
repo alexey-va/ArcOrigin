@@ -45,15 +45,22 @@ internal object OriginPilloryModule : PluginModule {
     override val name = "OriginPillory"
     private var game: OriginPillory? = null
 
+    fun flightStatus() = game?.flightStatus() ?: "pillory=inactive"
+
     override fun init() {
         val plugin = ArcOriginPlugin.instance
         val source = ConfigManager.ofModule(plugin.legacyDataPath, "origin-pillory.yml")
         val spawn = ConfigManager.ofModule(plugin.legacyDataPath, "origin-spawn.yml")
         if (!enabled(spawn, source)) return
         val world = checkNotNull(Bukkit.getWorld(OriginDiningLayout.WORLD))
-        val host = OriginPillory(world, PillorySettings(source, world), plugin.propDisplays(), announce = { player ->
+        val settings = PillorySettings(source, world)
+        val props = plugin.propDisplays()
+        // The hand must disappear in the same submission that creates the projectile.
+        val flights = plugin.flightDisplays()
+        val visuals = OriginPilloryVisuals(props, flights, settings::retort, settings.monologue, settings::hitLine)
+        val host = OriginPillory(world, settings, props, visuals = visuals, announce = { player ->
             plugin.server.servicesManager.load(ArcOriginPilloryAudience::class.java)?.announce(player)
-        }, particles = PilloryParticles(plugin))
+        }, carry = PilloryCarry(flights), particles = PilloryParticles(plugin))
         game = host
         try {
             host.spectators.bindPiles(plugin)

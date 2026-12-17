@@ -62,6 +62,14 @@ clear the prop. The prop never enters inventory. Hitting the target beside the
 dunk tank with a tomato tips the chair, splashes the
 rider into the water and raises them back up. Visitors can hit each other near
 the stage without losing health. Their stains last 30 seconds from the last hit.
+The held item, its flight and the burst share one display owner,
+`arcorigin:pillory-flights`. It captures motion every tick independently of
+the bank scenery, with the same four-millisecond time limit and global packet
+limits. The local console and players with `arc.origin.debug` can use
+`/arcorigin debug` to check the ticker and count launches, active shots and
+landings including misses. These counts describe the simulation. Check
+received positions on the client to measure actual motion.
+
 Prisoners keep their stains on Spawn for 15 minutes after release, including
 across reconnects. Only hits on prisoners reduce health and time.
 A direct hit on the spinning chair's

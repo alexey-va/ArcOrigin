@@ -52,6 +52,8 @@ open class ArcOriginPlugin : JavaPlugin() {
     private var pendingClose = CompletableFuture.completedFuture(Unit)
     private var pendingDisplayClose = CompletableFuture.completedFuture(Unit)
     private var props: PaperPacketDisplays? = null
+    private var projectiles: PaperPacketDisplays? = null
+    private var flightWork: BudgetedTaskQueue? = null
     private var fittings: PaperPacketNpcs? = null
     private var nativeDetachFailed = false
     @Volatile private var stopping = false
@@ -103,6 +105,14 @@ open class ArcOriginPlugin : JavaPlugin() {
 
         legacyDataPath = host.legacyDataPath()
         PaperArcRuntime.installScheduling(this)
+        val debug = OriginFlightDebug {
+            "ArcOrigin build=${pluginMeta.version} modules=${moduleHealth.state} " +
+                "source=$FLIGHT_SOURCE ${OriginPilloryModule.flightStatus()}"
+        }
+        checkNotNull(getCommand("arcorigin")).apply {
+            setExecutor(debug)
+            tabCompleter = debug
+        }
         workScope = LifecycleTaskScope(Tasks.scheduler)
         questProgress = if (server.pluginManager.isPluginEnabled("ArcRanks")) OriginQuestProgress(workScope, {
             server.servicesManager.load(ru.ruscrafting.ranks.api.RankQuestApi::class.java)
@@ -132,6 +142,20 @@ open class ArcOriginPlugin : JavaPlugin() {
 
     protected open fun createPropDisplays(): PaperPacketDisplays = PaperPacketDisplays(this, "origin-props")
 
+    // A sweep over all the scenery can span several ticks. Keep just the short flights
+    // in one small sweep, still subject to the same ArcCore per-viewer and server budgets.
+    internal fun flightDisplays(): PaperPacketDisplays {
+        check(lifecycleOpen && !stopping) { "Origin flight generation is closed" }
+        return projectiles ?: createFlightDisplays().also { projectiles = it }
+    }
+
+    protected open fun createFlightDisplays(): PaperPacketDisplays {
+        // Capturing just 23 mutually tracked viewers takes at least 529 steps.
+        // Leave the 4 ms ceiling intact, and allow only this owner to use the extra steps.
+        val work = BudgetedTaskQueue(workScope, maximumSteps = 4096, maximumPending = 1)
+        return PaperPacketDisplays(this, FLIGHT_SOURCE, work).also { flightWork = work }
+    }
+
     internal fun auctionNpcs(): PaperPacketNpcs {
         check(lifecycleOpen && !stopping) { "Origin auction generation is closed" }
         return fittings ?: PaperPacketNpcs(this, "origin-auction", nativeWork).also { fittings = it }
@@ -139,15 +163,21 @@ open class ArcOriginPlugin : JavaPlugin() {
 
     private fun retirePropDisplays(): CompletableFuture<Unit> {
         val displays = props
+        val flights = projectiles
+        val queue = flightWork
+        flightWork = null
         val npcs = fittings
         props = null
+        projectiles = null
         fittings = null
-        if (displays == null && npcs == null) return pendingDisplayClose
+        if (displays == null && flights == null && npcs == null) return pendingDisplayClose
         fun close(block: () -> CompletableFuture<Void>?) =
             runCatching(block).getOrElse { CompletableFuture.failedFuture(it) }
         pendingDisplayClose = CompletableFuture.allOf(*listOfNotNull(
-            pendingDisplayClose, close { displays?.closeAsync() }, close { npcs?.closeAsync() },
+            pendingDisplayClose, close { displays?.closeAsync() }, close { flights?.closeAsync() },
+            close { npcs?.closeAsync() },
         ).toTypedArray()).thenApply { Unit }
+        queue?.close()
         return pendingDisplayClose
     }
 

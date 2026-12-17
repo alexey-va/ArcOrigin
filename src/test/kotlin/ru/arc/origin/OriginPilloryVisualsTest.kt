@@ -202,7 +202,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     mockk<PacketTextDisplay>(relaxed = true).also(labels::add)
                 }
                 val said = mutableListOf<Pair<PilloryThrow, String?>>()
-                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { item, previous ->
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> "Опять?!" }) { item, previous ->
                     said += item to previous
                     item.name
                 }
@@ -272,7 +272,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     display
                 }
                 val replies = mutableListOf<Pair<Boolean, String?>>()
-                val visuals = OriginPilloryVisuals(renderer, { bones, previous ->
+                val visuals = OriginPilloryVisuals(renderer, renderer, { bones, previous ->
                     replies += bones to previous
                     if (bones) "Я уже умер!" else "Я вам покажу!"
                 }) { item, _ -> if (item == mud) "Хлюп!" else "Получай!" }
@@ -366,7 +366,7 @@ class OriginPilloryVisualsTest : StringSpec({
                         mockk<PacketTextDisplay>(relaxed = true)
                     }
                 }
-                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Бывшая и то нежнее!" },
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> "Бывшая и то нежнее!" },
                     listOf(listOf("«Не собиралась", "ни в жёны»", "А я всё о ней.", "Уже и мозгов-то нет."))) { _, _ -> "Хлюп!" }
                 visuals.relic(feet, "addscoren")
                 val normal = captions.single()
@@ -412,7 +412,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 every { renderer.spawnText(any(), any()) } answers {
                     mockk<PacketTextDisplay>(relaxed = true).also(labels::add)
                 }
-                val visuals = OriginPilloryVisuals(renderer, { _, _ -> error("stale retort") },
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> error("stale retort") },
                     listOf(listOf("Начало", "Конец"))) { _, _ -> "Хлюп!" }
                 fun ticks(count: Int) = repeat(count) { visuals.tick() }
                 visuals.relic(feet, "addscoren")
@@ -470,7 +470,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     val item = PilloryThrow.TOMATO
                     val contact = OriginPilloryMotion(item, hand.jobPoint(), start.jobPoint()).hitTick
                     val renderer = trackingPilloryRenderer(mutableSetOf())
-                    val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { _, _ -> "Получай!" }
+                    val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> "Опять?!" }) { _, _ -> "Получай!" }
                     visuals.show(kind, feet, pilloryPrisoner(feet))
                     val fruit = mockk<PacketBlockDisplay>(relaxed = true)
                     every { renderer.spawnBlock(match { it.distanceSquared(hand) < 1e-8 }, any()) } returns fruit
@@ -488,6 +488,48 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "projectiles use their own sweep for every pose through contact and cleanup" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = paper.addSimpleWorld("square")
+                val hand = Location(world, -19.0, 67.84, .5)
+                val target = Location(world, -24.0, 67.8, -3.1)
+                val props = mutableSetOf<Int>()
+                val airborne = mutableSetOf<Int>()
+                val shots = trackingPilloryRenderer(airborne)
+                val visuals = OriginPilloryVisuals(trackingPilloryRenderer(props), shots, { _, _ -> "" }) { _, _ -> "" }
+                visuals.supplies(hand, target)
+                val piles = props.toSet()
+                val fruit = mockk<PacketBlockDisplay>(relaxed = true)
+                val poses = mutableListOf<Location>()
+                every { shots.spawnBlock(match { it.distanceSquared(hand) < 1e-8 }, any()) } returns fruit
+                every { fruit.teleport(capture(poses)) } returns Unit
+                val motion = OriginPilloryMotion(PilloryThrow.TOMATO, hand.jobPoint(), target.jobPoint())
+                var hits = 0
+                visuals.throwAtPlayer(PilloryThrow.TOMATO, hand, target) { hits++ }
+                verify { fruit.teleportDuration = 1; fruit.interpolationDuration = 1 }
+                for (tick in 1 until motion.hitTick) {
+                    visuals.tick()
+                    poses.size shouldBe tick
+                    poses.last().jobPoint() shouldBe motion.frame(tick).first().at
+                    hits shouldBe 0
+                }
+                visuals.tick()
+                hits shouldBe 1
+                verify(exactly = 1) { fruit.remove() }
+                airborne.isNotEmpty() shouldBe true
+                visuals.miss(PilloryThrow.MANURE, hand.clone().add(1.0, .0, .0), target)
+                props shouldBe piles
+                repeat(25) { visuals.tick() }
+                hits shouldBe 1
+                airborne.isEmpty() shouldBe true
+                props shouldBe piles
+                visuals.close()
+                props.isEmpty() shouldBe true
+            }
+        }
+    }
+
     "a board throw trips the dunk chair once at contact and cannot follow a replacement prisoner" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
@@ -501,7 +543,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val renderer = trackingPilloryRenderer(live)
                 val splash = mockk<PacketTextDisplay>(relaxed = true)
                 every { renderer.spawnText(any(), any()) } returns splash
-                val visuals = OriginPilloryVisuals(renderer, { _, _ -> error("Board hit provoked a reply") }) { _, _ ->
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> error("Board hit provoked a reply") }) { _, _ ->
                     error("Board hit triggered a body quip")
                 }
                 fun tick() = visuals.tick { _, _ -> error("Board hit counted as a body hit") }
@@ -549,7 +591,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val world = paper.addSimpleWorld("square")
                 val live = mutableSetOf<Int>()
                 val renderer = trackingPilloryRenderer(live)
-                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { item, _ -> item.name }
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> "Опять?!" }) { item, _ -> item.name }
                 val tomatoes = Location(world, 17.5, 67.0, 22.5)
                 val manure = Location(world, 13.5, 67.0, 22.5)
                 val cage = Location(world, 15.5, 67.0, 25.5)
@@ -680,7 +722,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 verify(exactly = 5) { head.transformation = any() }
                 verify(exactly = 2) { fixed.transformation = any() }
                 marks.close()
-                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Опять?!" }) { item, _ -> item.name }
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> "Опять?!" }) { item, _ -> item.name }
                 val frameSize = originPilloryFrame(kind, at).size
                 visuals.show(kind, at, pilloryPrisoner(at), saved)
                 displays.size shouldBe frameSize + 2 * total

@@ -87,6 +87,24 @@ class ArcOriginPluginGenerationTest : FunSpec({
         }
     }
 
+    test("flights reuse one separate renderer and its drain gates the next generation") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.loadSimplePlugin(PacketCleanupArcOriginPlugin::class.java)
+            plugin.propDisplays() shouldBe plugin.renderer
+            repeat(2) { plugin.flightDisplays() shouldBe plugin.flights }
+            plugin.flightOwners shouldBe 1
+            paper.server.pluginManager.disablePlugin(plugin)
+            verify(exactly = 1) { plugin.flights.closeAsync() }
+            verify(exactly = 1) { plugin.renderer.closeAsync() }
+            plugin.retirement.complete(null)
+            paper.server.pluginManager.enablePlugin(plugin)
+            plugin.starts shouldBe 1
+            plugin.flightRetirement.complete(null)
+            paper.server.pluginManager.enablePlugin(plugin)
+            plugin.starts shouldBe 2
+        }
+    }
+
     test("failed packet cleanup keeps the next generation closed") {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.loadSimplePlugin(PacketCleanupArcOriginPlugin::class.java)
@@ -138,6 +156,15 @@ open class PacketCleanupArcOriginPlugin : ArcOriginPlugin() {
     var starts = 0
     var created = 0
     val retirement = CompletableFuture<Void>()
+    var flightOwners = 0
+    val flightRetirement = CompletableFuture<Void>()
+    val flights = mockk<PaperPacketDisplays>(relaxed = true).also {
+        every { it.closeAsync() } returns flightRetirement
+    }
+    override fun createFlightDisplays(): PaperPacketDisplays {
+        flightOwners++
+        return flights
+    }
     val renderer = mockk<PaperPacketDisplays>(relaxed = true).also {
         every { it.closeAsync() } returns retirement
     }

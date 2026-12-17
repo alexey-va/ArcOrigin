@@ -12,7 +12,15 @@ softdepend:
   - PlayerParticles
   - packetevents
   - RedisEconomy
+commands:
+  arcorigin:
+    description: Inspect ArcOrigin runtime state
+    usage: /<command> debug
+    permission: arc.origin.debug
 permissions:
+  arc.origin.debug:
+    description: Inspect ArcOrigin runtime state
+    default: op
   arc.origin.portals.admin:
     description: Move ARC Origin portals
     default: op
