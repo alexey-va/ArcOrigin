@@ -21,6 +21,7 @@ internal class PilloryRetort(
     private val renderer: PaperPacketDisplays,
     private val anchor: Location,
     private val skeleton: Boolean,
+    private val reclining: Boolean = skeleton,
 ) : AutoCloseable {
     private val paper = if (skeleton) 0xE0F2F1 else 0xFFF0C5
     private val ink = TextColor.color(if (skeleton) 0x172932 else 0x341E17)
@@ -32,12 +33,15 @@ internal class PilloryRetort(
     private var voice = 0
 
     fun say(line: String, soundAt: Location) {
-        val text = Component.text(" $line ", ink, TextDecoration.BOLD)
+        val lines = line.lines()
+        val text = Component.text(lines.joinToString("\n") { " $it " }, ink, TextDecoration.BOLD)
         // TextDisplay adds a pixel on either side. At 40 px/block, 148 px leaves room between stations.
-        val width = DialogTextLayout.naturalWidth(text) ?: (line.length + 2) * 12
+        val width = lines.maxOf {
+            DialogTextLayout.naturalWidth(Component.text(" $it ", ink, TextDecoration.BOLD)) ?: (it.length + 2) * 12
+        }
         size = minOf(1.16f, 148f / (width + 2))
         // The reclining skeleton's skull is left of centre. Keep the tail on the paper even for a short reply.
-        if (skeleton) tailX = -minOf(.72f, (width + 2) * size / 40f * .20f)
+        if (reclining) tailX = -minOf(.72f, (width + 2) * size / 40f * .20f)
         val fresh = body == null
         if (fresh) {
             body = label(text)
@@ -66,6 +70,11 @@ internal class PilloryRetort(
             1 -> world.playSound(at, Sound.ENTITY_PILLAGER_AMBIENT, .32f, 1.38f)
             else -> world.playSound(at, Sound.ENTITY_VILLAGER_AMBIENT, .37f, .91f)
         }
+    }
+
+    fun move(at: Location) {
+        body?.teleport(at)
+        tail?.teleport(at)
     }
 
     fun tick() {

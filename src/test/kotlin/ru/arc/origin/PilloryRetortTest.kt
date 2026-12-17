@@ -65,6 +65,24 @@ class PilloryRetortTest : StringSpec({
         }
     }
 
+    "a stolen skull moves both parts of its two-line reply without replaying the voice" {
+        with(RetortStage(skeleton = true)) {
+            val moving = PilloryRetort(renderer, anchor, skeleton = true, reclining = false)
+            moving.say("Эй, куда\nты меня тащишь?", mouth)
+            moving.tick()
+            val next = anchor.clone().add(1.0, .35, -.15)
+            moving.move(next)
+            verify { tail.transformation = match { it.translation.x == -.10f } }
+            verify(exactly = 2) { renderer.spawnText(anchor, any()) }
+            verify(exactly = 2) { world.playSound(mouth, any<Sound>(), any<Float>(), any<Float>()) }
+            moving.close()
+            for (part in listOf(body, tail)) {
+                verify(exactly = 1) { part.teleport(next) }
+                verify(exactly = 1) { part.remove() }
+            }
+        }
+    }
+
     "replacing a fading skeleton reply restores the same two displays without doubling the voice or rattle" {
         with(RetortStage(skeleton = true)) {
             bubble.say("Я сдох, а вы всё тут?!", mouth)

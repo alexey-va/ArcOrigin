@@ -83,6 +83,31 @@ priority and the interrupted line resumes after ten quiet seconds.
 Without `relic`, the last prisoner
 leaving clears the piles, held props and flights.
 
+## Spawn fair
+
+Set `fair.enabled` in the same Spawn module and supply ground anchors as
+`x,y,z,yaw` for `log`, `catapult`, `hay`, `tavern`, `goblin` and `privy`.
+Keep the launcher aimed down a clear corridor towards the hay, 10–17 blocks
+away. The goose uses the existing `relic` position. A missing fair section
+leaves the pillory running by itself.
+
+* At the bank, hit the goose with a tomato while it carries the skull.
+  Pick up the fallen skull and aim at a friend to pass it, or return it to
+  the skeleton. The skeleton stays quiet while a prisoner is on display.
+* Click a fish on either end of the log. When the bell rings, aim at your
+  opponent and swing. Spectators can throw tomatoes from the front crate.
+  Only a fish can knock a rider into the water.
+* Sit in the catapult bucket. A second player pulls the lever to launch you
+  into the hay. The red button on the outhouse likewise needs a friend.
+* Throw a mug from the tavern tray. Break enough mugs and the innkeeper
+  comes after you with a broom.
+* Chase the goblin and click to catch him. He borrows a visual copy of the
+  player's head and imitates their movements.
+
+Use either mouse button on the props, sneak to leave a ride, or change slots
+to put down a held prop. The props do not replace inventory contents. The
+scenes award no currency and do not assign or extend sentences.
+
 ## Controlled NPC movement
 
 Dining, ambient scenes and the furniture workshop share

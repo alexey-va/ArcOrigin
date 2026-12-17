@@ -15,18 +15,21 @@ import kotlin.math.sqrt
 /** An old pair of stocks has collapsed under the skeleton. Local +Z faces the square. */
 internal object PilloryRelic {
     const val DURATION = 16
+    const val REST_Y = .30 // Pivot height with the tilted jaw on the ground.
     private const val HEAD_X = -.86
     private const val HEAD_Y = .747
     private const val HEAD_Z = .04
-    private const val PITCH = -.207
+    const val PITCH = -.207
     private val bone = Material.BONE_BLOCK
 
-    fun head(feet: Location): Location {
+    fun pivot(feet: Location): Location {
         val yaw = -Math.toRadians(feet.yaw.toDouble())
-        val z = HEAD_Z + .278 * cos(PITCH)
-        return feet.clone().add(HEAD_X * cos(yaw) + z * sin(yaw), HEAD_Y - .278 * sin(PITCH),
-            z * cos(yaw) - HEAD_X * sin(yaw))
+        return feet.clone().add(HEAD_X * cos(yaw) + HEAD_Z * sin(yaw), HEAD_Y,
+            HEAD_Z * cos(yaw) - HEAD_X * sin(yaw))
     }
+
+    fun head(feet: Location): Location = pivot(feet).add(feet.direction.multiply(.278 * cos(PITCH)))
+        .add(.0, -.278 * sin(PITCH), .0)
 
     // Keep the space over the shins, between the legs and above the fallen board clear.
     private val bounds = listOf(
@@ -41,7 +44,7 @@ internal object PilloryRelic {
         BoundingBox(.886, .0, .204, 1.32, .254, .468),
     )
 
-    fun hit(feet: Location, eye: JobPoint, ray: JobPoint, reach: Double): Double? {
+    fun hit(feet: Location, eye: JobPoint, ray: JobPoint, reach: Double, withSkull: Boolean = true): Double? {
         if (!reach.isFinite() || reach <= .0 || ray.dot(ray) !in 1e-12..Double.MAX_VALUE || !eye.dot(eye).isFinite()) return null
         val yaw = Math.toRadians(feet.yaw.toDouble())
         val c = cos(yaw)
@@ -50,19 +53,20 @@ internal object PilloryRelic {
         val origin = local(eye - feet.jobPoint())
         val direction = local(ray)
         var nearest: Double? = null
-        for (box in bounds) {
+        for ((i, box) in bounds.withIndex()) {
+            if (i == 0 && !withSkull) continue
             val contact = box.rayTrace(origin, direction, nearest ?: reach) ?: continue
             nearest = contact.hitPosition.distance(origin)
         }
         return nearest
     }
 
-    fun frame(feet: Location, tick: Int, stains: List<PilloryThrow>): List<JobPart> = PilloryModel(feet).apply {
+    fun frame(feet: Location, tick: Int, stains: List<PilloryThrow>, withSkull: Boolean = true): List<JobPart> = PilloryModel(feet).apply {
         stocks()
         torso()
         limbs()
         val marks = stains.takeLast(8)
-        skull(tick.coerceIn(0, DURATION), marks)
+        if (withSkull) skull(tick.coerceIn(0, DURATION), marks)
         for (i in 1 until marks.size) {
             val mat = marks[i].stain()
             when (i) {
@@ -94,12 +98,19 @@ internal object PilloryRelic {
         val decay = 1.0 - tick.toDouble() / DURATION
         val kick = sin(PI * tick / 5) * decay * decay
         val chatter = abs(sin(PI * tick / 4)) * decay
-        val pitch = PITCH - .316 * kick
+        face(HEAD_X, HEAD_Y + .078 * kick, HEAD_Z - .09 * kick, PITCH - .316 * kick, chatter, marks.firstOrNull())
+    }
+
+    fun detached(pivot: Location, pitch: Double = PITCH, chatter: Double = .0, glow: Int? = null) =
+        PilloryModel(pivot).apply { face(.0, .0, .0, pitch, chatter, null, glow) }.parts
+
+    private fun PilloryModel.face(cx: Double, cy: Double, cz: Double, pitch: Double, chatter: Double,
+                                  mark: PilloryThrow?, glow: Int? = null) {
         val c = cos(pitch)
         val s = sin(pitch)
         fun face(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double) {
-            box(key, mat, HEAD_X + x, HEAD_Y + .078 * kick + c * y - s * z,
-                HEAD_Z - .09 * kick + s * y + c * z, w, h, d, tilt = pitch)
+            box(key, mat, cx + x, cy + c * y - s * z, cz + s * y + c * z,
+                w, h, d, tilt = pitch, glow = if (key == "skull") glow else null)
         }
         val dark = Material.BLACK_CONCRETE
         face("skull", bone, .0, .051, -.018, .566, .424, .489)
@@ -114,7 +125,7 @@ internal object PilloryRelic {
             face("tooth$i", bone, (i - 1.5) * .084, -.167, .258, .061, if (i == 1) .043 else .074, .063)
         }
         face("jaw", bone, .0, -.261 - .084 * chatter, .13 - .04 * chatter, .389, .087, .276)
-        if (marks.isNotEmpty()) face("stain0", marks.first().stain(), -.123, .17, .299, .161, .098, .04)
+        if (mark != null) face("stain0", mark.stain(), -.123, .17, .299, .161, .098, .04)
     }
 
     private fun PilloryModel.torso() {

@@ -24,19 +24,45 @@ internal class PilloryRelicScene(
     private val story = PilloryMonologue(monologue)
     private var title: PacketTextDisplay? = null
     private var age = -1
+    private var recall: (() -> Unit)? = null
+    val headAway get() = recall != null
+    private val quiet get() = muted || headAway
     var muted = false
         set(value) {
             if (field == value) return
             field = value
-            title?.isVisibleByDefault = !value
-            if (value) {
-                story.interrupt()
-                impact.close()
-            }
+            if (value && headAway) returnHead() else updateVoice()
         }
 
+    private fun updateVoice() {
+        title?.isVisibleByDefault = !quiet
+        if (quiet) {
+            story.interrupt()
+            impact.close()
+        }
+    }
+
+    // The exhibit can become occupied in the middle of a pass. Reclaim the one prop immediately.
+    fun borrowHead(onRecall: () -> Unit): Boolean {
+        if (quiet || age in 0 until PilloryRelic.DURATION) return false
+        recall = onRecall
+        updateVoice()
+        render()
+        return true
+    }
+
+    fun returnHead() {
+        val release = recall ?: return
+        recall = null
+        release()
+        render()
+        updateVoice()
+    }
+
+    private fun render() = scene.show(PilloryRelic.frame(at, age, marks, withSkull = !headAway))
+
     fun open(name: String) {
-        scene.show(PilloryRelic.frame(at, 0, marks))
+        render()
         val gold = TextColor.color(0xFFC868)
         val label = Component.text("☠ ", gold)
             .append(Component.text(name, TextColor.color(0xFFEAC3), TextDecoration.BOLD))
@@ -58,12 +84,12 @@ internal class PilloryRelicScene(
         if (marks.size == 8) marks.removeFirst()
         marks.addLast(item)
         age = 0
-        scene.show(PilloryRelic.frame(this.at, age, marks))
-        if (!muted) impact.show(item, at)
+        render()
+        if (!quiet) impact.show(item, at)
     }
 
     fun tick() {
-        if (!muted) {
+        if (!quiet) {
             impact.tick()
             story.tick { at.world?.getNearbyPlayers(at, 10.0)?.isNotEmpty() == true }?.let {
                 impact.mutter(it, PilloryRelic.head(at))
@@ -71,16 +97,19 @@ internal class PilloryRelicScene(
         }
         if (age < 0) return
         when (++age) {
-            in 1..PilloryRelic.DURATION -> scene.show(PilloryRelic.frame(at, age, marks))
+            in 1..PilloryRelic.DURATION -> if (!headAway) render()
             20 * 30 -> {
                 marks.clear()
-                scene.show(PilloryRelic.frame(at, 0, marks))
+                render()
                 age = -1
             }
         }
     }
 
     override fun close() {
+        val release = recall
+        recall = null
+        release?.invoke()
         impact.close()
         title?.remove()
         title = null

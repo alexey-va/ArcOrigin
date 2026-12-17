@@ -30,7 +30,8 @@ internal class OriginPilloryVisuals(
     private val frames = mutableMapOf<PilloryKind, Frame>()
     private val flights = mutableListOf<Flight>()
     private var piles: OriginJobScene? = null
-    private var relic: PilloryRelicScene? = null
+    var relic: PilloryRelicScene? = null
+        private set
 
     fun relic(feet: Location, name: String) {
         check(relic == null)

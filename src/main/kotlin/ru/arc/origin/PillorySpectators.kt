@@ -69,7 +69,7 @@ internal class PillorySpectators(
         val nearby = mutableSetOf<UUID>()
         for (at in game.settings.piles.values) for (player in game.world.getNearbyPlayers(at, 6.0)) {
             val id = player.uniqueId
-            if (id in nearby || Bukkit.getPlayer(id) !== player || !near(player) || game.seated(player) != null) continue
+            if (id in nearby || Bukkit.getPlayer(id) !== player || !near(player) || game.seated(player) != null || game.fair?.occupied(id) == true) continue
             if (player.eyeLocation.distanceSquared(at) > 36.0) continue
             val input = controls ?: OriginJobControls(plugin, plugin.propDisplays(), ::onPile)
                 .also { controls = it }
@@ -90,6 +90,7 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
+        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
         if (game.seated(event.player) != null) {
             event.isCancelled = true
             return
@@ -124,6 +125,7 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
+        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
         val player = event.player
         if (!game.hasTargets || !near(player)) return
         if (suppressed(player)?.consumedUse == true) {
@@ -169,6 +171,7 @@ internal class PillorySpectators(
     // A Creative click on a virtual pile also reaches the solid ground underneath it.
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
+        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
         if (event.action.isRightClick) {
             if (suppressed(event.player)?.consumedUse == true) {
                 event.isCancelled = true
@@ -201,6 +204,7 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun onSwing(event: PlayerArmSwingEvent) {
+        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
         if (event.hand != EquipmentSlot.HAND || !game.hasTargets || suppressed(event.player) != null) return
         if (game.seated(event.player) != null) event.isCancelled = true else interact(event.player)
     }
@@ -208,7 +212,7 @@ internal class PillorySpectators(
     internal fun onPile(player: Player) = interact(player, pickupOnly = true)
 
     private fun interact(player: Player, pickupOnly: Boolean = false): Boolean {
-        if (!game.hasTargets || !near(player) || game.seated(player) != null) return false
+        if (!game.hasTargets || !near(player) || game.seated(player) != null || game.fair?.blocksInput(player.uniqueId) == true) return false
         val now = clock()
         if (game.settings.relic == null && game.sentences.none { game.shown(it.kind) && it.until > now }) return false
         val eye = player.eyeLocation
@@ -287,7 +291,20 @@ internal class PillorySpectators(
             nearest = contact.hitPosition.distance(origin)
             passerby = candidate
         }
-        game.settings.relic?.let { PilloryRelic.hit(it, eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z), nearest) }?.let { distance ->
+        val goose = game.fair?.goose
+        val aim = JobPoint(ray.x, ray.y, ray.z)
+        val relicHit = game.settings.relic?.let {
+            PilloryRelic.hit(it, eye.jobPoint(), aim, nearest, withSkull = goose?.headAway != true)
+        }
+        if (goose != null && item == PilloryThrow.TOMATO) {
+            goose.tomatoHit(eye.jobPoint(), aim, relicHit ?: nearest)?.let { distance ->
+                nearest = distance
+                if (cooling(player, null, now)) return miss()
+                visuals.throwAtPlayer(item, fromHand, eye.clone().add(ray.clone().multiply(distance)), goose.onTomato())
+                return
+            }
+        }
+        relicHit?.let { distance ->
             nearest = distance
             if (distance < .8 || cooling(player, null, now)) return miss()
             visuals.throwAtRelic(item, fromHand, eye.clone().add(ray.clone().multiply(distance)))

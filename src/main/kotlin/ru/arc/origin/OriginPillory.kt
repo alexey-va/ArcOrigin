@@ -55,7 +55,7 @@ internal class OriginPillory(
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val visuals: OriginPilloryVisuals = OriginPilloryVisuals(renderer, settings::retort, settings.monologue, settings::hitLine),
-    carry: PilloryCarry = PilloryCarry(renderer),
+    private val carry: PilloryCarry = PilloryCarry(renderer),
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
     private val particles: PilloryParticles? = null,
     private val moveChair: (ArmorStand, Location) -> Boolean = { carrier, destination -> carrier.teleport(destination) },
@@ -79,6 +79,22 @@ internal class OriginPillory(
     private val chairs = mutableMapOf<PilloryKind, Chair>()
     private var ticker: ScheduledTask? = null
     private var nextUpdate = 0L
+    var fair: FairPlay? = null
+        private set
+
+    fun openFair(plugin: ArcOriginPlugin, source: ru.arc.config.Config) {
+        try {
+            if (source.booleanOrNull("fair.enabled") != true) return
+            val relic = checkNotNull(visuals.relic) { "A fair requires the permanent bank exhibit" }
+            fair = FairPlay(plugin, this, renderer, carry, splashes)
+            fair?.open(source, relic)
+        } catch (failure: Exception) {
+            warn("ORIGIN_FAIR phase=OPEN_FAILED", failure)
+            fair?.close()
+            fair = null
+        }
+    }
+
     val spectators = PillorySpectators(this, visuals, carry, clock)
     internal val hasTargets get() = settings.relic != null || notices.isNotEmpty()
 
@@ -175,6 +191,7 @@ internal class OriginPillory(
         val id = player.uniqueId
         if (id != pending.id || !player.name.equals(pending.name, true) || !player.isOnline ||
             player.isDead || player.gameMode == GameMode.SPECTATOR) return "missing"
+        if (fair?.occupied(id) == true) fair?.leave(id)
         if (blocked(player)) return "blocked"
         val record = pending.copy(name = player.name)
         when (seat(record, player)) {
@@ -423,6 +440,7 @@ internal class OriginPillory(
                 // Removing a fixture also clears its flights, so release only after flight iteration.
                 expire(now)
             }
+            fair?.tick()
             if (splashes.active) {
                 splashes.tick(now, ::owns)
                 if (!splashes.active) stopIfIdle()
@@ -694,6 +712,8 @@ internal class OriginPillory(
             world.persistentDataContainer.remove(record.kind.key)
         }
         waiting.clear()
+        fair?.close()
+        fair = null
         countdowns.close()
         particles?.close()
         splashes.close()

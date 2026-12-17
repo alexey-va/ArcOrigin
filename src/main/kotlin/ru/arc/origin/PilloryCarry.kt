@@ -17,8 +17,10 @@ import kotlin.math.sin
 private data class Grip(val center: Vector3f, val rotation: Quaternionf) {
     fun transform(part: JobPart): Transformation {
         val size = Vector3f(part.width.toFloat(), part.height.toFloat(), part.depth.toFloat())
-        val corner = Vector3f(part.at.x.toFloat(), part.at.y.toFloat(), part.at.z.toFloat()).fma(-.5f, size)
-        return Transformation(rotation.transform(corner).add(center), rotation, size, Quaternionf())
+        val local = part.rotation()
+        val corner = local.transform(Vector3f(size).mul(-.5f))
+            .add(part.at.x.toFloat(), part.at.y.toFloat(), part.at.z.toFloat())
+        return Transformation(rotation.transform(corner).add(center), Quaternionf(rotation).mul(local), size, Quaternionf())
     }
 }
 
@@ -63,8 +65,7 @@ internal class PilloryCarry(private val renderer: PaperPacketDisplays) {
         fun remove() = displays.forEach(PacketBlockDisplay::remove)
     }
 
-    private class Carried(val item: PilloryThrow, val expires: Long) {
-        val parts = originPilloryItem(item)
+    private class Carried(val parts: List<JobPart>, val item: PilloryThrow?, val expires: Long) {
         val hand = View()
         val camera = View()
 
@@ -85,9 +86,18 @@ internal class PilloryCarry(private val renderer: PaperPacketDisplays) {
     fun held(id: UUID): PilloryThrow? = carried[id]?.item
 
     fun take(player: Player, item: PilloryThrow, now: Long = System.currentTimeMillis()) {
+        if (held(player.uniqueId) == item) return
+        equip(player, Carried(originPilloryItem(item), item, now + 12_000))
+    }
+
+    // The vignette owns its timeout and any transfer to another player.
+    fun model(player: Player, parts: List<JobPart>) {
+        require(parts.isNotEmpty() && parts.all { it.block })
+        equip(player, Carried(parts, null, Long.MAX_VALUE))
+    }
+
+    private fun equip(player: Player, prop: Carried) {
         val id = player.uniqueId
-        if (held(id) == item) return
-        val prop = Carried(item, now + 12_000)
         val anchor = player.location.apply { yaw = 0f; pitch = 0f }
         try {
             for (view in listOf(prop.hand, prop.camera)) {

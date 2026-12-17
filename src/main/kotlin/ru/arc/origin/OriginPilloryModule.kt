@@ -58,6 +58,7 @@ internal object OriginPilloryModule : PluginModule {
         try {
             host.spectators.bindPiles(plugin)
             host.open()
+            host.openFair(plugin, source)
             plugin.server.pluginManager.registerEvents(host, plugin)
             plugin.server.pluginManager.registerEvents(host.spectators, plugin)
             plugin.server.servicesManager.register(ArcOriginPillory::class.java, host, plugin, ServicePriority.Normal)
