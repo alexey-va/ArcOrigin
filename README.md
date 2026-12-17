@@ -2,10 +2,10 @@
 
 ArcOrigin is the standalone Paper plugin for RusCrafting's Origin worlds and content. It owns Origin gameplay while depending on ARC for host services and service registration.
 
-The runtime and its Java API have independent immutable Maven coordinates:
+The runtime and its Java API have independent immutable Maven coordinates. Read the version fields in [gradle.properties](gradle.properties).
 
-- Runtime plugin: `ru.ruscrafting:ArcOrigin:0.1.112`
-- Java API: `ru.ruscrafting.arc:arc-origin-api:0.1.3`
+- Runtime plugin `ru.ruscrafting:ArcOrigin` uses `pluginVersion`.
+- Java API `ru.ruscrafting.arc:arc-origin-api` uses `originApiVersion`.
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
 
@@ -22,7 +22,7 @@ Use JDK 25. Unit tests use the shared Paper test kit. Redis integration tests ru
 
 CI runs the pinned `arc-core` consumer verifier, unit and integration tests, deterministic packaging, and JAR ownership checks. A green push or manual CI run on `main` publishes the runtime JAR/POM and API JAR, sources JAR, POM, and Gradle module metadata to the RusCrafting Maven repository. The publisher checks all immutable coordinates before upload and verifies public readback. There is no GitHub Release step.
 
-For composite development, set `arcCoreDir` to a local `arc-core` checkout. CI resolves the immutable `2.7.79` release.
+For composite development, set `arcCoreDir` to a local `arc-core` checkout. CI uses the release pinned in [arc-core-consumer.toml](arc-core-consumer.toml).
 
 ## Pillory on the Origin plaza
 
@@ -99,8 +99,8 @@ leaves the pillory running by itself.
   Only a fish can knock a rider into the water.
 * Sit in the catapult bucket. A second player pulls the lever to launch you
   into the hay. The red button on the outhouse likewise needs a friend.
-* Throw a mug from the tavern tray. Break enough mugs and the innkeeper
-  comes after you with a broom.
+* Throw a mug from the tavern tray. If two guests break mugs within
+  eight seconds, the innkeeper chases them with a broom.
 * Chase the goblin and click to catch him. He borrows a visual copy of the
   player's head and imitates their movements.
 
