@@ -14,7 +14,7 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class FairCatapultRideTest : StringSpec({
-    "only a second player can fire the occupied bucket and the operator is never moved" {
+    "a second player can still fire the occupied bucket and is never moved" {
         withCatapult {
             act.click(helper, "lever")
             act.click(passenger, "bucket")
@@ -22,7 +22,7 @@ class FairCatapultRideTest : StringSpec({
             act.owns(id) shouldBe true
             act.targets(passenger) shouldBe emptyList()
             act.targets(helper).map { it.key }.distinct() shouldBe listOf("lever")
-            act.click(passenger, "lever")
+            act.click(passenger, "bucket")
             advance(3)
             moves.isEmpty() shouldBe true
 
@@ -30,7 +30,7 @@ class FairCatapultRideTest : StringSpec({
             advance(FairCatapultModel.RELEASE)
             act.targets(helper) shouldBe emptyList()
             act.click(helper, "lever")
-            advance(FairCatapultModel.END - FairCatapultModel.RELEASE - 2)
+            advance(end - FairCatapultModel.RELEASE - 2)
             act.owns(id) shouldBe true
             advance(1)
             act.owns(id) shouldBe false
@@ -42,6 +42,33 @@ class FairCatapultRideTest : StringSpec({
             verify(exactly = 0) { fair.ride(helper, any()) }
             verify(exactly = 0) { fair.move(helper, any()) }
             verify(exactly = 1) { fair.say(any(), "А-а-а-а-а!", false, any()) }
+        }
+    }
+
+    "a solo rider can launch once from the basket and stay mounted beyond the audience radius" {
+        withCatapult(96.0) {
+            act.click(passenger, "bucket")
+            act.freeAim(id) shouldBe true
+            act.freeAim(helper.uniqueId) shouldBe false
+            act.click(helper, "")
+            advance(5)
+            moves.isEmpty() shouldBe true
+            act.click(passenger, "")
+            act.freeAim(id) shouldBe false
+            advance(65)
+            val high = moves.last()
+            act.inRange(id, high) shouldBe true
+            act.inRange(helper.uniqueId, high) shouldBe false
+            act.click(passenger, "")
+            act.click(helper, "lever")
+            advance(end - 66)
+            exits shouldBe listOf(id to finish)
+            act.inRange(id, high) shouldBe false
+            verify(exactly = 1) { fair.say(any(), "А-а-а-а-а!", false, any()) }
+            launch()
+            advance(75)
+            act.leave(id)
+            exits.last() shouldBe (id to start)
         }
     }
 
@@ -73,7 +100,7 @@ class FairCatapultRideTest : StringSpec({
             exits shouldBe List(3) { id to start }
             every { fair.move(passenger, any()) } returns true
             launch()
-            advance(FairCatapultModel.IMPACT)
+            advance(impact)
             act.close()
             act.close()
             exits shouldBe List(3) { id to start } + (id to finish)
@@ -81,16 +108,16 @@ class FairCatapultRideTest : StringSpec({
     }
 })
 
-private fun withCatapult(check: CatapultFixture.() -> Unit) {
+private fun withCatapult(range: Double = 13.0, check: CatapultFixture.() -> Unit) {
     MockBukkitTestRuntime.open().use { paper ->
         failOnUnsupportedMockBukkitOperation {
-            val fixture = CatapultFixture(paper)
+            val fixture = CatapultFixture(paper, range)
             fixture.act.use { fixture.check() }
         }
     }
 }
 
-private class CatapultFixture(paper: MockBukkitTestRuntime) {
+private class CatapultFixture(paper: MockBukkitTestRuntime, range: Double) {
     private val world = paper.addSimpleWorld("square")
     val passenger = paper.addPlayer("Rider")
     val helper = paper.addPlayer("Helper")
@@ -99,7 +126,11 @@ private class CatapultFixture(paper: MockBukkitTestRuntime) {
     val moves = mutableListOf<Location>()
     val exits = mutableListOf<Pair<UUID, Location>>()
     val start = Location(world, .0, 67.0, -2.6)
-    val finish = Location(world, .0, 67.0, 13.0 - 1.7)
+    val finish = Location(world, .0, 67.0, range - 1.7)
+    val machine = Location(world, .0, 67.0, .0)
+    val hay = Location(world, .0, 67.0, range)
+    val impact = FairCatapultModel.impact(machine, hay)
+    val end = FairCatapultModel.end(machine, hay)
     val act: FairCatapult
     private var time = 0
 
@@ -116,7 +147,7 @@ private class CatapultFixture(paper: MockBukkitTestRuntime) {
             exits.add(firstArg<UUID>() to secondArg<Location>())
             Unit
         }
-        act = FairCatapult(fair, Location(world, .0, 67.0, .0), Location(world, .0, 67.0, 13.0))
+        act = FairCatapult(fair, machine, hay)
     }
 
     fun launch() {

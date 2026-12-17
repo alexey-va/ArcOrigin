@@ -85,9 +85,11 @@ internal class OriginPillory(
     fun openFair(plugin: ArcOriginPlugin, source: ru.arc.config.Config) {
         try {
             if (source.booleanOrNull("fair.enabled") != true) return
-            val relic = checkNotNull(visuals.relic) { "A fair requires the permanent bank exhibit" }
+            val selected = fairSelection(source)
+            if (selected.isEmpty()) return
             fair = FairPlay(plugin, this, renderer, carry, splashes)
-            fair?.open(source, relic)
+            fair?.open(source, visuals.relic, selected)
+            startTimer()
         } catch (failure: Exception) {
             warn("ORIGIN_FAIR phase=OPEN_FAILED", failure)
             fair?.close()
@@ -375,7 +377,7 @@ internal class OriginPillory(
 
     private fun stopIfIdle() {
         if (waiting.isNotEmpty()) nextUpdate = 0L
-        else if (places.isEmpty() && settings.relic == null && !splashes.active) {
+        else if (places.isEmpty() && settings.relic == null && fair == null && !splashes.active) {
             ticker?.cancel()
             ticker = null
         }

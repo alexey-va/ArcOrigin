@@ -9,8 +9,29 @@ import kotlin.math.sin
 /** Feet, throwing arm and the hinged basket use the same axle and release pose. */
 internal object FairCatapultModel {
     const val RELEASE = 14
-    const val IMPACT = 46
-    const val END = 80
+    private const val SHORT_FLIGHT = 32
+    private const val SKY_FLIGHT = 120
+    private const val LANDING = 34
+    private const val SKY_LIFT = 50.0
+
+    private fun longRange(at: Location, landing: Location) =
+        kotlin.math.hypot(landing.x - at.x, landing.z - at.z) >= 50.0
+
+    fun impact(at: Location, landing: Location) =
+        RELEASE + if (longRange(at, landing)) SKY_FLIGHT else SHORT_FLIGHT
+
+    fun end(at: Location, landing: Location) = impact(at, landing) + LANDING
+
+    fun checkPath(at: Location, landing: Location) {
+        val delta = landing.toVector().subtract(at.toVector())
+        val range = kotlin.math.hypot(delta.x, delta.z)
+        require(at.world == landing.world && (range in 10.0..17.0 || range in 50.0..100.0) &&
+            at.direction.dot(delta.normalize()) > .99) { "Aim the catapult at a reachable haystack" }
+        if (longRange(at, landing)) {
+            require(maxOf(at.y, landing.y) + SKY_LIFT + 6 < requireNotNull(at.world).maxHeight)
+        }
+    }
+
     private const val AXLE_Y = 1.62
     private const val AXLE_Z = .56
     private const val REACH = 2.11
@@ -63,19 +84,24 @@ internal object FairCatapultModel {
         val z = AXLE_Z - REACH * cos(a) + PAD * sin(p) + PAD_Z * cos(p)
         val start = at.forward(y, z, at.yaw)
         if (tick <= RELEASE) return start
-        if (tick < IMPACT) {
-            val t = (tick - RELEASE).toDouble() / (IMPACT - RELEASE)
-            return start.add((landing.x - start.x) * t,
-                (landing.y + CROWN - start.y) * t + 14.4 * t * (1 - t), (landing.z - start.z) * t)
+        val impact = impact(at, landing)
+        if (tick < impact) {
+            val t = (tick - RELEASE).toDouble() / (impact - RELEASE)
+            // Gain height before crossing the inn's eaves, then descend vertically into the straw.
+            val long = longRange(at, landing)
+            val travel = if (long) t * t * (3 - 2 * t) else t
+            val lift = if (long) SKY_LIFT else 3.6
+            return start.add((landing.x - start.x) * travel,
+                (landing.y + CROWN - start.y) * t + 4 * lift * t * (1 - t), (landing.z - start.z) * travel)
         }
-        val age = tick - IMPACT
+        val age = tick - impact
         // The client places the passenger's feet .60 below the marker. Only the on-foot exit is at floor level.
-        val height = if (tick >= END) .0 else CROWN - (CROWN - RIDING_OFFSET) * ease(age, 0, 5)
-        return landing.forward(height, -1.70 * ease(age, 26, END - IMPACT), at.yaw)
+        val height = if (age >= LANDING) .0 else CROWN - (CROWN - RIDING_OFFSET) * ease(age, 0, 5)
+        return landing.forward(height, -1.70 * ease(age, 26, LANDING), at.yaw)
     }
 
     fun frame(at: Location, landing: Location, tick: Int, loaded: Boolean = false): List<JobPart> =
-        chassis(at) + if (tick >= END) moving(at, landing, 0, false) else moving(at, landing, tick, loaded)
+        chassis(at) + if (tick >= end(at, landing)) moving(at, landing, 0, false) else moving(at, landing, tick, loaded)
 
     fun chassis(at: Location) = PilloryModel(at).apply {
         for (end in listOf(-1, 1)) {
@@ -144,7 +170,7 @@ internal object FairCatapultModel {
             pan("backrest", board, .671, -.537, .982, .287, .153)
             pan("crest", Material.GOLD_BLOCK, .661, -.624, .184, .185, .046)
         }
-        val hay = PilloryModel(landing.clone().apply { yaw = at.yaw }).apply { haystack(tick - IMPACT) }
+        val hay = PilloryModel(landing.clone().apply { yaw = at.yaw }).apply { haystack(tick - impact(at, landing)) }
         return machine.parts.apply { addAll(hay.parts) }
     }
 
@@ -161,7 +187,7 @@ internal object FairCatapultModel {
         }
         box("crown", Material.HAY_BLOCK, .0, (CROWN + .90 - squash) / 2, .0,
             1.231 + squash, CROWN - .90 - squash, 1.269, .034)
-        if (age < 0 || age >= END - IMPACT) return
+        if (age < 0 || age >= LANDING) return
         for (i in 0..8) {
             val t = (age + .5) / (11 + i % 4)
             if (t >= 1.0) continue

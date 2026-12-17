@@ -7,6 +7,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.attribute.Attribute
 import org.bukkit.entity.Player
@@ -44,6 +45,58 @@ class FairTavernTest : StringSpec({
         leftTaken.any { it.glow == OriginJobFocus.NEXT } shouldBe true
         empty.none { it.glow != null } shouldBe true
         empty.size + 2 * FairTavernModel.mug().size shouldBe full.size
+    }
+
+    "flight starts at the visible hand in camera space, including steep aim and a close wall" {
+        for (yaw in listOf(0f, 53f, -116f)) for (pitch in listOf(-72f, 0f, 56f)) {
+            val eye = Location(null, -5.0, 71.62, 49.0, yaw, pitch)
+            val front = eye.direction
+            val right = eye.clone().apply { this.yaw += 90f; this.pitch = 0f }.direction
+            val up = eye.clone().apply { this.pitch -= 90f }.direction
+            for (side in listOf(false, true)) {
+                val expected = eye.clone().add(front.clone().multiply(.94))
+                    .add(right.clone().multiply(if (side) .43 else -.43)).subtract(up.clone().multiply(.30))
+                val from = FairTavernModel.release(eye, side, 7.0)
+                from.near(expected.jobPoint(), 1e-6) shouldBe true
+                FairTavernModel.release(eye, side, .4).near(eye.jobPoint(), .39) shouldBe true
+            }
+        }
+    }
+
+    "the ray hits only visible parts of the current keeper even beyond normal interaction range" {
+        val feet = Location(null, -3.5, 70.0, 51.5, 180f, 0f)
+        for (yaw in listOf(180f, 115f, -30f)) {
+            val parts = FairTavernModel.keeper(feet.apply { this.yaw = yaw })
+            for (key in listOf("head", "cap", "fist1", "boot-1", "belt")) {
+                val part = parts.single { it.key == key }
+                val eye = Location(null, part.at.x, part.at.y, 43.0)
+                val depth = checkNotNull(FairTavernModel.hit(parts, eye, 11.0))
+                FairTavernModel.hit(parts, eye, depth - .01) shouldBe null
+                val at = eye.clone().add(eye.direction.multiply(depth)).jobPoint()
+                FairTavernModel.touches(parts, at) shouldBe true
+                FairTavernModel.touches(parts, at.offset(dx = 2.0)) shouldBe false
+            }
+            FairTavernModel.hit(parts, Location(null, -3.5, 72.01, 43.0), 11.0) shouldBe null
+        }
+    }
+
+    "a foamy cap recoils and the raised tankard leaves the turning keeper's fist without a gap" {
+        val feet = Location(null, -3.5, 70.0, 51.5, 117f, 0f)
+        fun pose(age: Int) = FairTavernModel.keeper(feet, replyAge = age)
+        pose(4).any { it.key == "suds" } shouldBe true
+        pose(4).none { it.key.startsWith("return-") } shouldBe true
+        val raised = pose(16)
+        val hand = raised.single { it.key == "fist-1" }
+        raised.single { it.key == "return-handle" }.at.near(hand.at, 1e-8) shouldBe true
+        (raised.single { it.key == "return-clay" }.at.y > feet.y + 1.55) shouldBe true
+        val last = pose(FairTavernModel.RELEASE - 2).single { it.key == "return-clay" }
+        val from = FairTavernModel.returnFrom(feet)
+        last.at.near(from, 1e-8) shouldBe true
+        pose(FairTavernModel.RELEASE).none { it.key.startsWith("return-") } shouldBe true
+        val back = FairTavernFlight(from, from.offset(dz = -2.0), returning = true)
+        back.frame(0).single { it.key == "clay" }.at shouldBe from
+        (back.hitTick >= 12) shouldBe true
+        pose(FairTavernModel.SETTLED) shouldBe pose(-1)
     }
 
     "short and long arcs arrive intact before clay shatters and foam spreads at the point of contact" {
@@ -141,25 +194,8 @@ class FairTavernTest : StringSpec({
                 val fair = mockk<FairPlay>(relaxUnitFun = true)
                 every { fair.renderer } returns renderer
                 every { fair.free(any()) } returns true
-                fun guest(id: UUID, z: Double): Player {
-                    val pos = Location(world, -5.0, 70.0, z, 180f, 0f)
-                    return mockk<Player>(relaxed = true) {
-                        every { uniqueId } returns id
-                        every { getWorld() } returns pos.world!!
-                        every { location } answers { pos.clone() }
-                        every { eyeLocation } answers { pos.clone().add(.0, 1.62, .0) }
-                        every { boundingBox } answers { BoundingBox(-5.3, 70.0, z - .3, -4.7, 71.8, z + .3) }
-                        every { canSee(any<Player>()) } returns true
-                        every { isOnline } returns true
-                        every { mainHand } returns MainHand.RIGHT
-                        every { bodyYaw } returns 180f
-                        every { height } returns 1.8
-                        every { pose } returns Pose.STANDING
-                        every { getAttribute(Attribute.SCALE) } returns null
-                    }
-                }
-                val thrower = guest(a, 50.5)
-                val other = guest(b, 47.5)
+                val thrower = tavernGuest(a, Location(world, -5.0, 70.0, 50.5, 180f, 0f))
+                val other = tavernGuest(b, Location(world, -5.0, 70.0, 47.5, 180f, 0f))
                 val guests = listOf(thrower, other)
                 every { world.players } returns guests
                 every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
@@ -190,4 +226,118 @@ class FairTavernTest : StringSpec({
             }
         }
     }
+
+    "a second direct hit still earns a reply if the first guest walks out during the wind-up" {
+        MockBukkitTestRuntime.open().use {
+            val world = mockk<World>(relaxed = true)
+            val block = mockk<PacketBlockDisplay>(relaxed = true)
+            val renderer = mockk<PaperPacketDisplays>()
+            every { renderer.spawnBlock(any(), any()) } returns block
+            val fair = mockk<FairPlay>(relaxUnitFun = true)
+            every { fair.renderer } returns renderer
+            every { fair.free(any()) } returns true
+            val first = tavernGuest(a, Location(world, -4.25, 70.0, 48.5, -14f, 0f))
+            val second = tavernGuest(b, Location(world, -2.75, 70.0, 48.5, 14f, 0f))
+            var guests = listOf(first, second)
+            every { world.players } answers { guests }
+            every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
+            FairTavern(fair, base.clone().apply { this.world = world }).use { act ->
+                // Two sightlines meet his cap without crossing another player.
+                for (p in guests) {
+                    act.click(p, act.targets(p).first().key)
+                    act.click(p, "")
+                }
+                for (t in 1..7) act.tick(t, guests)
+                guests = listOf(second)
+                for (t in 8..55) act.tick(t, guests)
+                verify(exactly = 3) { world.playSound(any<Location>(), Sound.ENTITY_SNOWBALL_THROW, any(), any()) }
+                verify(exactly = 0) { block.attachTo(first) }
+                verify(exactly = FairTavernModel.foam.size) { block.attachTo(second) }
+            }
+        }
+    }
+
+    "a solo hit draws one delayed reply, which can be dodged or cancelled without hitting another guest" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use {
+                for (outcome in listOf("stay", "dodge", "leave", "miss")) {
+                    val world = mockk<World>(relaxed = true)
+                    val block = mockk<PacketBlockDisplay>(relaxed = true)
+                    val renderer = mockk<PaperPacketDisplays>()
+                    every { renderer.spawnBlock(any(), any()) } returns block
+                    val fair = mockk<FairPlay>(relaxUnitFun = true)
+                    every { fair.renderer } returns renderer
+                    every { fair.free(any()) } returns true
+                    val pos = Location(world, -3.5, 70.0, 48.5, if (outcome == "miss") 55f else 0f, 0f)
+                    val culprit = tavernGuest(a, pos)
+                    val guest = tavernGuest(b, pos.clone())
+                    var viewers = listOf(culprit)
+                    every { world.players } answers { viewers }
+                    every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
+                    FairTavern(fair, base.clone().apply { this.world = world }).use { act ->
+                        var now = 0
+                        fun advance(ticks: Int) = repeat(ticks) { act.tick(++now, viewers) }
+                        act.click(culprit, act.targets(culprit).first().key)
+                        pos.y = 72.25
+                        advance(1)
+                        pos.y = 70.0
+                        advance(249)
+                        act.owns(a) shouldBe true
+                        act.freeAim(a) shouldBe true
+                        act.freeAim(b) shouldBe false
+                        act.click(culprit, "")
+                        act.owns(a) shouldBe false
+                        act.freeAim(a) shouldBe false
+                        verify(exactly = 1) { fair.drop(a) }
+                        advance(5)
+                        verify(exactly = 0) { fair.say(any(), any(), false, any()) }
+                        advance(1)
+                        verify(exactly = if (outcome == "miss") 0 else 1) {
+                            fair.say(any(), "Лови сдачу!", false, any())
+                        }
+                        if (outcome == "leave") viewers = listOf(guest)
+                        advance(FairTavernModel.RELEASE - 1)
+                        verify(exactly = 1) { world.playSound(any<Location>(), Sound.ENTITY_SNOWBALL_THROW, any(), any()) }
+                        advance(1)
+                        if (outcome == "dodge") {
+                            pos.x += 1.5
+                            viewers = listOf(guest, culprit)
+                        }
+                        advance(11)
+                        verify(exactly = 0) { block.attachTo(culprit) }
+                        advance(20)
+                        verify(exactly = if (outcome == "stay" || outcome == "dodge") 2 else 1) {
+                            world.playSound(any<Location>(), Sound.ENTITY_SNOWBALL_THROW, any(), any())
+                        }
+                        if (outcome == "miss") {
+                            val eye = culprit.eyeLocation
+                            val expected = eye.clone().add(eye.direction.multiply((53.0 - eye.z) / eye.direction.z - .04))
+                            verify(exactly = 1) {
+                                world.playSound(match<Location> { it.distanceSquared(expected) < 1e-8 },
+                                    Sound.BLOCK_DECORATED_POT_SHATTER, any(), any())
+                            }
+                        }
+                        verify(exactly = if (outcome == "stay") FairTavernModel.foam.size else 0) { block.attachTo(culprit) }
+                        verify(exactly = 0) { block.attachTo(guest) }
+                        verify(exactly = 0) { culprit.damage(any<Double>()) }
+                    }
+                }
+            }
+        }
+    }
 })
+
+private fun tavernGuest(id: UUID, pos: Location) = mockk<Player>(relaxed = true) {
+    every { uniqueId } returns id
+    every { getWorld() } returns pos.world!!
+    every { location } answers { pos.clone() }
+    every { eyeLocation } answers { pos.clone().add(.0, 1.62, .0) }
+    every { boundingBox } answers { BoundingBox(pos.x - .3, pos.y, pos.z - .3, pos.x + .3, pos.y + 1.8, pos.z + .3) }
+    every { canSee(any<Player>()) } returns true
+    every { isOnline } returns true
+    every { mainHand } returns MainHand.RIGHT
+    every { bodyYaw } answers { pos.yaw }
+    every { height } returns 1.8
+    every { pose } returns Pose.STANDING
+    every { getAttribute(Attribute.SCALE) } returns null
+}

@@ -2,11 +2,14 @@ package ru.arc.origin
 
 import org.bukkit.FluidCollisionMode
 import org.bukkit.Location
+import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.attribute.Attribute
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
+import org.bukkit.inventory.MainHand
+import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import ru.arc.npc.NpcRouteBounds
 import ru.arc.npc.NpcRouteCell
@@ -64,8 +67,9 @@ internal class FairTavernBrawl {
 
 internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private class Toss(
-        val owner: UUID, val victim: UUID?, val motion: FairTavernFlight, val start: Int,
+        val owner: UUID, val victim: UUID?, val motion: FairTavernFlight, val start: Int, val atKeeper: Boolean,
     )
+    private class Reply(val culprit: UUID, val start: Int)
     private class Head(val prop: OriginWorkshopProp, val scale: Double, var expires: Int) {
         var pose: OriginWorkshopCarryPose? = null
         var height = .0
@@ -79,12 +83,18 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
     // The open brewery yard ends before the kitchen, staff counter and the public street.
     private val room = NpcRouteProfile("tavern", home.blockY,
         NpcRouteBounds(at.blockX - 9, at.blockX + 6, at.blockZ - 12, at.blockZ), maxVisited = 160)
+    private val air = with(room.bounds) {
+        BoundingBox(minX.toDouble(), home.y, minZ.toDouble(), maxX + 1.0, home.y + 4.5, maxZ + 1.0)
+    }
     private val spots = listOf(-1, 1).map { side ->
         FairTarget("mug$side", local(side * (FairTavernModel.MUG_X + .056), FairTavernModel.MUG_Y + .036, .0),
             .259, .228, .19)
     }
     private val refill = IntArray(2)
-    private val held = mutableMapOf<UUID, Int>()
+    private val held = mutableSetOf<UUID>()
+    private var reply: Reply? = null
+    // At most one follow-up during a wind-up. A crowd cannot build an endless queue.
+    private var nextReply: UUID? = null
     private val tosses = mutableListOf<Toss>()
     private val heads = mutableMapOf<UUID, Head>()
     private val brawl = FairTavernBrawl()
@@ -107,10 +117,11 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
 
     private fun inside(p: Player): Boolean {
         val pos = p.location
-        return pos.world == world && pos.y - home.y in -.25..1.35 && room.allows(NpcRouteCell(pos.blockX, pos.blockZ))
+        return pos.world == world && pos.y - home.y in -.25..2.35 && room.allows(NpcRouteCell(pos.blockX, pos.blockZ))
     }
 
     override fun owns(id: UUID) = id in held
+    override fun freeAim(id: UUID) = owns(id)
 
     override fun targets(player: Player): List<FairTarget> =
         if (owns(player.uniqueId) || !inside(player)) emptyList()
@@ -126,7 +137,7 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         }
         val index = spots.indexOfFirst { it.key == key }
         if (index < 0 || refill[index] != 0 || !fair.free(player)) return
-        held[id] = now + 240
+        held += id
         try {
             fair.carry(player, FairTavernModel.mug())
         } catch (failure: Exception) {
@@ -136,43 +147,60 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         refill[index] = now + 24
         showTray()
         player.playSound(spots[index].center, Sound.BLOCK_DECORATED_POT_INSERT, .42f, 1.36f)
+        player.sendActionBar(waiterText("ЛКМ или ПКМ — брось в бармена  ·  Смени слот, чтобы убрать"))
     }
 
     override fun leave(id: UUID) {
-        if (held.remove(id) != null) fair.drop(id)
+        if (held.remove(id)) fair.drop(id)
     }
 
     private fun launch(player: Player) {
+        val eye = player.eyeLocation
+        val ray = eye.direction
+        val origin = eye.toVector()
+        // Clip the length along the sightline. Clamping individual axes turns a diagonal miss sideways.
+        val edge = air.rayTrace(origin, ray, 11.0)?.hitPosition?.distance(origin)
+        val range = if (edge == null) 11.0 else (edge - .04).coerceIn(.0, 11.0)
+        val reach = eye.distance(fairAim(player, range))
+        val keeperHit = FairTavernModel.hit(keeper.parts, eye, reach)
         val candidates = world.players.filter {
             it != player && inside(it) && !it.isInsideVehicle && (owns(it.uniqueId) || fair.free(it))
         }
-        val victim = fairVictim(player, candidates, 11.0)
-        val end = victim?.eyeLocation ?: fairAim(player, 11.0).apply {
-            if (distanceSquared(player.eyeLocation) >= 120.99) y = home.y + .05
-            x = x.coerceIn(room.bounds.minX + .04, room.bounds.maxX + .96)
-            z = z.coerceIn(room.bounds.minZ + .04, room.bounds.maxZ + .96)
-            y = y.coerceIn(home.y + .05, home.y + 3.5)
+        val victim = fairVictim(player, candidates, keeperHit ?: reach)
+        val playerHit = victim?.boundingBox?.expand(.12)?.rayTrace(origin, ray, keeperHit ?: reach)
+        val distance = playerHit?.hitPosition?.distance(origin) ?: keeperHit ?: reach
+        val end = eye.clone().add(ray.clone().multiply(distance)).jobPoint()
+        var from = FairTavernModel.release(eye, player.mainHand == MainHand.RIGHT, distance)
+        val hand = from.inWorld(world).toVector().subtract(origin)
+        if (!air.contains(from.x, from.y, from.z) || hand.lengthSquared() > 1e-8 &&
+            world.rayTraceBlocks(eye, hand, hand.length(), FluidCollisionMode.NEVER, true) != null) {
+            from = eye.clone().add(ray.multiply(minOf(.45, distance * .5))).jobPoint()
         }
-        val from = originPilloryRelease(player)
-        val motion = FairTavernFlight(from.jobPoint(), end.jobPoint())
+        toss(player.uniqueId, victim?.uniqueId, FairTavernFlight(from, end), keeperHit != null && victim == null)
+    }
+
+    private fun toss(owner: UUID, victim: UUID?, motion: FairTavernFlight, atKeeper: Boolean = false) {
         // The eye ray can clear a table even when the lower arc from the palm cannot.
         for (i in 1 until motion.hitTick) {
             val a = motion.center(i - 1)
-            val d = motion.center(i) - a
+            val next = motion.center(i)
+            val d = next - a
             val vector = Vector(d.x, d.y, d.z)
             if (vector.lengthSquared() < 1e-8) continue
-            val block = world.rayTraceBlocks(a.inWorld(world), vector, vector.length(), FluidCollisionMode.NEVER, true)
-                ?: continue
-            motion.stop(i, block.hitPosition.toLocation(world).jobPoint())
+            val point = a.inWorld(world)
+            val edge = if (air.contains(next.x, next.y, next.z)) null
+                else air.rayTrace(point.toVector(), vector, vector.length())
+            val hit = world.rayTraceBlocks(point, vector, vector.length(), FluidCollisionMode.NEVER, true) ?: edge ?: continue
+            motion.stop(i, hit.hitPosition.toLocation(world).jobPoint())
             break
         }
-        tosses += Toss(player.uniqueId, victim?.uniqueId?.takeUnless { motion.blocked }, motion, now)
-        world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .46f, .73f)
+        tosses += Toss(owner, victim?.takeUnless { motion.blocked }, motion, now, atKeeper && !motion.blocked)
+        world.playSound(motion.center(0).inWorld(world), Sound.ENTITY_SNOWBALL_THROW, .46f, .73f)
         showTosses()
     }
 
     private fun showTosses() = projectiles.show(buildList {
-        for (f in tosses) for (p in f.motion.frame(now - f.start)) add(p.copy(key = "${f.owner}-${f.start}-${p.key}"))
+        for (f in tosses) for (p in f.motion.frame(now - f.start)) add(p.copy(key = "${f.owner}-${f.motion.returning}-${f.start}-${p.key}"))
     })
 
     override fun tick(t: Int, viewers: List<Player>) {
@@ -181,11 +209,11 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
             for (i in refill.indices) if (refill[i] == t) refill[i] = 0
             showTray()
         }
-        if (held.isEmpty() && heads.isEmpty() && tosses.isEmpty() && brawl.target(t) == null && idle) return
+        if (held.isEmpty() && heads.isEmpty() && tosses.isEmpty() && brawl.target(t) == null && reply == null && idle) return
         fun guest(id: UUID) = viewers.firstOrNull { it.uniqueId == id && inside(it) &&
             !it.isInsideVehicle && (owns(id) || fair.free(it)) }
-        held.entries.removeIf { (id, expires) ->
-            val drop = t >= expires || guest(id) == null
+        held.removeIf { id ->
+            val drop = guest(id) == null
             if (drop) fair.drop(id)
             drop
         }
@@ -210,7 +238,29 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
                 false
             }
         }
-        if (t % 2 == 0 && (!idle || t - shout <= 32 || brawl.broom(t) > .0)) {
+        nextReply?.let { if (guest(it) == null) nextReply = null }
+        val action = reply
+        if (action != null) {
+            val player = guest(action.culprit)
+            val age = t - action.start
+            if (player == null || age >= FairTavernModel.SETTLED) {
+                reply = nextReply?.let { Reply(it, t) }
+                nextReply = null
+                val next = reply
+                if (next != null) animate(guest(next.culprit)?.location, 0)
+                else animate(brawl.target(t)?.let(::guest)?.location)
+            } else {
+                if (age % 2 == 0) animate(player.location, age)
+                if (age == FairTavernModel.RELEASE) {
+                    // Snapshot once. The mug neither homes in on a dodging guest nor recruits a bystander.
+                    val target = player.eyeLocation.subtract(.0, .22, .0).jobPoint()
+                    val from = FairTavernModel.returnFrom(feet)
+                    if (air.contains(from.x, from.y, from.z) && air.contains(target.x, target.y, target.z)) {
+                        toss(action.culprit, action.culprit, FairTavernFlight(from, target, returning = true))
+                    }
+                }
+            }
+        } else if (t % 2 == 0 && (!idle || t - shout <= 32 || brawl.broom(t) > .0)) {
             animate(brawl.target(t)?.let(::guest)?.location)
         }
     }
@@ -218,10 +268,23 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private fun smash(f: Toss, victim: Player?) {
         val contact = f.motion.impact
         world.playSound(contact.inWorld(world), Sound.BLOCK_DECORATED_POT_SHATTER, .63f, 1.26f)
-        if (victim != null && victim.eyeLocation.jobPoint().near(contact, .82)) {
+        if (victim != null && victim.boundingBox.expand(.16).contains(contact.x, contact.y, contact.z)) {
             val head = heads.getOrPut(victim.uniqueId) { foam(victim) }
             head.expires = now + 200
+            val eye = victim.eyeLocation
+            victim.spawnParticle(Particle.SNOWFLAKE, eye.add(eye.direction.multiply(.75)), 12, .23, .14, .08, .025)
             world.playSound(contact.inWorld(world), Sound.ENTITY_PLAYER_SPLASH, .34f, 1.65f)
+        }
+        if (f.motion.returning) return
+        val direct = f.atKeeper && FairTavernModel.touches(keeper.parts, contact)
+        if (direct && reply != null) nextReply = f.owner
+        else if (direct) {
+            reply = Reply(f.owner, now)
+            if (now - shout >= PILLORY_REPLY_TICKS) {
+                shout = now
+                fun bubble() = feet.clone().add(.0, 2.035, .0)
+                fair.say(bubble(), "Лови сдачу!", follow = ::bubble)
+            }
         }
         if (brawl.smash(f.owner, now)) {
             // Let the first bubble finish before the broom gets its own line.
@@ -270,7 +333,13 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         head.height = player.height
     }
 
-    private fun animate(target: Location?) {
+    private fun animate(target: Location?, replyAge: Int = -1) {
+        if (replyAge >= 0 && target != null) {
+            idle = false
+            feet.yaw = turnNpcYawToward(feet.yaw, npcRouteYaw(feet.x, feet.z, target.x, target.z), 39f)
+            keeper.show(FairTavernModel.keeper(feet, anger = .75, replyAge = replyAge))
+            return
+        }
         val broom = brawl.broom(now)
         val pursuing = broom > .0 && target != null
         val goal = if (pursuing) requireNotNull(target) else home
@@ -324,7 +393,9 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
 
     override fun close() {
         try {
-            held.keys.toList().forEach(::leave)
+            held.toList().forEach(::leave)
+            reply = null
+            nextReply = null
             heads.values.forEach { it.prop.remove() }
             heads.clear()
             tosses.clear()

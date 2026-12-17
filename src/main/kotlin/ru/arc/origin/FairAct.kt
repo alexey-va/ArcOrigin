@@ -60,6 +60,8 @@ internal abstract class FairAct(val fair: FairPlay, val at: Location) : AutoClos
     open fun targets(player: Player): List<FairTarget> = emptyList()
     open fun click(player: Player, key: String) {}
     open fun owns(id: UUID): Boolean = false
+    open fun freeAim(id: UUID) = false
+    open fun inRange(id: UUID, position: Location) = at.distanceSquared(position) <= 22 * 22
     open fun leave(id: UUID) {}
 
     override fun close() {

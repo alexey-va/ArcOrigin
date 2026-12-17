@@ -22,6 +22,15 @@ internal fun fairLocation(value: String, world: World): Location {
     return point.inWorld(world)
 }
 
+private val fairNames = setOf("goose", "log", "catapult", "tavern", "goblin", "privy")
+
+// Older configured fairs enabled every act. An explicit empty list must stay empty.
+internal fun fairSelection(source: Config): Set<String> {
+    val selected = source.stringListOrNull("fair.acts")?.map(String::trim)?.toSet() ?: fairNames
+    require(fairNames.containsAll(selected)) { "Unknown fair acts: ${selected - fairNames}" }
+    return selected
+}
+
 /** One host and a single synchronous clock. No background tasks outlive a scene or its actor. */
 internal class FairPlay(
     private val plugin: ArcOriginPlugin,
@@ -42,20 +51,18 @@ internal class FairPlay(
         private set
     private var goblin: FairGoblin? = null
 
-    fun open(source: Config, relic: PilloryRelicScene) {
+    fun open(source: Config, relic: PilloryRelicScene?, selected: Set<String>) {
         fun place(key: String) = fairLocation(source.string("fair.$key"), world)
-        val machine = place("catapult")
-        val hay = place("hay")
-        val span = machine.distance(hay)
-        require(span in 10.0..17.0 && machine.direction.dot(hay.toVector().subtract(machine.toVector()).normalize()) > .99)
-        acts += FairGoose(this, checkNotNull(game.settings.relic), relic).also { goose = it }
-        acts += FairLog(this, place("log"))
-        acts += FairCatapult(this, machine, hay)
-        acts += FairTavern(this, place("tavern"))
-        acts += FairGoblin(this, place("goblin")).also { goblin = it }
-        acts += FairPrivy(this, place("privy"))
+        if ("goose" in selected) {
+            acts += FairGoose(this, checkNotNull(game.settings.relic), checkNotNull(relic)).also { goose = it }
+        }
+        if ("log" in selected) acts += FairLog(this, place("log"))
+        if ("catapult" in selected) acts += FairCatapult(this, place("catapult"), place("hay"))
+        if ("tavern" in selected) acts += FairTavern(this, place("tavern"))
+        if ("goblin" in selected) acts += FairGoblin(this, place("goblin")).also { goblin = it }
+        if ("privy" in selected) acts += FairPrivy(this, place("privy"))
         plugin.server.pluginManager.registerEvents(input, plugin)
-        info("ORIGIN_FAIR phase=READY world={} acts={}", world.name, acts.size)
+        info("ORIGIN_FAIR phase=READY world={} acts={} enabled={}", world.name, acts.size, selected.joinToString(","))
     }
 
     fun eligible(player: Player) = player.world.uid == world.uid && !player.isDead && player.isOnline &&
@@ -144,7 +151,14 @@ internal class FairPlay(
     fun dismount(id: UUID, exit: Location? = null) {
         val seat = seats.remove(id) ?: return
         val stand = seat.stand
-        val rider = Bukkit.getPlayer(id)?.takeIf { it.vehicle == stand && it.world == world && !it.isDead }
+        val player = Bukkit.getPlayer(id)?.takeIf { it.world == world && !it.isDead }
+        val rider = player?.takeIf { it.vehicle == stand }
+        // A removed carrier may have no passenger by the time the fair notices. Do not
+        // undo an unrelated teleport, but protect the descent if the player is still aloft.
+        if (rider == null && player != null && !player.isInsideVehicle && !safe(player.location)) {
+            player.fallDistance = 0f
+            input.guardLanding(id)
+        }
         val destination = exit?.takeIf(::safe) ?: seat.entry.takeIf(::safe)
         try {
             // Lower the actual passenger first, even if a player teleport is vetoed. The marker is
@@ -193,18 +207,18 @@ internal class FairPlay(
         try {
             val players = world.players.filter { player ->
                 val position = player.location
-                acts.any { it.at.distanceSquared(position) <= 22 * 22 } && eligible(player)
+                acts.any { it.inRange(player.uniqueId, position) } && eligible(player)
             }
             for (id in (seats.keys + hand.holders)) {
                 val player = players.firstOrNull { it.uniqueId == id }
                 val act = owner(id)
-                if (player == null || act == null || act.at.distanceSquared(player.location) > 22 * 22 ||
+                if (player == null || act == null || !act.inRange(id, player.location) ||
                     hasSeat(id) && !riding(id)) leave(id)
             }
             input.tick(time, players)
             voices()
             for (act in acts) {
-                val nearby = players.filter { it.location.distanceSquared(act.at) <= 22 * 22 }
+                val nearby = players.filter { act.inRange(it.uniqueId, it.location) }
                 act.tick(time, nearby)
             }
             hand.tick()
@@ -217,10 +231,13 @@ internal class FairPlay(
 
     override fun close() {
         HandlerList.unregisterAll(input)
-        input.close()
         for (act in acts) runCatching { act.close() }.onFailure { warn("ORIGIN_FAIR phase=CLOSE_FAILED", it) }
         acts.clear()
-        seats.keys.toList().forEach { dismount(it) }
+        try {
+            seats.keys.toList().forEach { dismount(it) }
+        } finally {
+            input.close()
+        }
         speech.forEach { it.bubble.close() }
         speech.clear()
         hand.clear()

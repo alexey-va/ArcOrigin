@@ -11,6 +11,9 @@ class FairCatapultTest : StringSpec({
     val at = Location(null, 21.5, 67.0, 24.5, 90f, 0f)
     val hay = Location(null, 8.5, 67.0, 24.5)
 
+    val impact = model.impact(at, hay)
+    val end = model.end(at, hay)
+
     "boarding passes the light to the lever and both controls turn with the wagon" {
         for (yaw in listOf(0f, 37f, 90f, -90f, 180f)) {
             val base = at.clone().apply { this.yaw = yaw }
@@ -28,7 +31,7 @@ class FairCatapultTest : StringSpec({
             (stroke.single { it.key == grip.key }.at - grip.at).dot(base.direction.let {
                 JobPoint(it.x, it.y, it.z)
             }).let { it > 1.0 } shouldBe true
-            model.frame(base, landing, model.END) shouldBe idle
+            model.frame(base, landing, end) shouldBe idle
         }
     }
 
@@ -60,25 +63,48 @@ class FairCatapultTest : StringSpec({
         for (range in listOf(11.0, 16.0)) for (rise in -1..1) {
             val landing = at.clone().add(-range, rise.toDouble(), .0)
             val original = landing.clone()
-            val path = (0..model.END).map { model.seat(at, landing, it) }
+            val path = (0..end).map { model.seat(at, landing, it) }
             path.zipWithNext().all { (a, b) -> a.jobPoint().near(b.jobPoint(), .74) } shouldBe true
             path.all { abs(it.z - at.z) < 1e-8 && it.yaw == at.yaw } shouldBe true
-            val flight = path.subList(model.RELEASE, model.IMPACT + 1)
+            val flight = path.subList(model.RELEASE, impact + 1)
             flight.zipWithNext().all { (a, b) -> b.x < a.x } shouldBe true
             flight.windowed(3).all { (a, b, c) -> abs(c.y - 2 * b.y + a.y + .028125) < 1e-8 } shouldBe true
             (flight.maxOf { it.y } - at.y in 5.9..7.0) shouldBe true
-            val top = model.frame(at, landing, model.IMPACT).single { it.key == "crown" }
+            val top = model.frame(at, landing, impact).single { it.key == "crown" }
             val contact = top.at.y + top.height / 2
-            (path[model.IMPACT - 1].y > contact && path[model.IMPACT + 1].y < contact) shouldBe true
-            path[model.IMPACT].jobPoint().near(JobPoint(landing.x, contact, landing.z), 1e-8) shouldBe true
-            path.subList(model.IMPACT, model.END).all { it.y - .60 >= landing.y - 1e-8 } shouldBe true
+            (path[impact - 1].y > contact && path[impact + 1].y < contact) shouldBe true
+            path[impact].jobPoint().near(JobPoint(landing.x, contact, landing.z), 1e-8) shouldBe true
+            path.subList(impact, end).all { it.y - .60 >= landing.y - 1e-8 } shouldBe true
             path.last().jobPoint().near(landing.jobPoint().offset(1.70), 1e-8) shouldBe true
             landing shouldBe original
         }
     }
 
+    "the long shot clears the eaves and drops feet into the stack before the walkable exit" {
+        val machine = Location(null, -14.65, 68.0, 78.35, -164.64311f, 0f)
+        val stack = Location(null, 10.85, 67.0, -14.5)
+        val contact = model.impact(machine, stack)
+        val finish = model.end(machine, stack)
+        val path = (model.RELEASE..contact).map { model.seat(machine, stack, it) }
+        path.size shouldBe 121
+        path.zipWithNext().all { (a, b) ->
+            a.z > b.z && a.x < b.x && a.jobPoint().near(b.jobPoint(), 1.8)
+        } shouldBe true
+        (path.maxOf { it.y } in 120.0..121.0) shouldBe true
+        val eaves = path.filter { it.z in 69.0..72.65 }
+        eaves.isNotEmpty() shouldBe true
+        eaves.all { it.y - .62 > 97.0 } shouldBe true
+        path.last().jobPoint().near(JobPoint(10.85, 69.08, -14.5), 1e-6) shouldBe true
+        val before = model.frame(machine, stack, contact - 1, true)
+        before.none { it.key.startsWith("straw") || it.key.startsWith("boot") } shouldBe true
+        model.frame(machine, stack, contact, true).count { it.key.startsWith("straw") } shouldBe 9
+        model.frame(machine, stack, contact + 12, true).count { it.key.startsWith("boot") } shouldBe 2
+        model.seat(machine, stack, finish).jobPoint().near(JobPoint(10.40, 67.0, -12.861), .01) shouldBe true
+        model.frame(machine, stack, finish, true) shouldBe model.frame(machine, stack, 0, false)
+    }
+
     "the stack compresses on contact, throws straw, then two boots kick while the rider is tucked inside" {
-        fun frame(age: Int) = model.frame(at, hay, model.IMPACT + age, true)
+        fun frame(age: Int) = model.frame(at, hay, impact + age, true)
         val base = frame(-1)
         base.none { it.key.startsWith("straw") || it.key.startsWith("boot") } shouldBe true
         frame(0).count { it.key.startsWith("straw") } shouldBe 9
@@ -89,14 +115,14 @@ class FairCatapultTest : StringSpec({
             val legs = existing.filter { it.key.startsWith("boot") }
             legs.size shouldBe 2
             legs.all { it.at.y > hay.y + 2.38 } shouldBe true
-            val rider = model.seat(at, hay, model.IMPACT + age)
+            val rider = model.seat(at, hay, impact + age)
             rider.jobPoint().near(hay.jobPoint().offset(dy = .60), 1e-8) shouldBe true
             val top = existing.single { it.key == crown.key }
             (rider.y - .60 + 1.91 < top.at.y + top.height / 2) shouldBe true
         }
         (frame(10).single { it.key == "boot1" }.pitch > frame(10).single { it.key == "boot-1" }.pitch) shouldBe true
         (frame(15).single { it.key == "boot1" }.pitch < frame(15).single { it.key == "boot-1" }.pitch) shouldBe true
-        for (age in -1..model.END - model.IMPACT) {
+        for (age in -1..end - impact) {
             val keys = frame(age).map { it.key }
             keys.distinct() shouldBe keys
             keys.containsAll(base.map { it.key }) shouldBe true

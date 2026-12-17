@@ -2,7 +2,9 @@ package ru.arc.origin
 
 import io.papermc.paper.event.player.PlayerArmSwingEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
+import org.bukkit.Bukkit
 import org.bukkit.FluidCollisionMode
+import org.bukkit.Location
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -12,13 +14,26 @@ import org.bukkit.event.entity.EntityDismountEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerInputEvent
+import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.potion.PotionEffect
+import org.bukkit.potion.PotionEffectType
 import java.util.UUID
+
+// An empty-handed client cannot right-click air. Only the person holding a mug or
+// waiting in the sling gets this private control. Aim is sampled again at the actual click.
+internal fun fairAimBox(eye: Location): OriginWorkshopAabb {
+    // Centre it on the eye, not on the previous look ray. A turn and a click can
+    // arrive in one packet batch, before the next projection on a walking player.
+    val r = .85
+    return OriginWorkshopAabb(eye.x - r, eye.y - r, eye.z - r, eye.x + r, eye.y + r, eye.z + r)
+}
 
 /** Native interaction carriers make empty-hand right clicks possible. Always pick again against the current pose. */
 internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : Listener, AutoCloseable {
@@ -47,9 +62,15 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         recent.entries.removeIf { now - it.value > 3 }
         val visible = mutableSetOf<UUID>()
         for (player in players) {
+            val id = player.uniqueId
+            if (fair.owner(id)?.freeAim(id) == true) {
+                visible += id
+                hints.getOrPut(id) { OriginJobGlint() }.clear()
+                controls.showBoxes(player, id, mapOf("aim" to fairAimBox(player.eyeLocation)), REACH)
+                continue
+            }
             val targets = fair.targets(player)
             if (targets.isEmpty()) continue
-            val id = player.uniqueId
             visible += id
             val boxes = buildMap {
                 targets.forEachIndexed { i, (_, target) ->
@@ -98,7 +119,7 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         }
         @Suppress("DEPRECATION")
         if (event.action.isRightClick && event.clickedBlock?.type?.isInteractable == true &&
-            yieldToWorld(event.player)) return
+            fair.owner(event.player.uniqueId)?.freeAim(event.player.uniqueId) != true && yieldToWorld(event.player)) return
         if (click(event.player)) event.isCancelled = true
     }
 
@@ -111,9 +132,28 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         return true
     }
 
+    // Free aim consumes the gesture itself. The projectile, not the input carrier,
+    // handles the first wall on the ray. NPCs and ordinary stations still use Core.
+    private fun aimClick(player: Player, mainHand: Boolean): Boolean {
+        val id = player.uniqueId
+        if (fair.owner(id)?.freeAim(id) != true) return false
+        if (mainHand) click(player)
+        return true
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun onUseAt(event: PlayerInteractAtEntityEvent) {
+        if (controls.owns(event.player, event.rightClicked) && aimClick(event.player, event.hand == EquipmentSlot.HAND)) {
+            event.isCancelled = true
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
-        if (controls.owns(event.player, event.rightClicked)) return
+        if (controls.owns(event.player, event.rightClicked)) {
+            if (aimClick(event.player, event.hand == EquipmentSlot.HAND)) event.isCancelled = true
+            return
+        }
         if ((event.rightClicked !is Player || event.rightClicked.hasMetadata("NPC")) && yieldToWorld(event.player)) return
         val id = event.player.uniqueId
         if (!fair.blocksInput(id)) return
@@ -125,7 +165,10 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
-        if (controls.owns(event.player, event.attacked)) return
+        if (controls.owns(event.player, event.attacked)) {
+            if (aimClick(event.player, true)) event.isCancelled = true
+            return
+        }
         if (event.attacked.hasMetadata("NPC") && yieldToWorld(event.player)) return
         if (fair.blocksInput(event.player.uniqueId)) {
             event.isCancelled = true
@@ -140,10 +183,27 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         if (click(event.player)) event.isCancelled = true
     }
 
+    @EventHandler
+    fun onInput(event: PlayerInputEvent) {
+        if (!event.input.isJump || event.input.isSneak || event.player.currentInput.isJump) return
+        val player = event.player
+        val id = player.uniqueId
+        val ride = fair.owner(id) as? FairCatapult ?: return
+        if (ride.freeAim(id) && fair.eligible(player)) ride.click(player, "")
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onDismount(event: EntityDismountEvent) {
         val player = event.entity as? Player ?: return
-        if (!fair.isSeat(player.uniqueId, event.dismounted) || !event.isCancellable) return
+        val id = player.uniqueId
+        if (!fair.isSeat(id, event.dismounted)) return
+        if (!event.isCancellable) {
+            if (fair.owner(id) is FairCatapult) {
+                player.fallDistance = 0f
+                guardLanding(id)
+            }
+            return
+        }
         // A voluntary exit must first stop the mechanism. Never tear down a carrier from inside its dismount.
         event.isCancelled = true
         leaving += player.uniqueId
@@ -169,9 +229,28 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         recent[id] = now
     }
 
-    @EventHandler fun onQuit(event: PlayerQuitEvent) = fair.leave(event.player.uniqueId)
-    @EventHandler fun onWorld(event: PlayerChangedWorldEvent) = fair.leave(event.player.uniqueId)
-    @EventHandler fun onDeath(event: PlayerDeathEvent) = fair.leave(event.player.uniqueId)
+    private fun reset(id: UUID) {
+        fair.leave(id)
+        landing.remove(id)
+    }
+
+    // The listener cannot catch the first fall after logout or plugin shutdown.
+    // Only an unresolved, airborne emergency exit needs a vanilla effect that
+    // survives saving and has its own expiry. Normal landings never get it.
+    private fun finishLanding(player: Player) {
+        if ((landing.remove(player.uniqueId) ?: return) < now || player.isDead || player.isInsideVehicle) return
+        val feet = player.location
+        if (feet.isChunkLoaded && !feet.subtract(.0, .1, .0).block.isPassable) return
+        player.fallDistance = 0f
+        player.addPotionEffect(PotionEffect(PotionEffectType.SLOW_FALLING, 12 * 20, 0, false, false, false))
+    }
+
+    @EventHandler fun onQuit(event: PlayerQuitEvent) {
+        fair.leave(event.player.uniqueId)
+        finishLanding(event.player)
+    }
+    @EventHandler fun onWorld(event: PlayerChangedWorldEvent) = reset(event.player.uniqueId)
+    @EventHandler fun onDeath(event: PlayerDeathEvent) = reset(event.player.uniqueId)
 
     private fun clear(id: UUID) {
         hints.remove(id)
@@ -187,6 +266,7 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
     override fun close() {
         hints.clear()
         leaving.clear()
+        landing.keys.toList().forEach { id -> Bukkit.getPlayer(id)?.let(::finishLanding) }
         landing.clear()
         recent.clear()
         controls.close()

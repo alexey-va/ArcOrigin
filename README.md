@@ -88,11 +88,18 @@ leaving clears the piles, held props and flights.
 
 ## Spawn fair
 
-Set `fair.enabled` in the same Spawn module and supply ground anchors as
-`x,y,z,yaw` for `log`, `catapult`, `hay`, `tavern`, `goblin` and `privy`.
-Keep the launcher aimed down a clear corridor towards the hay, 10–17 blocks
-away. The goose uses the existing `relic` position. A missing fair section
-leaves the pillory running by itself.
+Set `fair.enabled` in the same Spawn module. Use `fair.acts: [catapult, tavern]`
+to run just those two scenes. An empty list parks all scenes. Older configs
+without the list still load all six. Only enabled scenes read their anchors
+(`x,y,z,yaw`). The goose uses the skeleton's `relic` position. The bank
+and its punishments continue to work when the fair is off.
+
+Aim `catapult` at `hay`. Old 10–17 block pitches keep their short arc.
+For a 50–100 block crossing the six-second flight gains height before
+passing the eaves and descends into the stack. Survey the whole curve,
+both exits and the loaded chunks before moving either endpoint. At Spawn
+the crossing runs from the meadow behind the inn over the square. The
+96-block crossing rises 50 blocks above the line from release to impact.
 
 * At the bank, hit the goose with a tomato while it carries the skull.
   Pick up the fallen skull and aim at a friend to pass it, or return it to
@@ -100,10 +107,13 @@ leaves the pillory running by itself.
 * Click a fish on either end of the log. When the bell rings, aim at your
   opponent and swing. Spectators can throw tomatoes from the front crate.
   Only a fish can knock a rider into the water.
-* Sit in the catapult bucket. A second player pulls the lever to launch you
-  into the hay. The red button on the outhouse likewise needs a friend.
-* Throw a mug from the tavern tray. If two guests break mugs within
-  eight seconds, the innkeeper chases them with a broom.
+* Sit in the bucket, then click again or press jump to fire yourself.
+  A friend can still pull the red lever. The outhouse has a separate
+  button for a second player.
+* Take a mug from the tray, aim and click to throw it. The mug stays in
+  hand while you aim in the room. Hit the innkeeper to make him wind up
+  and throw back. Step aside after the release to dodge. Two guests breaking
+  mugs within eight seconds can still start a broom chase.
 * Chase the goblin and click to catch him. He borrows a visual copy of the
   player's head and imitates their movements.
 
