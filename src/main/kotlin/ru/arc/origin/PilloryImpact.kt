@@ -66,8 +66,8 @@ internal class PilloryImpact(
         show("Плюх!", 0x79DEFF)
     }
 
-    fun mutter(line: String, at: Location) {
-        if (display == null && reading == 0) reply.say(line, at)
+    fun mutter(page: PilloryPage, at: Location) {
+        if (display == null && reading == 0) reply.say(page.text, at, page.ticks)
     }
 
     private fun show(line: String, color: Int) {

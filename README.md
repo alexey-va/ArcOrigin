@@ -79,10 +79,11 @@ display text only. The prop occupies no bay and never resolves a player account.
 Aim at its bones to make the skull move. It keeps the latest eight splats
 until 30 seconds pass without another hit. When someone is within ten blocks,
 the skeleton occasionally recites a passage from `relic-monologue`. Separate
-bubbles with `|` (up to six per passage, 23 characters each). An opening
+lines with `|` (up to six per passage, 23 characters each). Each bubble shows
+up to two lines for three seconds, or 2.3 seconds for a single line. An opening
 `«…»` marks an excerpt from his ex's letter. Its attribution stays visible
-through the closing bubble. Following bubbles are his own words. A hit takes
-priority and the interrupted line resumes after ten quiet seconds.
+through the closing bubble. His own words always start on a fresh bubble.
+A hit takes priority and the interrupted bubble replays in full after ten quiet seconds.
 Without `relic`, the last prisoner
 leaving clears the piles, held props and flights.
 

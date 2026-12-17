@@ -353,6 +353,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 every { world.getNearbyPlayers(feet, 10.0) } returns listOf(mockk<Player>())
                 val renderer = trackingPilloryRenderer(mutableSetOf())
                 val captions = mutableListOf<String>()
+                val bubbles = mutableListOf<String>()
                 val plain = PlainTextComponentSerializer.plainText()
                 val title = mockk<PacketTextDisplay>(relaxed = true)
                 every { title.text(any()) } answers { captions.add(plain.serialize(firstArg<Component>())); Unit }
@@ -360,16 +361,21 @@ class OriginPilloryVisualsTest : StringSpec({
                     if (captions.isEmpty()) {
                         captions += plain.serialize(secondArg<Component>())
                         title
-                    } else mockk<PacketTextDisplay>(relaxed = true)
+                    } else {
+                        bubbles += plain.serialize(secondArg<Component>())
+                        mockk<PacketTextDisplay>(relaxed = true)
+                    }
                 }
                 val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Бывшая и то нежнее!" },
-                    listOf(listOf("«Не собиралась", "ни в жёны»", "А я всё о ней."))) { _, _ -> "Хлюп!" }
+                    listOf(listOf("«Не собиралась", "ни в жёны»", "А я всё о ней.", "Уже и мозгов-то нет."))) { _, _ -> "Хлюп!" }
                 visuals.relic(feet, "addscoren")
                 val normal = captions.single()
                 val letter = "addscoren · из письма бывшей"
                 fun ticks(count: Int) = repeat(count) { visuals.tick() }
                 ticks(250)
                 captions shouldBe listOf(normal, letter)
+                bubbles shouldBe listOf(" «Не собиралась \n ни в жёны» ", "▼")
+                verify { title.transformation = match { it.translation.y == .89f } }
                 val prop = requireNotNull(visuals.relic)
                 prop.hit(PilloryThrow.MANURE, PilloryRelic.head(feet))
                 captions.last() shouldBe normal
@@ -377,12 +383,16 @@ class OriginPilloryVisualsTest : StringSpec({
                 captions.last() shouldBe normal
                 ticks(1)
                 captions.last() shouldBe letter
-                ticks(PILLORY_REPLY_TICKS - 1)
+                bubbles.takeLast(2) shouldBe bubbles.take(2)
+                ticks(59)
                 captions.last() shouldBe letter
                 ticks(1)
                 captions.last() shouldBe normal
-                ticks(54)
+                ticks(4)
+                bubbles.takeLast(2) shouldBe listOf(" А я всё о ней. \n Уже и мозгов-то нет. ", "▼")
                 captions shouldBe listOf(normal, letter, normal, letter, normal)
+                ticks(60)
+                verify { title.transformation = match { it.translation.y == .60f } }
                 visuals.close()
             }
         }

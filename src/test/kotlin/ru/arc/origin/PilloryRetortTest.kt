@@ -65,6 +65,22 @@ class PilloryRetortTest : StringSpec({
         }
     }
 
+    "a paired monologue stays readable until its own fade while a short answer keeps the original tempo" {
+        with(RetortStage(skeleton = true)) {
+            val page = PilloryPage("Я, дурак, до сих пор\nжду, что она напишет.", false)
+            bubble.say(page.text, mouth, page.ticks)
+            repeat(55) { bubble.tick() }
+            verify(exactly = 0) { body.remove() }
+            verify(exactly = 1) { body.textOpacity = any() }
+            repeat(4) { bubble.tick() }
+            verify { body.textOpacity = 32.toByte() }
+            verify { tail.textOpacity = 32.toByte() }
+            bubble.tick()
+            for (part in listOf(body, tail)) verify(exactly = 1) { part.remove() }
+            verify(exactly = 1) { world.playSound(mouth, Sound.ENTITY_SKELETON_AMBIENT, any<Float>(), any<Float>()) }
+        }
+    }
+
     "a stolen skull moves both parts of its two-line reply without replaying the voice" {
         with(RetortStage(skeleton = true)) {
             val moving = PilloryRetort(renderer, anchor, skeleton = true, reclining = false)

@@ -31,8 +31,10 @@ internal class PilloryRetort(
     private var tailX = -.10f
     private var age = 0
     private var voice = 0
+    private var lifetime = PILLORY_REPLY_TICKS
 
-    fun say(line: String, soundAt: Location) {
+    fun say(line: String, soundAt: Location, ticks: Int = PILLORY_REPLY_TICKS) {
+        lifetime = ticks
         val lines = line.lines()
         val text = Component.text(lines.joinToString("\n") { " $it " }, ink, TextDecoration.BOLD)
         // TextDisplay adds a pixel on either side. At 40 px/block, 148 px leaves room between stations.
@@ -82,13 +84,13 @@ internal class PilloryRetort(
         when (++age) {
             1 -> pose(3, 1f)
             4 -> pose(3, .96f)
-            in 42..45 -> {
+            in (lifetime - 4) until lifetime -> {
                 // Vanilla interpolates text opacity as a signed byte (-1 to 32), unlike the paper's ARGB.
-                val step = age - 41
+                val step = age - (lifetime - 5)
                 pose(0, .96f - .065f * step)
                 alpha(255 - 223 * step / 4)
             }
-            PILLORY_REPLY_TICKS -> close()
+            lifetime -> close()
         }
     }
 

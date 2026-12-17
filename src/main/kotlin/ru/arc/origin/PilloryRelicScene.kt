@@ -65,11 +65,13 @@ internal class PilloryRelicScene(
 
     private fun render() = scene.show(PilloryRelic.frame(at, age, marks, withSkull = !headAway))
 
-    private fun showSource(quoting: Boolean) {
+    private fun showSource(quoting: Boolean, twoLines: Boolean) {
         val display = title ?: return
         display.text(if (quoting) attribution else nameplate)
         val size = if (quoting) attributionSize else 1.14f
-        display.transformation = Transformation(Vector3f(0f, .60f, 0f), Quaternionf(), Vector3f(size), Quaternionf())
+        // TextDisplay grows upwards. A second row at maximum scale adds 10 * 1.16 / 40 blocks.
+        val lift = if (twoLines) .89f else .60f
+        display.transformation = Transformation(Vector3f(0f, lift, 0f), Quaternionf(), Vector3f(size), Quaternionf())
     }
 
     fun open(name: String) {
@@ -131,57 +133,70 @@ internal class PilloryRelicScene(
     }
 }
 
-/** Play one passage at a time. The same ticker owns hit reactions, so there is no queued callback after close. */
+internal data class PilloryPage(val text: String, val quoted: Boolean) {
+    val twoLines = '\n' in text
+    val ticks = if (twoLines) 60 else PILLORY_REPLY_TICKS
+}
+
+// A quote can end on an odd line. Start the skeleton's aside on fresh paper.
+internal fun pilloryPages(lines: List<String>): List<PilloryPage> {
+    val split = if (lines.firstOrNull()?.startsWith('«') == true) lines.indexOfFirst { it.endsWith('»') } + 1 else 0
+    fun pages(part: List<String>, quoted: Boolean) = part.chunked(2) { PilloryPage(it.joinToString("\n"), quoted) }
+    return pages(lines.take(split), true) + pages(lines.drop(split), false)
+}
+
+/** The same ticker owns hit reactions, so there is no queued callback after close. */
 internal class PilloryMonologue(
-    private val episodes: List<List<String>>,
-    private val showSource: (Boolean) -> Unit = {},
+    episodes: List<List<String>>,
+    private val showSource: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
-    // Only an opening quotation belongs to the letter. A following aside is the skeleton speaking.
-    private val quoteEnds = episodes.map { lines ->
-        if (lines.firstOrNull()?.startsWith('«') == true) lines.indexOfFirst { it.endsWith('»') } else -1
-    }
+    private val passages = episodes.filter { it.isNotEmpty() }.map(::pilloryPages)
     private var quoting = false
-        set(value) {
-            if (field == value) return
-            field = value
-            showSource(value)
-        }
+    private var raised = false
     private var episode = 0
     private var page = 0
     private var wait = 20 * 10
     private var speaking = 0
 
-    fun interrupt() {
-        quoting = false
-        if (speaking > 0) {
-            speaking = 0
-            wait = 20 * 10
-        } else {
-            wait = maxOf(wait, 20 * 10)
-        }
+    // Hold the heading still across the four-tick pause between similar pages.
+    private fun caption(next: PilloryPage? = null) {
+        val quoted = next?.quoted == true
+        val tall = next?.twoLines == true
+        if (quoted == quoting && tall == raised) return
+        quoting = quoted
+        raised = tall
+        showSource(quoted, tall)
     }
 
-    inline fun tick(nearby: () -> Boolean): String? {
-        // Advance only after the bubble finishes, so an interrupted last line can also be replayed.
+    fun interrupt() {
+        caption()
+        wait = if (speaking > 0) 20 * 10 else maxOf(wait, 20 * 10)
+        speaking = 0
+    }
+
+    inline fun tick(nearby: () -> Boolean): PilloryPage? {
+        // Only commit a page after its bubble finishes. An interrupted page replays in full.
         if (speaking > 0 && --speaking == 0) {
-            if (page == quoteEnds[episode]) quoting = false
-            if (++page == episodes[episode].size) {
+            val passage = passages[episode]
+            caption(passage.getOrNull(++page))
+            if (page == passage.size) {
                 page = 0
-                episode = (episode + 1) % episodes.size
+                episode = (episode + 1) % passages.size
             }
         }
-        if (episodes.isEmpty() || --wait > 0) return null
+        if (passages.isEmpty() || --wait > 0) return null
         if (!nearby()) {
-            quoting = false
+            caption()
             episode = 0
             page = 0
             wait = 20 * 5
             return null
         }
-        val passage = episodes[episode]
-        quoting = page <= quoteEnds[episode]
-        speaking = PILLORY_REPLY_TICKS
-        wait = if (page == passage.lastIndex) (35..55).random() * 20 else 50
-        return passage[page]
+        val passage = passages[episode]
+        val next = passage[page]
+        caption(next)
+        speaking = next.ticks
+        wait = if (page == passage.lastIndex) (35..55).random() * 20 else speaking + 4
+        return next
     }
 }

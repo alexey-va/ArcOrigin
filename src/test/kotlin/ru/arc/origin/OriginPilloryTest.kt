@@ -819,6 +819,15 @@ class OriginPilloryTest : StringSpec({
             f.settings.relicName shouldBe "addscoren"
             val story = f.settings.monologue
             story.size shouldBe 18
+            val pages = story.map(::pilloryPages)
+            pages.sumOf { it.size } shouldBe 44
+            pages.flatten().all { it.twoLines && it.text.lines().size == 2 } shouldBe true
+            pages.map { group -> group.flatMap { it.text.lines() } } shouldBe story
+            pages.first() shouldBe listOf(
+                PilloryPage("«Я не знаю,\nпоймёшь ли ты меня,", true),
+                PilloryPage("услышишь ли,\nно серьёзно…»", true),
+                PilloryPage("Я, дурак, до сих пор\nжду, что она напишет.", false),
+            )
             val excerpts = story.map { it.joinToString(" ") }
             excerpts.all { it.startsWith('«') && it.count { c -> c == '»' } == 1 } shouldBe true
             excerpts.first() shouldBe "«Я не знаю, поймёшь ли ты меня, услышишь ли, но серьёзно…» " +

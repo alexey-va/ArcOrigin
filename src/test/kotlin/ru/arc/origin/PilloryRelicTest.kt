@@ -12,41 +12,56 @@ class PilloryRelicTest : StringSpec({
     val relic = PilloryRelic
     val zero = Location(null, .0, .0, .0)
 
-    "the story needs an audience, lets hits finish, and leaves quiet gaps between passages" {
-        val story = PilloryMonologue(listOf(listOf("Я не знаю,", "поймёшь ли ты меня,"), listOf("услышишь ли...")))
+    "each pair shares a bubble and an odd quotation never borrows the skeleton's voice" {
+        pilloryPages(listOf("«Я не знаю,", "поймёшь ли ты меня,", "услышишь ли…»", "А я всё о ней.", "Уже и мозгов-то нет.")) shouldBe listOf(
+            PilloryPage("«Я не знаю,\nпоймёшь ли ты меня,", true),
+            PilloryPage("услышишь ли…»", true),
+            PilloryPage("А я всё о ней.\nУже и мозгов-то нет.", false),
+        )
+        pilloryPages(listOf("Где мои кости?")) shouldBe listOf(PilloryPage("Где мои кости?", false))
+    }
+
+    "the story needs an audience, replays a full interrupted pair and keeps quiet gaps" {
+        val story = PilloryMonologue(listOf(listOf("Я не знаю,", "поймёшь ли ты меня,", "услышишь ли..."), listOf("Конец.")))
+        val pair = PilloryPage("Я не знаю,\nпоймёшь ли ты меня,", false)
+        val last = PilloryPage("услышишь ли...", false)
         repeat(200) { story.tick { false } shouldBe null }
         fun quiet(ticks: Int) = repeat(ticks) { story.tick { true } shouldBe null }
         quiet(99)
-        story.tick { true } shouldBe "Я не знаю,"
+        story.tick { true } shouldBe pair
+        quiet(55)
         story.interrupt()
         quiet(199)
-        story.tick { true } shouldBe "Я не знаю,"
-        quiet(49)
-        story.tick { true } shouldBe "поймёшь ли ты меня,"
+        story.tick { true } shouldBe pair
+        quiet(63)
+        story.tick { true } shouldBe last
         story.interrupt()
         quiet(199)
-        story.tick { true } shouldBe "поймёшь ли ты меня,"
+        story.tick { true } shouldBe last
         quiet(52)
         story.interrupt()
         quiet(647)
-        (1..401).mapNotNull { story.tick { true } } shouldBe listOf("услышишь ли...")
+        (1..401).mapNotNull { story.tick { true }?.text } shouldBe listOf("Конец.")
         repeat(1200) { story.tick { false } shouldBe null }
-        (1..100).firstNotNullOf { story.tick { true } } shouldBe "Я не знаю,"
+        (1..100).firstNotNullOf { story.tick { true } } shouldBe pair
         PilloryMonologue(emptyList()).tick { error("Disabled speech queried the world") } shouldBe null
     }
 
-    "an audience leaving between pages clears the byline and plain speech never adopts it" {
-        val changes = mutableListOf<Boolean>()
-        val story = PilloryMonologue(listOf(listOf("«Первая", "вторая»")), changes::add)
+    "leaving between pairs lowers the heading and resets the passage" {
+        val changes = mutableListOf<Pair<Boolean, Boolean>>()
+        val story = PilloryMonologue(listOf(listOf("«Первая", "вторая", "третья", "четвёртая»"))) { quote, raised ->
+            changes.add(quote to raised)
+        }
         repeat(200) { story.tick { true } }
-        changes shouldBe listOf(true)
-        repeat(50) { story.tick { false } }
-        changes shouldBe listOf(true, false)
-        repeat(100) { story.tick { true } }
-        changes.last() shouldBe true
+        changes shouldBe listOf(true to true)
+        repeat(64) { story.tick { false } }
+        changes shouldBe listOf(true to true, false to false)
+        repeat(99) { story.tick { true } shouldBe null }
+        story.tick { true }?.text shouldBe "«Первая\nвторая"
+        changes.last() shouldBe (true to true)
         story.interrupt()
-        changes.last() shouldBe false
-        val ordinary = PilloryMonologue(listOf(listOf("Где мои кости?"), listOf("Да ну их!"))) {
+        changes.last() shouldBe (false to false)
+        val ordinary = PilloryMonologue(listOf(listOf("Где мои кости?"), listOf("Да ну их!"))) { _, _ ->
             error("ordinary line changed the attribution")
         }
         repeat(1400) { ordinary.tick { true } }
