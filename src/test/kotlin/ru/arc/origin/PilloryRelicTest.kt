@@ -35,6 +35,23 @@ class PilloryRelicTest : StringSpec({
         PilloryMonologue(emptyList()).tick { error("Disabled speech queried the world") } shouldBe null
     }
 
+    "an audience leaving between pages clears the byline and plain speech never adopts it" {
+        val changes = mutableListOf<Boolean>()
+        val story = PilloryMonologue(listOf(listOf("«Первая", "вторая»")), changes::add)
+        repeat(200) { story.tick { true } }
+        changes shouldBe listOf(true)
+        repeat(50) { story.tick { false } }
+        changes shouldBe listOf(true, false)
+        repeat(100) { story.tick { true } }
+        changes.last() shouldBe true
+        story.interrupt()
+        changes.last() shouldBe false
+        val ordinary = PilloryMonologue(listOf(listOf("Где мои кости?"), listOf("Да ну их!"))) {
+            error("ordinary line changed the attribution")
+        }
+        repeat(1400) { ordinary.tick { true } }
+    }
+
     "the face, ribs and both feet accept a throw at range, with clear air over and between the legs" {
         for (yaw in listOf(-90f, 0f, 90f, 180f, 38f)) {
             val feet = Location(null, -24.38, 67.0, -4.18, yaw, 0f)

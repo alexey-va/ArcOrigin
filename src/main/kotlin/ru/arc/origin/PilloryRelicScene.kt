@@ -11,6 +11,7 @@ import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.DialogTextLayout
 
 /** A packet-only prop. It has no player, chair, sentence or persistent state. */
 internal class PilloryRelicScene(
@@ -21,7 +22,10 @@ internal class PilloryRelicScene(
 ) : AutoCloseable {
     private val scene = OriginJobScene(renderer, requireNotNull(at.world), frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
     private val marks = ArrayDeque<PilloryThrow>()
-    private val story = PilloryMonologue(monologue)
+    private val story = PilloryMonologue(monologue, ::showSource)
+    private var nameplate: Component = Component.empty()
+    private var attribution: Component = Component.empty()
+    private var attributionSize = 1.14f
     private var title: PacketTextDisplay? = null
     private var age = -1
     private var recall: (() -> Unit)? = null
@@ -61,15 +65,25 @@ internal class PilloryRelicScene(
 
     private fun render() = scene.show(PilloryRelic.frame(at, age, marks, withSkull = !headAway))
 
+    private fun showSource(quoting: Boolean) {
+        val display = title ?: return
+        display.text(if (quoting) attribution else nameplate)
+        val size = if (quoting) attributionSize else 1.14f
+        display.transformation = Transformation(Vector3f(0f, .60f, 0f), Quaternionf(), Vector3f(size), Quaternionf())
+    }
+
     fun open(name: String) {
         render()
         val gold = TextColor.color(0xFFC868)
-        val label = Component.text("☠ ", gold)
-            .append(Component.text(name, TextColor.color(0xFFEAC3), TextDecoration.BOLD))
-            .append(Component.text(" ∞", gold))
-        val display = renderer.spawnText(relicImpactAnchor(at), label)
+        val actor = Component.text(name, TextColor.color(0xFFEAC3), TextDecoration.BOLD)
+        nameplate = Component.text("☠ ", gold).append(actor).append(Component.text(" ∞", gold))
+        attribution = Component.empty().append(actor).append(Component.text(" · из письма бывшей", gold))
+        val width = DialogTextLayout.naturalWidth(attribution) ?: 200
+        attributionSize = minOf(1.14f, 160f / (width + 2))
+        val display = renderer.spawnText(relicImpactAnchor(at), nameplate)
         title = display
         display.apply {
+            lineWidth = 512
             billboard = Display.Billboard.CENTER
             isShadowed = true
             backgroundColor = Color.fromARGB(148, 25, 16, 11)
@@ -118,13 +132,27 @@ internal class PilloryRelicScene(
 }
 
 /** Play one passage at a time. The same ticker owns hit reactions, so there is no queued callback after close. */
-internal class PilloryMonologue(private val episodes: List<List<String>>) {
+internal class PilloryMonologue(
+    private val episodes: List<List<String>>,
+    private val showSource: (Boolean) -> Unit = {},
+) {
+    // Only an opening quotation belongs to the letter. A following aside is the skeleton speaking.
+    private val quoteEnds = episodes.map { lines ->
+        if (lines.firstOrNull()?.startsWith('«') == true) lines.indexOfFirst { it.endsWith('»') } else -1
+    }
+    private var quoting = false
+        set(value) {
+            if (field == value) return
+            field = value
+            showSource(value)
+        }
     private var episode = 0
     private var page = 0
     private var wait = 20 * 10
     private var speaking = 0
 
     fun interrupt() {
+        quoting = false
         if (speaking > 0) {
             speaking = 0
             wait = 20 * 10
@@ -135,18 +163,23 @@ internal class PilloryMonologue(private val episodes: List<List<String>>) {
 
     inline fun tick(nearby: () -> Boolean): String? {
         // Advance only after the bubble finishes, so an interrupted last line can also be replayed.
-        if (speaking > 0 && --speaking == 0 && ++page == episodes[episode].size) {
-            page = 0
-            episode = (episode + 1) % episodes.size
+        if (speaking > 0 && --speaking == 0) {
+            if (page == quoteEnds[episode]) quoting = false
+            if (++page == episodes[episode].size) {
+                page = 0
+                episode = (episode + 1) % episodes.size
+            }
         }
         if (episodes.isEmpty() || --wait > 0) return null
         if (!nearby()) {
+            quoting = false
             episode = 0
             page = 0
             wait = 20 * 5
             return null
         }
         val passage = episodes[episode]
+        quoting = page <= quoteEnds[episode]
         speaking = PILLORY_REPLY_TICKS
         wait = if (page == passage.lastIndex) (35..55).random() * 20 else 50
         return passage[page]

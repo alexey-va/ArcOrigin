@@ -78,7 +78,10 @@ beside the stage available even when all seats are empty. `relic-name` is
 display text only. The prop occupies no bay and never resolves a player account.
 Aim at its bones to make the skull move. It keeps the latest eight splats
 until 30 seconds pass without another hit. When someone is within ten blocks,
-the skeleton occasionally recites a passage from `relic-monologue`. A hit takes
+the skeleton occasionally recites a passage from `relic-monologue`. Separate
+bubbles with `|` (up to six per passage, 23 characters each). An opening
+`«…»` marks an excerpt from his ex's letter. Its attribution stays visible
+through the closing bubble. Following bubbles are his own words. A hit takes
 priority and the interrupted line resumes after ten quiet seconds.
 Without `relic`, the last prisoner
 leaving clears the piles, held props and flights.

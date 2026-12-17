@@ -345,6 +345,49 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "the letter is attributed on every page, but never on the hit or his own reply" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use {
+                val world = mockk<World>(relaxed = true)
+                val feet = Location(world, -24.38, 67.0, -4.18, -90f, 0f)
+                every { world.getNearbyPlayers(feet, 10.0) } returns listOf(mockk<Player>())
+                val renderer = trackingPilloryRenderer(mutableSetOf())
+                val captions = mutableListOf<String>()
+                val plain = PlainTextComponentSerializer.plainText()
+                val title = mockk<PacketTextDisplay>(relaxed = true)
+                every { title.text(any()) } answers { captions.add(plain.serialize(firstArg<Component>())); Unit }
+                every { renderer.spawnText(any(), any()) } answers {
+                    if (captions.isEmpty()) {
+                        captions += plain.serialize(secondArg<Component>())
+                        title
+                    } else mockk<PacketTextDisplay>(relaxed = true)
+                }
+                val visuals = OriginPilloryVisuals(renderer, { _, _ -> "Бывшая и то нежнее!" },
+                    listOf(listOf("«Не собиралась", "ни в жёны»", "А я кольцо купил."))) { _, _ -> "Хлюп!" }
+                visuals.relic(feet, "addscoren")
+                val normal = captions.single()
+                val letter = "addscoren · из письма бывшей"
+                fun ticks(count: Int) = repeat(count) { visuals.tick() }
+                ticks(250)
+                captions shouldBe listOf(normal, letter)
+                val prop = requireNotNull(visuals.relic)
+                prop.hit(PilloryThrow.MANURE, PilloryRelic.head(feet))
+                captions.last() shouldBe normal
+                ticks(199)
+                captions.last() shouldBe normal
+                ticks(1)
+                captions.last() shouldBe letter
+                ticks(PILLORY_REPLY_TICKS - 1)
+                captions.last() shouldBe letter
+                ticks(1)
+                captions.last() shouldBe normal
+                ticks(54)
+                captions shouldBe listOf(normal, letter, normal, letter, normal)
+                visuals.close()
+            }
+        }
+    }
+
     "the first prisoner silences the relic until the last leaves, even mid-story or mid-hit" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use {

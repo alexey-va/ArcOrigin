@@ -819,8 +819,13 @@ class OriginPilloryTest : StringSpec({
             f.settings.relicName shouldBe "addscoren"
             val story = f.settings.monologue
             story.size shouldBe 18
-            story.first().joinToString(" ") shouldBe "Я не знаю, поймёшь ли ты меня, услышишь ли, но серьёзно..."
-            story.last().last() shouldBe "что мне, что тебе."
+            val excerpts = story.map { it.joinToString(" ") }
+            excerpts.all { it.startsWith('«') && it.count { c -> c == '»' } == 1 } shouldBe true
+            excerpts.first() shouldBe "«Я не знаю, поймёшь ли ты меня, услышишь ли, но серьёзно…» " +
+                "Я, дурак, до сих пор жду, что она напишет."
+            excerpts[2] shouldContain "и не видела, не собиралась ни в девушки тебе, ни в жёны»"
+            excerpts.count { !it.endsWith('»') } shouldBe 3
+            story.last().last() shouldBe "что мне, что тебе»"
             val head = PilloryRelic.head(feet)
             verify(exactly = 1) { f.visuals.relic(feet, "addscoren") }
             verify(exactly = 1) { f.visuals.supplies(any(), any()) }
