@@ -12,11 +12,14 @@ class OriginCompletionTest : StringSpec({
         val player = mockk<Player>()
         every { player.hasPermission(any<String>()) } returns false
         OriginPortalsSubCommand.tabComplete(player, arrayOf("")) shouldBe listOf("enter")
-        OriginPortalsSubCommand.tabComplete(player, arrayOf("enter", "sl")) shouldBe listOf("slimefun")
+        OriginPortalsSubCommand.tabComplete(player, arrayOf("enter", "")) shouldBe listOf("islands")
+        OriginPortalsSubCommand.tabComplete(player, arrayOf("enter", "sl")) shouldBe emptyList()
         OriginPortalsSubCommand.tabComplete(player, arrayOf("move", "")) shouldBe emptyList()
         every { player.hasPermission("arc.origin.portals.admin") } returns true
         OriginPortalsSubCommand.tabComplete(player, arrayOf("m")) shouldBe listOf("move")
         OriginPortalsSubCommand.tabComplete(player, arrayOf("move", "sur")) shouldBe listOf("survival")
+        OriginPortalsSubCommand.tabComplete(player, arrayOf("move", "is")) shouldBe listOf("islands")
+        OriginPortalsSubCommand.tabComplete(player, arrayOf("move", "sl")) shouldBe emptyList()
     }
 
     "brewery choices require the order action and stop at its terminal argument" {

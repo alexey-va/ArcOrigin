@@ -1,6 +1,6 @@
 origin-slimefun-workshop:
-  # Spawn-owned decorative stations; no Slimefun recipe, reward or inventory mutation.
-  enabled: true
+  # Retired scenery. Keep the former placements for rollback only.
+  enabled: false
   world: rc_origin_spawn
   audience-range: 28.0
   timing:

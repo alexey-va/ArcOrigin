@@ -234,8 +234,7 @@ open class ArcOriginPlugin : JavaPlugin() {
         OriginMenus.initialize(this)
         ModuleRegistry.registerAll(
             OriginSpawnModule, OriginPortalsModule, OriginWorkshopTablesModule, OriginDiningModule,
-            OriginAmbientScenesModule, OriginFurnitureWorkshopModule, OriginWorkshopGame, OriginSlimefunWorkshopModule,
-            OriginSlimefunTerminalModule,
+            OriginAmbientScenesModule, OriginFurnitureWorkshopModule, OriginWorkshopGame, OriginSlimefunTerminalModule,
             OriginTrainingDummyModule, OriginMountYardModule, OriginOddJobsModule, OriginCharmsModule,
             OriginGuildModule, OriginJobDesks, OriginPilloryModule,
         )
@@ -279,7 +278,6 @@ open class ArcOriginPlugin : JavaPlugin() {
             "modules/origin-workshop-game.yml",
             "modules/origin-workshop-tables.yml",
             "modules/origin-furniture-workshop.yml",
-            "modules/origin-slimefun-workshop.yml",
             "modules/origin-slimefun-terminal.yml",
         )
         resources.forEach { resource ->

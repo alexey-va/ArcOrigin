@@ -127,8 +127,8 @@ internal enum class OriginPortalId(
         central = false,
         defaultWorld = "rc_origin_spawn",
         defaultStyle = OriginPortalStyle.ORIGIN,
-        defaultCommand = "arc originportals enter slimefun",
-        defaultLabel = "Слаймфан",
+        defaultCommand = "arc originportals enter islands",
+        defaultLabel = "Острова",
         // Disabled by default; the anchor is the floor-level entry point.
         defaultX = -17.5,
         defaultY = 72.0,
@@ -212,6 +212,13 @@ internal enum class OriginPortalId(
     ),
     ;
 
+    // Retain the saved anchor and proxy route while advertising only the public name.
+    val commandKey: String
+        get() = if (this == SLIMEFUN) "islands" else key
+
+    fun matchesCommandKey(raw: String?): Boolean =
+        commandKey.equals(raw, ignoreCase = true) || key.equals(raw, ignoreCase = true)
+
     val usesFixedTwoSidedLabels: Boolean
         get() = central || feetAnchored
 
@@ -223,7 +230,7 @@ internal enum class OriginPortalId(
 
     companion object {
         fun parse(raw: String?): OriginPortalId? =
-            entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) }
+            entries.firstOrNull { it.matchesCommandKey(raw?.trim()) }
     }
 }
 
@@ -760,7 +767,7 @@ object OriginPortalsModule : PluginModule, Listener {
 
     /**
      * CMI and other command-based portal integrations can dispatch automatic routes independently
-     * of [onMove]. Keep their administrator bypass while allowing an explicit Slimefun entry.
+     * of [onMove]. Keep their administrator bypass while allowing explicit island entry.
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPortalCommand(event: PlayerCommandPreprocessEvent) {
@@ -865,7 +872,7 @@ object OriginPortalsModule : PluginModule, Listener {
             transfers.finish(player.uniqueId, attempt.token)
             return OriginPortalEnterResult.TRANSFER_UNAVAILABLE
         }
-        player.sendMessage(TextUtils.mm("<white></white> <green>Запрос на переход на сервер <white>Слаймфан<green> отправлен. Проверяю соединение…"))
+        player.sendMessage(TextUtils.mm("<white></white> <green>Подключаю к серверу <white>«Острова»<green>…"))
         transferTasks.runLater(TRANSFER_TIMEOUT_TICKS) {
             if (!transfers.finish(player.uniqueId, attempt.token)) return@runLater
             val currentPlayer = Bukkit.getPlayer(player.uniqueId) ?: return@runLater

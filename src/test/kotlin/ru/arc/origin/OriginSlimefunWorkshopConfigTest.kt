@@ -24,11 +24,18 @@ class OriginSlimefunWorkshopConfigTest : FreeSpec({
             val source = requireNotNull(OriginSlimefunWorkshopConfigTest::class.java.classLoader.getResourceAsStream("modules/origin-slimefun-workshop.yml"))
                 .bufferedReader().use { it.readText() }
             Files.writeString(file, source)
+            val retired = SlimefunWorkshopSettings.load(path)
+            retired.enabled shouldBe false
+            retired.stations shouldBe emptyList()
+
+            val historicalConfig = source.replace("enabled: false", "enabled: true")
+            Files.writeString(file, historicalConfig)
+            ConfigManager.reloadAll()
             val before = SlimefunWorkshopSettings.load(path)
             before.enabled shouldBe true
             before.stations.map { it.npcId } shouldBe listOf(462, 463)
             before.stations.map { it.z } shouldBe listOf(-43.55, -60.65)
-            Files.writeString(file, source.replace("load-ticks: 70", "load-ticks: 90").replace("x: -10.5", "x: -11.5"))
+            Files.writeString(file, historicalConfig.replace("load-ticks: 70", "load-ticks: 90").replace("x: -10.5", "x: -11.5"))
             ConfigManager.reloadAll()
             val after = SlimefunWorkshopSettings.load(path)
             before.timing.load shouldBe 70

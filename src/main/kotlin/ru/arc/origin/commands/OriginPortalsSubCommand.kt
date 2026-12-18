@@ -11,7 +11,7 @@ import java.util.Locale
 
 /** `/arc originportals move <portal>` is administrative; the explicit enter action is public. */
 object OriginPortalsSubCommand : OriginCommandHandler {
-    const val USAGE = "/arc originportals <enter slimefun|move <survival|mining|vanilla|gallery_exit|slimefun|furniture_entry|adventure_guild|casino|farm|mine|lumbermill>>"
+    const val USAGE = "/arc originportals <enter islands|move <survival|mining|vanilla|gallery_exit|islands|furniture_entry|adventure_guild|casino|farm|mine|lumbermill>>"
 
     override fun execute(sender: CommandSender, args: Array<String>): Boolean {
         val player = sender as? Player ?: run {
@@ -21,20 +21,20 @@ object OriginPortalsSubCommand : OriginCommandHandler {
         if (args.size == 2 && args[0].equals("enter", ignoreCase = true)) {
             val id = OriginPortalId.parse(args[1])
             if (id != OriginPortalId.SLIMEFUN) {
-                sender.sendMessage(TextUtils.mm("<white></white> <red>Доступен только вход в портал Слаймфан."))
+                sender.sendMessage(TextUtils.mm("<white></white> <red>Эта команда открывает только портал «Острова»."))
                 return true
             }
             val result = OriginPortalsModule.enter(id, player)
             when (result) {
                 OriginPortalEnterResult.REQUESTED -> Unit
                 OriginPortalEnterResult.PORTAL_DISABLED -> sender.sendMessage(
-                    TextUtils.mm("<white></white> <red>Портал Слаймфан пока закрыт."),
+                    TextUtils.mm("<white></white> <red>Портал «Острова» пока закрыт."),
                 )
                 OriginPortalEnterResult.WRONG_WORLD -> sender.sendMessage(
-                    TextUtils.mm("<white></white> <red>Войти в Слаймфан можно только из зала Origin."),
+                    TextUtils.mm("<white></white> <red>Перейти на острова можно только из зала Origin."),
                 )
                 OriginPortalEnterResult.TOO_FAR -> sender.sendMessage(
-                    TextUtils.mm("<white></white> <red>Подойдите ближе к порталу Слаймфан."),
+                    TextUtils.mm("<white></white> <red>Подойдите ближе к порталу «Острова»."),
                 )
                 OriginPortalEnterResult.ALREADY_PENDING -> sender.sendMessage(
                     TextUtils.mm("<white></white> <yellow>Запрос перехода уже выполняется."),
@@ -73,7 +73,7 @@ object OriginPortalsSubCommand : OriginCommandHandler {
         val yaw = originPortalMoveYaw(id, location.yaw)
         sender.sendMessage(
             TextUtils.mm(
-                "<green>Портал <white>${id.key}<green> перемещён на <white>%.3f %.3f %.3f <green>(yaw %.1f).".format(Locale.ROOT,
+                "<green>Портал <white>${id.commandKey}<green> перемещён на <white>%.3f %.3f %.3f <green>(yaw %.1f).".format(Locale.ROOT,
                     location.x,
                     location.y,
                     location.z,
@@ -94,8 +94,8 @@ object OriginPortalsSubCommand : OriginCommandHandler {
             }.originTabComplete(args[0])
             2 -> when {
                 args[0].equals("move", ignoreCase = true) && sender.hasPermission(ADMIN_PERMISSION) ->
-                    OriginPortalId.entries.map { it.key }.originTabComplete(args[1])
-                args[0].equals("enter", ignoreCase = true) -> listOf(OriginPortalId.SLIMEFUN.key).originTabComplete(args[1])
+                    OriginPortalId.entries.map { it.commandKey }.originTabComplete(args[1])
+                args[0].equals("enter", ignoreCase = true) -> listOf(OriginPortalId.SLIMEFUN.commandKey).originTabComplete(args[1])
                 else -> emptyList()
             }
             else -> emptyList()
@@ -103,7 +103,7 @@ object OriginPortalsSubCommand : OriginCommandHandler {
 
     fun isPublicAction(args: Array<String>): Boolean =
         args.size == 2 && args[0].equals("enter", ignoreCase = true) &&
-            args[1].equals(OriginPortalId.SLIMEFUN.key, ignoreCase = true)
+            OriginPortalId.SLIMEFUN.matchesCommandKey(args[1])
 
     private const val ADMIN_PERMISSION = "arc.origin.portals.admin"
 }

@@ -129,7 +129,8 @@ class OriginPortalsModuleTest : FreeSpec({
             slimefun.entryDepth shouldBe 0.65
             slimefun.verticalOffset shouldBe 1.4
             (kotlin.math.abs(originPortalDisplayCenter(slimefun, mockk()).y - 73.4) < 1e-9).shouldBeTrue()
-            slimefun.command shouldBe "arc originportals enter slimefun"
+            slimefun.command shouldBe "arc originportals enter islands"
+            slimefun.label shouldBe "Острова"
             slimefun.particleRadius shouldBe 1.25
             slimefun.particleHeight shouldBe 2.8
             slimefun.pulseAmplitude shouldBe 0f
@@ -496,7 +497,7 @@ class OriginPortalsModuleTest : FreeSpec({
             val event = PlayerMoveEvent(player, anchor.center(world).add(20.0, 0.0, 0.0), anchor.center(world))
             OriginPortalsModule.handleMove(event, config)
             OriginPortalsModule.handleMove(event, config)
-            effects shouldContainExactly listOf(" Вы вошли в портал «Слаймфан».", "transfer")
+            effects shouldContainExactly listOf(" Вы вошли в портал «Острова».", "transfer")
         } finally {
             OriginPortalsModule.onQuit(PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED))
             unmockkObject(OriginServices)
@@ -783,6 +784,11 @@ class OriginPortalsModuleTest : FreeSpec({
     }
 
     "public Slimefun entry is narrowly permission-bypassed and transfers are cooldown fenced" {
+        OriginPortalId.parse("ISLANDS") shouldBe OriginPortalId.SLIMEFUN
+        OriginPortalId.parse("slimefun") shouldBe OriginPortalId.SLIMEFUN
+        OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "islands")).shouldBeTrue()
+        OriginPortalsSubCommand.isPublicAction(arrayOf("move", "islands")).shouldBeFalse()
+        OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "islands", "extra")).shouldBeFalse()
         OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "slimefun")).shouldBeTrue()
         OriginPortalsSubCommand.isPublicAction(arrayOf("ENTER", "SLIMEFUN")).shouldBeTrue()
         OriginPortalsSubCommand.isPublicAction(arrayOf("move", "slimefun")).shouldBeFalse()

@@ -67,14 +67,14 @@ class OriginSlimefunTerminalTest : FreeSpec({
         withTerminalConfig { path ->
             val file = path.resolve("modules/origin-slimefun-terminal.yml")
             val before = SlimefunTerminalSettings.load(path)
-            PlainTextComponentSerializer.plainText().serialize(before.line("screen")) shouldBe "СЛАЙМФАН\nПКМ"
+            PlainTextComponentSerializer.plainText().serialize(before.line("screen")) shouldBe "ОСТРОВА\nПКМ"
             Files.writeString(file, Files.readString(file).replace("x: -17.25", "x: -16.25")
-                .replace("Войти в Слаймфан", "Открыть Слаймфан"))
+                .replace("Перейти на острова", "Открыть острова"))
             ConfigManager.reloadAll()
             val after = SlimefunTerminalSettings.load(path)
             before.x shouldBe -17.25
             after.x shouldBe -16.25
-            PlainTextComponentSerializer.plainText().serialize(after.line("enter")) shouldBe "Открыть Слаймфан"
+            PlainTextComponentSerializer.plainText().serialize(after.line("enter")) shouldBe "Открыть острова"
         }
     }
 
@@ -83,7 +83,7 @@ class OriginSlimefunTerminalTest : FreeSpec({
             var calls = 0
             val screen = slimefunTerminalDialog(SlimefunTerminalSettings.load(path)) { calls++ }
             SlimefunTerminalPreviewExport.exportDialog(screen)
-            screen.buttons.single().id.value shouldBe "enter_slimefun"
+            screen.buttons.single().id.value shouldBe "enter_islands"
             screen.buttons.single().closeDialogBeforeAction shouldBe true
             screen.buttons.single().onClick.handle(mockk())
             calls shouldBe 1

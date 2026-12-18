@@ -100,14 +100,14 @@ internal fun slimefunTerminalParts(): List<SlimefunTerminalPart> = listOf(
 
 internal fun slimefunTerminalDialog(settings: SlimefunTerminalSettings, enter: () -> Unit): PaperDialogScreen =
     PaperDialogScreen(
-        id = "origin.slimefun-terminal", title = settings.line("title"),
+        id = "origin.islands-terminal", title = settings.line("title"),
         body = listOf(DialogTables.filledBody(
             rows = listOf("introduction", "island", "technology", "transition").map { key ->
                 listOf(settings.line(key).colorIfAbsent(TextColor.color(0xF3E3CE)))
             }, headers = null, width = 310, columnWeights = listOf(1),
         )),
         buttons = listOf(PaperDialogButton(
-            id = PaperDialogActionId.of("enter_slimefun"), label = settings.line("enter"),
+            id = PaperDialogActionId.of("enter_islands"), label = settings.line("enter"),
             width = 310, closeDialogBeforeAction = true, onClick = { enter() },
         )),
         exitButton = PaperDialogButton(
@@ -249,7 +249,7 @@ internal class SlimefunTerminalRuntime(
         OriginMenus.openDialog(player, slimefunTerminalDialog(settings) {
             if (OriginSlimefunTerminalModule.isCurrent(this) && canUse(player)) {
                 // Reuse both authoritative enter() and its existing player-safe result feedback.
-                OriginPortalsSubCommand.execute(player, arrayOf("enter", "slimefun"))
+                OriginPortalsSubCommand.execute(player, arrayOf("enter", OriginPortalId.SLIMEFUN.commandKey))
             } else if (player.isOnline) player.sendMessage(settings.line("unavailable"))
         })
         return true
