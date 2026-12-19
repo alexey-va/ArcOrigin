@@ -54,10 +54,12 @@ internal class OriginPilloryVisuals(
     private var launches = 0L
     private var contacts = 0L
 
-    fun flightStatus(): String =
-        "airborne=${flights.count { it.age < it.motion.hitTick }} bursts=${flights.count { it.age >= it.motion.hitTick }} " +
+    fun flightStatus(): String {
+        val airborne = flights.count { it.age < it.motion.hitTick }
+        return "airborne=$airborne bursts=${flights.size - airborne} " +
             "launched=$launches landed=$contacts stepTicks=1 " +
             "plazaFixtures=${frames.size + piles.size + (if (relic == null) 0 else 1)}"
+    }
 
     private val piles = mutableMapOf<PilloryThrow, PilloryDisplayFixture>()
     var relic: PilloryRelicScene? = null

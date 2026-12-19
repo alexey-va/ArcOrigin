@@ -105,13 +105,15 @@ open class ArcOriginPlugin : JavaPlugin() {
 
         legacyDataPath = host.legacyDataPath()
         PaperArcRuntime.installScheduling(this)
-        val debug = OriginFlightDebug {
-            "ArcOrigin build=${pluginMeta.version} modules=${moduleHealth.state} " +
+        val admin = OriginAdminCommand(pluginMeta.version, { moduleHealth }, OriginAmbientScenesModule::activeCycleCount) {
+            "commands_registered=${commandService != null} " +
+                "redis_client=${redisClient != null} ranks_bridge=${questProgress != null} " +
+                "stopping=$stopping cleanup_pending=${!pendingClose.isDone} cleanup_failed=${pendingClose.isCompletedExceptionally} " +
                 "source=$FLIGHT_SOURCE ${OriginPilloryModule.flightStatus()}"
         }
         checkNotNull(getCommand("arcorigin")).apply {
-            setExecutor(debug)
-            tabCompleter = debug
+            setExecutor(admin)
+            tabCompleter = admin
         }
         workScope = LifecycleTaskScope(Tasks.scheduler)
         questProgress = if (server.pluginManager.isPluginEnabled("ArcRanks")) OriginQuestProgress(workScope, {

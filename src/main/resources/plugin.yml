@@ -15,11 +15,11 @@ softdepend:
 commands:
   arcorigin:
     description: Inspect ArcOrigin runtime state
-    usage: /<command> debug
-    permission: arc.origin.debug
+    usage: /<command> admin
+    permission: arc.origin.admin
 permissions:
-  arc.origin.debug:
-    description: Inspect ArcOrigin runtime state
+  arc.origin.admin:
+    description: Show Origin module availability
     default: op
   arc.origin.portals.admin:
     description: Move ARC Origin portals

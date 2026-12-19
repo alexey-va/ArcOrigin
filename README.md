@@ -70,8 +70,9 @@ the stage without losing health. Their stains last 30 seconds from the last hit.
 The held item, its flight and the burst share one display owner,
 `arcorigin:pillory-flights`. It captures motion every tick independently of
 the bank scenery, with the same four-millisecond time limit and global packet
-limits. The local console and players with `arc.origin.debug` can use
-`/arcorigin debug` to check the ticker and count launches, active shots and
+limits. The local console and online players with `arc.origin.admin` can use
+`/arcorigin admin` to see module readiness. Only the local console can run
+`/arcorigin debug` to identify blocked modules, check the ticker and count launches, active shots and
 landings including misses. These counts describe the simulation. Check
 received positions on the client to measure actual motion.
 

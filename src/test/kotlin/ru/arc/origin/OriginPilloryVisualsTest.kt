@@ -554,6 +554,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val motion = OriginPilloryMotion(PilloryThrow.TOMATO, hand.jobPoint(), target.jobPoint())
                 var hits = 0
                 visuals.throwAtPlayer(PilloryThrow.TOMATO, hand, target) { hits++ }
+                visuals.flightStatus().startsWith("airborne=1 bursts=0 launched=1 landed=0 ") shouldBe true
                 verify { fruit.teleportDuration = 1; fruit.interpolationDuration = 1 }
                 verify(exactly = 0) {
                     shots.createDetailGroup(any(), any(), any(), any(), any())
@@ -568,6 +569,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 }
                 visuals.tick()
                 hits shouldBe 1
+                visuals.flightStatus().startsWith("airborne=0 bursts=1 launched=1 landed=1 ") shouldBe true
                 verify(exactly = 1) { fruit.remove() }
                 airborne.isNotEmpty() shouldBe true
                 visuals.miss(PilloryThrow.MANURE, hand.clone().add(1.0, .0, .0), target)
@@ -575,6 +577,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 repeat(25) { visuals.tick() }
                 hits shouldBe 1
                 airborne.isEmpty() shouldBe true
+                visuals.flightStatus().startsWith("airborne=0 bursts=0 launched=2 landed=2 ") shouldBe true
                 props shouldBe piles
                 visuals.close()
                 props.isEmpty() shouldBe true

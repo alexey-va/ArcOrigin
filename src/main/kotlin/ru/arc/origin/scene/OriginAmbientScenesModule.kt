@@ -96,6 +96,8 @@ object OriginAmbientScenesModule : PluginModule, Listener {
 
     fun cycleKeys(): List<OriginSceneCycleKey> = service?.cycleKeys().orEmpty()
 
+    internal fun activeCycleCount(): Int? = service?.activeCycleCount()
+
     fun status(): List<OriginSceneStatus> = service?.status().orEmpty()
 
     fun startCycle(sceneId: String, cycleId: String): OriginSceneStartResult =
@@ -282,6 +284,8 @@ private class OriginSceneService(
     fun cycleKeys(): List<OriginSceneCycleKey> = plan.scenes.flatMap { scene ->
         scene.cycles.map { cycle -> OriginSceneCycleKey(scene.id, cycle.id) }
     }
+
+    fun activeCycleCount(): Int? = if (closed || closing) null else active.size
 
     fun status(): List<OriginSceneStatus> {
         val now = System.currentTimeMillis()
