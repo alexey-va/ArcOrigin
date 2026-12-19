@@ -13,6 +13,13 @@ import ru.arc.paper.menu.PaperDialogScreen
 /** Plugin-local Paper dialog runtime; host APIs carry only navigation preferences. */
 internal object OriginMenus : AutoCloseable {
     private var runtime: PaperDialogRuntime? = null
+    val closeButton = PaperDialogButton(
+        id = PaperDialogActionId.of("close_menu"),
+        label = Component.translatable("mco.notification.dismiss", "Закрыть", NamedTextColor.WHITE),
+        width = 200,
+        closeDialogBeforeAction = true,
+        onClick = {},
+    )
 
     fun initialize(plugin: Plugin) {
         check(runtime == null) { "Origin dialog runtime is already initialized" }
@@ -31,14 +38,7 @@ internal object OriginMenus : AutoCloseable {
         onDismiss: () -> Unit = {},
     ) {
         val escapeGoesBack = OriginServices.dialogNavigation.escapeGoesBack(player.uniqueId)
-        val closeButton = PaperDialogButton(
-            id = PaperDialogActionId.of("close_menu"),
-            label = Component.translatable("mco.selectServer.close", NamedTextColor.WHITE),
-            width = 200,
-            closeDialogBeforeAction = true,
-            onClick = {},
-        )
-        val adjusted = applyEscapeBehavior(screen, escapeGoesBack, closeButton)
+        val adjusted = applyEscapeBehavior(screen, escapeGoesBack)
         requireNotNull(runtime) { "Origin dialog runtime is not initialized" }.openInFlow(
             player,
             adjusted,
@@ -58,8 +58,7 @@ internal object OriginMenus : AutoCloseable {
 internal fun applyEscapeBehavior(
     screen: PaperDialogScreen,
     goesBack: Boolean,
-    closeButton: PaperDialogButton,
 ): PaperDialogScreen {
     if (screen.exitButton != null || goesBack) return screen
-    return screen.copy(exitButton = closeButton)
+    return screen.copy(exitButton = OriginMenus.closeButton)
 }

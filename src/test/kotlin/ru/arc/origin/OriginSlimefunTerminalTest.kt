@@ -9,6 +9,8 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.verify
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -17,6 +19,7 @@ import org.bukkit.entity.Interaction
 import org.bukkit.event.HandlerList
 import org.bukkit.plugin.PluginManager
 import ru.arc.config.ConfigManager
+import ru.arc.origin.menu.applyEscapeBehavior
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
@@ -87,8 +90,20 @@ class OriginSlimefunTerminalTest : FreeSpec({
             screen.buttons.single().closeDialogBeforeAction shouldBe true
             screen.buttons.single().onClick.handle(mockk())
             calls shouldBe 1
-            requireNotNull(screen.exitButton).onClick.handle(mockk())
+            val close = requireNotNull(screen.exitButton)
+            val label = Component.translatable("mco.notification.dismiss", "Закрыть", NamedTextColor.WHITE)
+            close.label shouldBe label
+            close.id.value shouldBe "close"
+            close.closeDialogBeforeAction shouldBe true
+            close.onClick.handle(mockk())
             calls shouldBe 1
+            applyEscapeBehavior(screen, goesBack = false).exitButton shouldBe close
+            val child = screen.copy(exitButton = null)
+            applyEscapeBehavior(child, goesBack = true).exitButton shouldBe null
+            val footer = requireNotNull(applyEscapeBehavior(child, goesBack = false).exitButton)
+            footer.id.value shouldBe "close_menu"
+            footer.label shouldBe label
+            footer.closeDialogBeforeAction shouldBe true
             screen.canCloseWithEscape shouldBe true
             screen.body.single().width shouldBe 310
         }

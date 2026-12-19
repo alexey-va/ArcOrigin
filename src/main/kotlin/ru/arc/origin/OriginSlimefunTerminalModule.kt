@@ -1,7 +1,6 @@
 package ru.arc.origin
 
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Bukkit
 import org.bukkit.Color
@@ -110,11 +109,7 @@ internal fun slimefunTerminalDialog(settings: SlimefunTerminalSettings, enter: (
             id = PaperDialogActionId.of("enter_islands"), label = settings.line("enter"),
             width = 310, closeDialogBeforeAction = true, onClick = { enter() },
         )),
-        exitButton = PaperDialogButton(
-            id = PaperDialogActionId.of("close"),
-            label = Component.translatable("mco.selectServer.close", NamedTextColor.WHITE),
-            width = 200, closeDialogBeforeAction = true, onClick = {},
-        ),
+        exitButton = OriginMenus.closeButton.copy(id = PaperDialogActionId.of("close")),
     )
 
 /** One static console, one native input target, existing authoritative portal admission. */
