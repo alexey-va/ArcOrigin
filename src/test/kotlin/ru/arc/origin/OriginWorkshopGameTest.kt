@@ -1,5 +1,6 @@
 package ru.arc.origin
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -234,6 +235,16 @@ class OriginWorkshopGameTest : FreeSpec({
         (place.y > placement.y + marker.center.y + marker.size.y / 2.0) shouldBe true
         (abs(place.z - pickup.z) > 4.0) shouldBe true
         originWorkshopGlintAnchor(location(placement), emptyList()) shouldBe null
+    }
+
+    "workshop hit bounds include the offset display and reject invalid targets before creating an interaction" {
+        val target = Location(null, 2.0, 66.0, -2.0)
+        val piece = Matrix4f().translation(2.5f, 65.5f, -2.125f).scale(0.25f, 0.5f, 0.5f)
+        originWorkshopTargetBounds(target, 0.25, listOf(piece)) shouldBe
+            OriginWorkshopAabb(1.75, 65.5, -2.25, 2.75, 66.25, -1.625)
+        shouldThrow<IllegalArgumentException> { originWorkshopTargetBounds(target, -0.25, emptyList()) }
+        val invalid = Matrix4f().translation(2.5f, Float.NaN, -2.125f)
+        shouldThrow<IllegalArgumentException> { originWorkshopTargetBounds(target, 0.25, listOf(invalid)) }
     }
 
     "native input covers the whole bench at both station orientations without extending into the aisle" {

@@ -3,15 +3,6 @@ package ru.arc.origin
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal data class OriginWorkshopAabb(
-    val minX: Double,
-    val minY: Double,
-    val minZ: Double,
-    val maxX: Double,
-    val maxY: Double,
-    val maxZ: Double,
-)
-
 internal fun OriginWorkshopTablePiece.stockBounds(
     anchorX: Double = 0.0,
     anchorY: Double = 0.0,

@@ -27,7 +27,7 @@ jobs:
           java-version: "25"
       - name: Verify arc-core consumer architecture
         uses: alexey-va/arc-core/.github/actions/verify-consumer@8b98f0f0dbc274d5489e492f2598f03995bbf706
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@1346f3a75e6012700ad3a36161eace8e0fa41bad
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@2c31fde13cefe2392953f7af7ea7bca666bb2e87
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - uses: alexey-va/arc-core/.github/actions/paper-e2e@1346f3a75e6012700ad3a36161eace8e0fa41bad
         with:
