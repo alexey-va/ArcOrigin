@@ -2,10 +2,15 @@ package ru.arc.origin
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import org.bukkit.Bukkit
+import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TaskScheduler
 import ru.arc.core.Tasks
 import ru.arc.origin.api.ArcOriginEconomy
+import ru.arc.paper.player.PaperOfflinePlayerData
 import ru.arc.redis.RedisOperations
 import ru.arc.redis.safety.BoundedJsonCodec
 import ru.arc.redis.safety.JsonObjectContract
@@ -17,6 +22,7 @@ import ru.arc.redis.safety.RedisHashUpdater
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -113,6 +119,9 @@ internal class OriginSideJobRewards(
     private val policy: OriginSideJobRewardPolicy = OriginSideJobRewardPolicy(),
     private val captureRecovery: ((() -> Boolean) -> CompletableFuture<Unit>)? = null,
     private val quests: OriginQuestProgress? = null,
+    private val onlineName: (UUID) -> String? = { Bukkit.getPlayer(it)?.takeIf(Player::isOnline)?.name },
+    private val captureOfflineData: () -> PaperOfflinePlayerData = { PaperOfflinePlayerData.capture(Bukkit.getServer()) },
+    private val playerDataExecutor: Executor = Dispatchers.IO.asExecutor(),
 ) : AutoCloseable {
     val amount: Int get() = policy.rewardPerOrder
     val dailyLimit: Int get() = policy.dailyOrderLimit
@@ -255,12 +264,16 @@ internal class OriginSideJobRewards(
         }
     }
 
-    fun settle(playerId: UUID, shiftId: UUID?, callback: (SideJobRewardResult) -> Unit) {
+    fun settle(playerId: UUID, shiftId: UUID?, callback: (SideJobRewardResult) -> Unit) =
+        settle(playerId, shiftId, null, callback)
+
+    private fun settle(playerId: UUID, shiftId: UUID?, lastKnownName: String?, callback: (SideJobRewardResult) -> Unit) {
         val store = updater
         if (closed || store == null) { callback(SideJobRewardResult(SideJobRewardOutcome.UNAVAILABLE)); return }
+        val name = lastKnownName ?: onlineName(playerId)
         creditWrites[playerId]?.let { write ->
             val token = tasks.token()
-            write.done.whenComplete { _, _ -> dispatch(token) { settle(playerId, shiftId, callback) } }
+            write.done.whenComplete { _, _ -> dispatch(token) { settle(playerId, shiftId, name, callback) } }
             return
         }
         failedCredits[playerId]?.values?.firstOrNull()?.let { failed ->
@@ -268,14 +281,14 @@ internal class OriginSideJobRewards(
                 callback(SideJobRewardResult(SideJobRewardOutcome.UNCONFIRMED)); return
             }
             credit(failed.kind, playerId, failed.shiftId, failed.orderId, failed.quality, failed.reportsOrder) { result ->
-                if (result.outcome == SideJobRewardOutcome.CREDITED) settle(playerId, shiftId, callback)
+                if (result.outcome == SideJobRewardOutcome.CREDITED) settle(playerId, shiftId, name, callback)
                 else callback(SideJobRewardResult(SideJobRewardOutcome.UNAVAILABLE, result.earnings))
             }
             return
         }
         val payment = Payment(playerId, shiftId, tasks.token(), callback)
         settlements.putIfAbsent(playerId, payment)?.let { previous ->
-            previous.done.whenComplete { _, _ -> dispatch(payment.token) { settle(playerId, shiftId, callback) } }
+            previous.done.whenComplete { _, _ -> dispatch(payment.token) { settle(playerId, shiftId, name, callback) } }
             return
         }
         trackTerminal(payment.done)
@@ -294,7 +307,7 @@ internal class OriginSideJobRewards(
                 terminal(payment, SideJobRewardOutcome.UNCONFIRMED)
             } else if (changed?.after?.pending == true) {
                 payment.reservation = Reservation(requireNotNull(changed.before), requireNotNull(changed.after))
-                dispatch(payment) { deposit(payment) }
+                dispatch(payment) { resolveDepositName(payment, name) }
             } else {
                 val current = result.record()
                 val receipt = current?.receipt?.takeIf { shiftId == null || it.id == shiftId.toString() }
@@ -360,17 +373,53 @@ internal class OriginSideJobRewards(
         }
     }
 
-    private fun deposit(payment: Payment) {
+    private fun resolveDepositName(payment: Payment, lastKnownName: String?) {
+        val playerId = payment.playerId
+        val name = onlineName(playerId) ?: lastKnownName
+        if (name != null) {
+            deposit(payment, name)
+            return
+        }
+        storageFuture {
+            val source = captureOfflineData()
+            CompletableFuture.supplyAsync({
+                val saved = source.names(setOf(playerId))
+                saved.failures[playerId]?.let { error("Offline player name read failed: $it") }
+                saved.names[playerId]
+            }, playerDataExecutor)
+        }.whenComplete { savedName, failure ->
+            dispatch(payment) {
+                if (failure == null) deposit(payment, savedName)
+                else {
+                    warn("player-name-unavailable", playerId, payment.shiftId, failure)
+                    releaseUnused(payment, SideJobRewardOutcome.UNAVAILABLE)
+                }
+            }
+        }
+    }
+
+    private fun deposit(payment: Payment, lastKnownName: String?) {
         val provider = provider(payment.playerId)
         if (provider == null) { releaseUnused(payment, SideJobRewardOutcome.UNAVAILABLE); return }
         val claim = requireNotNull(payment.reservation).claim
         val earnings = requireNotNull(claim.earnings)
+        val deposit = try {
+            provider.prepareDefaultCurrencyDeposit(
+                payment.playerId, lastKnownName, earnings.amount.toDouble(), "${earnings.kind.auditPrefix}:${earnings.id}",
+            )
+        } catch (failure: Throwable) {
+            if (failure !is Exception && failure !is LinkageError) throw failure
+            warn("provider-not-prepared", payment.playerId, payment.shiftId, failure)
+            null
+        }
+        if (deposit == null) { releaseUnused(payment, SideJobRewardOutcome.UNAVAILABLE); return }
         payment.attempted = true
         val accepted = try {
             // Audit text is not a provider idempotency key. An unknown outcome is never retried.
-            provider.depositDefaultCurrency(payment.playerId, earnings.amount.toDouble(), "${earnings.kind.auditPrefix}:${earnings.id}")
-        } catch (error: Exception) {
-            warn("provider-unconfirmed", payment.playerId, payment.shiftId, error)
+            deposit.asBoolean
+        } catch (failure: Throwable) {
+            if (failure !is Exception && failure !is LinkageError) throw failure
+            warn("provider-unconfirmed", payment.playerId, payment.shiftId, failure)
             finish(payment, SideJobRewardOutcome.UNCONFIRMED, earnings); return
         }
         if (!accepted) {
@@ -403,8 +452,13 @@ internal class OriginSideJobRewards(
         }
     }
 
-    private fun provider(playerId: UUID): ArcOriginEconomy? = try { economy()?.takeIf { it.isAvailable() } }
-        catch (error: Exception) { warn("provider-unavailable", playerId, null, error); null }
+    private fun provider(playerId: UUID): ArcOriginEconomy? = try {
+        economy()?.takeIf { it.isAvailable() }
+    } catch (failure: Throwable) {
+        if (failure !is Exception && failure !is LinkageError) throw failure
+        warn("provider-unavailable", playerId, null, failure)
+        null
+    }
 
     private fun dispatch(token: LifecycleTaskScope.Token, action: () -> Unit) {
         if (!closed) try { tasks.runSync(token) { if (!closed) action() } }

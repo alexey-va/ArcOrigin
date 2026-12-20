@@ -5,17 +5,24 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import net.kyori.adventure.nbt.BinaryTagIO
+import net.kyori.adventure.nbt.CompoundBinaryTag
+import org.bukkit.entity.Player
 import ru.arc.core.TaskScheduler
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginEconomy
+import ru.arc.paper.player.PaperOfflinePlayerData
 import ru.arc.redis.RedisOperations
 import ru.ruscrafting.ranks.api.RankQuestApi
 import ru.ruscrafting.ranks.storage.ExternalProgressResult
+import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executor
+import java.util.function.BooleanSupplier
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -432,9 +439,9 @@ class OriginSideJobRewardsTest : StringSpec({
         }
     }
 
-    "provider false or exception retains exact earnings and blocks automatic replay" {
-        for (throws in listOf(false, true)) SideJobRewardFixture().use { f ->
-            f.credit(); f.ackCredit(); f.providerAccepts = false; f.providerThrows = throws
+    "provider false or failure during an attempted deposit retains exact earnings and blocks replay" {
+        for (failure in listOf(null, IllegalStateException("provider failure"), NoSuchMethodError("provider linkage"))) SideJobRewardFixture().use { f ->
+            f.credit(); f.ackCredit(); f.providerAccepts = false; f.providerFailure = failure
             f.settle(); f.redis.completeWrite(); f.scheduler.executeImmediate()
             f.results.last().outcome shouldBe SideJobRewardOutcome.UNCONFIRMED
             val pending = f.record()!!
@@ -533,6 +540,139 @@ class OriginSideJobRewardsTest : StringSpec({
         }
     }
 
+    "settlement keeps the confirmed online name after the player leaves during reservation" {
+        SideJobRewardFixture().use { f ->
+            f.providerRequiresName = true
+            f.onlineName = "HarvestNick"
+            f.credit(); f.ackCredit(); f.settle()
+            f.redis.completeWrite()
+            f.record()!!.pending shouldBe true
+            f.onlineName = null
+            f.scheduler.executeImmediate()
+            f.offlineReads.size shouldBe 0
+            f.preparedNames shouldBe listOf("HarvestNick")
+            f.amounts shouldBe listOf(20.0)
+            f.redis.completeWrite(); f.scheduler.executeImmediate()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.PAID
+            f.reasons shouldBe listOf("arc-forge-job:${f.shiftId}")
+        }
+    }
+
+    "cold recovery reads the saved name off the server thread and pays exactly once" {
+        SideJobRewardFixture().use { f ->
+            f.providerRequiresName = true
+            f.onlineName = null
+            f.credit(); f.ackCredit()
+            f.rewards.close()
+            f.owner().use { fresh ->
+                fresh.recover(setOf(OriginSideJobKind.FORGE))
+                repeat(3) { f.scheduler.executeImmediate() }
+                f.redis.completeWrite(); f.scheduler.executeImmediate()
+                f.record()!!.pending shouldBe true
+                f.preparedNames shouldBe emptyList()
+                f.saveOfflineName("SavedNick")
+                f.finishOfflineRead()
+                f.preparedNames shouldBe emptyList()
+                f.scheduler.executeImmediate()
+                f.preparedNames shouldBe listOf("SavedNick")
+                f.amounts shouldBe listOf(20.0)
+                f.redis.completeWrite(); f.scheduler.executeImmediate()
+                f.record()!!.receipt!!.id shouldBe f.shiftId.toString()
+                fresh.recover(setOf(OriginSideJobKind.FORGE))
+                repeat(3) { f.scheduler.executeImmediate() }
+                f.amounts shouldBe listOf(20.0)
+                f.redis.writes.size shouldBe 0
+            }
+        }
+    }
+
+    "a provider that cannot verify the account name leaves earnings available for another attempt" {
+        SideJobRewardFixture().use { f ->
+            f.providerRequiresName = true
+            f.onlineName = null
+            f.credit(); f.ackCredit(); f.settle()
+            f.redis.completeWrite(); f.scheduler.executeImmediate()
+            f.finishOfflineRead()
+            f.scheduler.executeImmediate()
+            f.preparedNames shouldBe listOf(null)
+            f.amounts shouldBe emptyList()
+            f.redis.completeWrite()
+            f.scheduler.executeImmediate()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.UNAVAILABLE
+            f.record()!!.pending shouldBe false
+            f.record()!!.earnings!!.amount shouldBe 20L
+            f.onlineName = "ReturnedNick"
+            f.settle(); f.finishPayment()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.PAID
+            f.preparedNames shouldBe listOf(null, "ReturnedNick")
+            f.amounts shouldBe listOf(20.0)
+        }
+    }
+
+    "a failed offline read releases the known unused claim without consulting the economy" {
+        SideJobRewardFixture().use { f ->
+            f.onlineName = null
+            Files.writeString(f.playerDataFile, "not a player data file")
+            f.credit(); f.ackCredit(); f.settle()
+            f.redis.completeWrite(); f.scheduler.executeImmediate()
+            f.finishOfflineRead()
+            f.scheduler.executeImmediate()
+            f.preparedNames shouldBe emptyList()
+            f.amounts shouldBe emptyList()
+            f.redis.completeWrite(); f.scheduler.executeImmediate()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.UNAVAILABLE
+            f.record()!!.pending shouldBe false
+            f.record()!!.earnings!!.amount shouldBe 20L
+        }
+    }
+
+    "closing while the offline name read is queued releases the claim and fences the late result" {
+        SideJobRewardFixture().use { f ->
+            f.onlineName = null
+            f.saveOfflineName("SavedNick")
+            f.credit(); f.ackCredit(); f.settle()
+            f.redis.completeWrite(); f.scheduler.executeImmediate()
+            f.record()!!.pending shouldBe true
+            f.rewards.close()
+            f.finishOfflineRead()
+            f.scheduler.executeImmediate()
+            f.preparedNames shouldBe emptyList()
+            f.redis.completeWrite()
+            f.record()!!.pending shouldBe false
+            f.record()!!.earnings!!.amount shouldBe 20L
+            f.rewards.durableDrain().isDone shouldBe true
+        }
+    }
+
+    "a provider that only implements the old deposit cannot attempt a payout" {
+        SideJobRewardFixture().use { f ->
+            f.legacyProviderEnabled = true
+            f.credit(); f.ackCredit(); f.settle(); f.finishPayment()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.UNAVAILABLE
+            f.amounts shouldBe emptyList()
+            f.record()!!.pending shouldBe false
+            f.record()!!.earnings!!.amount shouldBe 20L
+            f.legacyProviderEnabled = false
+            f.settle(); f.finishPayment()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.PAID
+            f.amounts shouldBe listOf(20.0)
+        }
+    }
+
+    "a host with the old API releases the claim before a deposit could run" {
+        SideJobRewardFixture().use { f ->
+            f.preparationFailure = NoSuchMethodError("prepareDefaultCurrencyDeposit")
+            f.credit(); f.ackCredit(); f.settle(); f.finishPayment()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.UNAVAILABLE
+            f.record()!!.pending shouldBe false
+            f.amounts shouldBe emptyList()
+            f.preparationFailure = null
+            f.settle(); f.finishPayment()
+            f.results.last().outcome shouldBe SideJobRewardOutcome.PAID
+            f.amounts shouldBe listOf(20.0)
+        }
+    }
+
     "delayed reads are nonblocking and corrupted storage never becomes an empty balance" {
         SideJobRewardFixture().use { f ->
             f.redis.holdReads = true
@@ -558,27 +698,67 @@ private class SideJobRewardFixture(val policy: OriginSideJobRewardPolicy = Origi
     var now = 1_792_108_800_000L
     var providerAvailable = true
     var providerAccepts = true
-    var providerThrows = false
+    var providerFailure: Throwable? = null
+    var preparationFailure: LinkageError? = null
+    var providerRequiresName = false
+    var legacyProviderEnabled = false
+    var onlineName: String? = "Cashier"
+    val offlineReads = ConcurrentLinkedQueue<Runnable>()
+    private val playerDataDirectory = lazy { Files.createTempDirectory("side-job-playerdata") }
+    val playerDataFile get() = playerDataDirectory.value.resolve("$playerId.dat")
     val results = mutableListOf<SideJobRewardResult>()
     val amounts = mutableListOf<Double>()
+    val reasons = mutableListOf<String>()
+    val preparedNames = mutableListOf<String?>()
     val questEvents = mutableListOf<Pair<String, String>>()
-    private val provider = mockk<ArcOriginEconomy>().also { economy ->
-        every { economy.isAvailable() } answers { Thread.currentThread() shouldBe serverThread; providerAvailable }
-        every { economy.depositDefaultCurrency(any(), any(), any()) } answers {
+    private val legacyProvider = object : ArcOriginEconomy {
+        override fun isAvailable(): Boolean {
             Thread.currentThread() shouldBe serverThread
-            firstArg<UUID>() shouldBe playerId
-            amounts += secondArg<Double>()
-            if (providerThrows) error("injected provider failure")
-            providerAccepts
+            return providerAvailable
+        }
+
+        override fun has(player: Player, amount: Double) = error("Unexpected balance check")
+        override fun withdraw(player: Player, amount: Double) = error("Unexpected withdrawal")
+
+        override fun depositDefaultCurrency(playerId: UUID, amount: Double, reason: String): Boolean {
+            Thread.currentThread() shouldBe serverThread
+            playerId shouldBe this@SideJobRewardFixture.playerId
+            amounts += amount
+            reasons += reason
+            providerFailure?.let { throw it }
+            return providerAccepts
+        }
+    }
+    private val provider = object : ArcOriginEconomy by legacyProvider {
+        override fun prepareDefaultCurrencyDeposit(
+            playerId: UUID, lastKnownName: String?, amount: Double, reason: String,
+        ): BooleanSupplier? {
+            Thread.currentThread() shouldBe serverThread
+            preparedNames += lastKnownName
+            preparationFailure?.let { throw it }
+            return if (providerRequiresName && lastKnownName == null) null
+            else BooleanSupplier { depositDefaultCurrency(playerId, amount, reason) }
         }
     }
     val rewards = owner(policy = policy)
     fun owner(taskScheduler: TaskScheduler = scheduler, policy: OriginSideJobRewardPolicy = OriginSideJobRewardPolicy()) = OriginSideJobRewards(
-        redis, { provider }, taskScheduler, { now }, Logger.getAnonymousLogger().also { it.level = Level.OFF }, policy,
+        redis, { if (legacyProviderEnabled) legacyProvider else provider }, taskScheduler, { now },
+        Logger.getAnonymousLogger().also { it.level = Level.OFF }, policy,
         quests = OriginQuestProgress(LifecycleTaskScope(taskScheduler), { RankQuestApi { _, event, _, objective, _ ->
             questEvents += event to objective
             CompletableFuture.completedFuture(ExternalProgressResult.APPLIED)
-        } }, Logger.getAnonymousLogger()))
+        } }, Logger.getAnonymousLogger()),
+        onlineName = {
+            Thread.currentThread() shouldBe serverThread
+            it shouldBe playerId
+            onlineName
+        },
+        captureOfflineData = {
+            Thread.currentThread() shouldBe serverThread
+            PaperOfflinePlayerData(playerDataDirectory.value)
+        },
+        playerDataExecutor = Executor { offlineReads.add(it) },
+    )
     fun credit(requestId: UUID = UUID.randomUUID()) = rewards.credit(OriginSideJobKind.FORGE, playerId, shiftId, requestId, 80, results::add)
     fun mountyard(variant: OriginOddJobVariant, requestId: UUID = UUID.randomUUID()) =
         rewards.creditMountyardOrder(variant, playerId, shiftId, requestId, 80, results::add)
@@ -586,9 +766,19 @@ private class SideJobRewardFixture(val policy: OriginSideJobRewardPolicy = Origi
     fun settle() = rewards.settle(playerId, shiftId, results::add)
     fun ackCredit() { redis.completeWrite(); scheduler.executeImmediate() }
     fun finishPayment() { redis.completeWrite(); scheduler.executeImmediate(); redis.completeWrite(); scheduler.executeImmediate() }
+    fun finishOfflineRead() { Thread.ofVirtual().start(requireNotNull(offlineReads.poll())).join() }
+    fun saveOfflineName(name: String) {
+        val data = CompoundBinaryTag.builder()
+            .put("bukkit", CompoundBinaryTag.builder().putString("lastKnownName", name).build())
+            .build()
+        BinaryTagIO.writer().write(data, playerDataFile, BinaryTagIO.Compression.GZIP)
+    }
     fun seed(record: SideJobRewardRecord) { redis.values[playerId.toString()] = sideJobRewardCodec().encode(record) }
     fun record(): SideJobRewardRecord? = redis.values[playerId.toString()]?.let(sideJobRewardCodec()::decode)
-    override fun close() = rewards.close()
+    override fun close() {
+        rewards.close()
+        if (playerDataDirectory.isInitialized()) playerDataDirectory.value.toFile().deleteRecursively()
+    }
 }
 
 /** Controllable acknowledgements exercise the real shared CAS updater and codec. */

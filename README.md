@@ -27,7 +27,7 @@ For composite development, set `arcCoreDir` to a local `arc-core` checkout. CI u
 ## Pillory on the Origin plaza
 
 Enable `plugins/ARC/modules/origin-pillory.yml` only on Spawn with Origin Spawn enabled.
-ARC must provide `arc-origin-api` 0.1.3. ARC authenticates `/pillory` with
+ARC must provide `arc-origin-api` 0.1.4. ARC authenticates `/pillory` with
 `arc.origin.pillory.admin` (op by default). Completion combines visible players
 on Spawn, Survival and Parkour. The player's current backend confirms their
 identity before placement. ProxyARC checks with Spawn before a server switch.
@@ -216,8 +216,11 @@ personal glow. Pending callbacks are fenced by the lifecycle epoch and request.
 of the shared UTC-day quota and adds its frozen reward to the shift balance.
 The configured defaults are 20 coins per order and 100 orders per UUID per UTC
 day across all four jobs. Finishing, leaving, death or disconnect pays all
-completed work in one transfer immediately after the durable claim is acknowledged;
-unfinished work is cancelled. There is no payout cooldown. Idle time earns nothing.
+completed work in one transfer after the durable claim and recipient verification.
+Settlement captures the player's online name or reads the saved name for that UUID
+on a worker. If the economy cannot verify the account, the earnings remain available
+for the next settlement attempt. Unfinished work is cancelled. There is no payout
+cooldown. Idle time earns nothing.
 
 The optional earnings/receipt fields preserve legacy receipts and unresolved
 claims. Reload/startup recovers unclaimed balances; late earned-order writes
