@@ -27,16 +27,16 @@ jobs:
           java-version: "25"
       - name: Verify arc-core consumer architecture
         uses: alexey-va/arc-core/.github/actions/verify-consumer@8b98f0f0dbc274d5489e492f2598f03995bbf706
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@1346f3a75e6012700ad3a36161eace8e0fa41bad
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - uses: alexey-va/arc-core/.github/actions/paper-e2e@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
+      - uses: alexey-va/arc-core/.github/actions/paper-e2e@1346f3a75e6012700ad3a36161eace8e0fa41bad
         with:
           arc: 'false'
       - name: Run unit tests and assemble the cart probe
         run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-daemon --build-cache test preparePaperCartProbe
       - name: Exercise cart movement, obstructions and delivery on Paper 26.3
         timeout-minutes: 5
-        run: bash src/test/paper/cart.sh
+        run: python3 "$PAPER_PROBE_RUN" --marker '[ArcOriginCartProbe] ARCORIGIN_CART_PROBE_OK forge=view,wall,delivery stable=height,cart,three-portions,home'
       - name: Verify Docker daemon
         run: docker info
       - name: Run Redis integration tests
@@ -53,7 +53,7 @@ jobs:
             build/reports/tests/integrationTest/
             build/test-results/integrationTest/
             build/reports/jacoco/test/
-            build/paper-test/cart-console.log
+            build/paper-test/console.log
           if-no-files-found: warn
       - name: Build deterministic JARs and stage immutable Maven artifacts
         run: >-

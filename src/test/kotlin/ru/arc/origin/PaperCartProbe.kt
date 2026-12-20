@@ -22,9 +22,9 @@ class PaperCartProbe : JavaPlugin() {
     private var schedulerInstalled = false
 
     override fun onEnable() {
-        check(java.lang.Boolean.getBoolean("arcorigin.cartProbe"))
+        check(java.lang.Boolean.getBoolean("arc.paperProbe"))
         check(server.minecraftVersion == "26.3") { "Expected Minecraft 26.3, got ${server.minecraftVersion}" }
-        val world = requireNotNull(server.getWorld("cart-probe"))
+        val world = requireNotNull(server.getWorld("probe"))
         for (x in 0..2) for (z in 0..2) world.addPluginChunkTicket(x, z, this)
         PaperArcRuntime.installScheduling(this)
         schedulerInstalled = true
