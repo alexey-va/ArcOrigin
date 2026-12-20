@@ -27,9 +27,9 @@ jobs:
           java-version: "25"
       - name: Verify arc-core consumer architecture
         uses: alexey-va/arc-core/.github/actions/verify-consumer@8b98f0f0dbc274d5489e492f2598f03995bbf706
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - uses: alexey-va/arc-core/.github/actions/paper-e2e@9d700cfdd048af6d7301821454bd730b73ce4f90
+      - uses: alexey-va/arc-core/.github/actions/paper-e2e@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
         with:
           arc: 'false'
       - name: Run unit tests and assemble the cart probe
