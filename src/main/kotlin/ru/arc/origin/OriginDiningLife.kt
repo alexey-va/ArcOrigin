@@ -1,7 +1,6 @@
 package ru.arc.origin
 
 import dev.lone.itemsadder.api.CustomStack
-import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.npc.NPC
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -68,7 +67,7 @@ internal class OriginDiningLife(
         drinks.tick(ticks)
         viewers = Bukkit.getWorld(OriginDiningLayout.WORLD)?.players.orEmpty().filter { !it.isDead }
         cycles.values.toList().forEach { running ->
-            if (running.actors.any { actor(it) == null } || running.actors.none { id -> actor(id)?.entity?.location?.let(::hasAudience) == true }) {
+            if (running.actors.any { diningActor(it) == null } || running.actors.none { id -> diningActor(id)?.entity?.location?.let(::hasAudience) == true }) {
                 running.execution.interrupt("audience-or-actor-gone", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
             }
         }
@@ -83,11 +82,14 @@ internal class OriginDiningLife(
                 meal.nextBite = ticks + config.biteIntervalTicks.random()
             }
         }
+        if (!hasViewers) return
         config.bars.forEach { bar ->
-            val npc = actor(bar.actorId) ?: return@forEach
+            val npc = diningActor(bar.actorId) ?: return@forEach
             if (mayWork(bar.actorId) && hasAudience(npc.entity.location)) bartender(bar)
         }
     }
+
+    val hasViewers: Boolean get() = viewers.isNotEmpty()
 
     fun hasAudience(location: Location): Boolean = viewers.any {
         it.world == location.world && it.location.distanceSquared(location) <= config.audienceRange * config.audienceRange
@@ -143,7 +145,7 @@ internal class OriginDiningLife(
 
     private fun serve(waiterId: Int, anchor: Location, finalTransform: Transformation,
         isValid: () -> Boolean, applyFrame: (Transformation) -> Unit) {
-        val npc = actor(waiterId) ?: return
+        val npc = diningActor(waiterId) ?: return
         if (!hasAudience(anchor)) return
         val start = handPoint(npc)
         fun settle() {
@@ -174,7 +176,7 @@ internal class OriginDiningLife(
 
     /** The caller retains meal/route ownership until the crockery is actually collected. */
     fun collect(display: ItemDisplay, waiterId: Int, cancelled: () -> Unit, collected: () -> Unit): Boolean {
-        val npc = actor(waiterId) ?: return false
+        val npc = diningActor(waiterId) ?: return false
         val anchor = display.location.clone()
         if (!hasAudience(anchor)) { collected(); return true }
         val original = copyTransform(display.transformation)
@@ -214,7 +216,7 @@ internal class OriginDiningLife(
 
     /** One guest takes one bite. The display's plate never changes size. */
     private fun bite(meal: Meal): Boolean {
-        val npc = actor(meal.actorId) ?: return false
+        val npc = diningActor(meal.actorId) ?: return false
         return startCycle("bite:${meal.key}", setOf(npc.id), listOf(
             Beat("look-at-food", 8) { resources, _ -> resources.facePoint(npc, meal.anchor) },
             Beat("eat", config.biteDurationTicks) { resources, execution ->
@@ -257,7 +259,7 @@ internal class OriginDiningLife(
 
     private fun bartender(bar: DiningBar) {
         if (drinks.hasPending(bar.actorId) || bar.waiterIds.isEmpty()) return
-        val npc = actor(bar.actorId) ?: return
+        val npc = diningActor(bar.actorId) ?: return
         val station = bar.station.inWorld(npc.entity.world)
         if (npc.entity.location.distanceSquared(station) > 9.0) return
         val mug = item(config.emptyMug) ?: return
@@ -321,14 +323,14 @@ internal class OriginDiningLife(
         completed: () -> Unit = {},
         interrupted: () -> Unit = {},
     ): Boolean {
-        if (closed || key in cycles || cycles.size >= config.maxCycles || actorIds.any { actor(it) == null }) return false
+        if (closed || key in cycles || cycles.size >= config.maxCycles || actorIds.any { diningActor(it) == null }) return false
         val lease = coordinator.tryAcquire("dining-life", key, actorIds, System.currentTimeMillis()) ?: return false
         val resources = OriginSceneResources()
         lateinit var execution: OriginSceneExecution
         execution = OriginSceneExecution(beats.map(Beat::name), beats.sumOf { it.ticks.toLong() } + 80,
             object : OriginSceneExecutionEffects {
                 override fun execute(stepIndex: Int) {
-                    if (actorIds.any { actor(it) == null }) {
+                    if (actorIds.any { diningActor(it) == null }) {
                         execution.interrupt("actor-unavailable", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
                         return
                     }
@@ -384,12 +386,6 @@ internal class OriginDiningLife(
     }
     private fun particle(particle: Particle, at: Location, count: Int, x: Double, y: Double, z: Double) {
         nearby(at).forEach { it.spawnParticle(particle, at, count, x, y, z, 0.0) }
-    }
-    private fun actor(id: Int): NPC? {
-        if (!Bukkit.getPluginManager().isPluginEnabled("Citizens") || !CitizensAPI.hasImplementation()) return null
-        return CitizensAPI.getNPCRegistry().getById(id)?.takeIf {
-            it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD
-        }
     }
     private fun swing(npc: NPC) { (npc.entity as? LivingEntity)?.swingMainHand() }
 

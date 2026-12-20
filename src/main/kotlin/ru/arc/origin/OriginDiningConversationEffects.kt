@@ -1,7 +1,5 @@
 package ru.arc.origin
 
-import net.citizensnpcs.api.CitizensAPI
-import net.citizensnpcs.api.npc.NPC
 import org.bukkit.Location
 import org.bukkit.entity.LivingEntity
 import ru.arc.core.LifecycleTaskScope
@@ -30,11 +28,11 @@ internal class OriginDiningConversationEffects(
     private val owners = mutableMapOf<UUID, Owned>()
 
     override fun snapshot(actorId: Int): OriginDiningConversations.ActorSnapshot? {
-        val npc = actor(actorId) ?: return null
+        val npc = diningActor(actorId) ?: return null
         val venue = venues[actorId] ?: return null
         val location = npc.entity.location
         val partnerNearby = partners[actorId].orEmpty().any { id ->
-            actor(id)?.entity?.location?.let {
+            diningActor(id)?.entity?.location?.let {
                 it.world == location.world && it.distanceSquared(location) <=
                     OriginDiningLayout.ambientDialogueRange * OriginDiningLayout.ambientDialogueRange
             } == true
@@ -46,8 +44,8 @@ internal class OriginDiningConversationEffects(
     }
 
     override fun face(ownerToken: UUID, actorId: Int, targetActorId: Int) {
-        val speaker = actor(actorId) ?: return
-        val other = actor(targetActorId) ?: return
+        val speaker = diningActor(actorId) ?: return
+        val other = diningActor(targetActorId) ?: return
         val owned = owners.getOrPut(ownerToken, ::Owned)
         val target = other.entity.location
         owned.targets[actorId] = target.clone()
@@ -66,7 +64,7 @@ internal class OriginDiningConversationEffects(
         val owned = owners.getOrPut(ownerToken, ::Owned)
         if (gesture == OriginDiningConversations.Gesture.TOAST) {
             val mug = life.conversationMug() ?: return
-            actorIds.forEach { id -> actor(id)?.let { npc ->
+            actorIds.forEach { id -> diningActor(id)?.let { npc ->
                 owned.gestures.equip(npc, mug)
                 owned.gestures.useItem(npc)
                 (npc.entity as? LivingEntity)?.swingMainHand()
@@ -75,11 +73,11 @@ internal class OriginDiningConversationEffects(
                 if (owners[ownerToken] === owned) requireClean(owned.gestures)
             }
         } else {
-            actorIds.forEach { id -> actor(id)?.let { npc ->
+            actorIds.forEach { id -> diningActor(id)?.let { npc ->
                 owned.targets[id]?.let { owned.resources.faceHorizontal(npc, it, pitch = 6f) }
             } }
             owned.tasks.runLater(6) {
-                if (owners[ownerToken] === owned) actorIds.forEach { id -> actor(id)?.let { npc ->
+                if (owners[ownerToken] === owned) actorIds.forEach { id -> diningActor(id)?.let { npc ->
                     owned.targets[id]?.let { owned.resources.faceHorizontal(npc, it) }
                 } }
             }
@@ -104,9 +102,5 @@ internal class OriginDiningConversationEffects(
 
     override fun reportFailure(ownerToken: UUID, stage: String, failure: Exception) {
         warn("ORIGIN_DINING phase=CONVERSATION_FAILED owner=$ownerToken stage=$stage", failure)
-    }
-
-    private fun actor(id: Int): NPC? = CitizensAPI.getNPCRegistry().getById(id)?.takeIf {
-        it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD
     }
 }

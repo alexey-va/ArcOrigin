@@ -1,6 +1,5 @@
 package ru.arc.origin
 
-import net.citizensnpcs.api.CitizensAPI
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
@@ -1014,8 +1013,7 @@ internal class OriginWaiterGame(
         info("ORIGIN_WAITER phase=ORDER_CANCELLED player={} request={} reason={}", playerId, job.id, reason)
     }
 
-    private fun actor(id: Int): LivingEntity? = CitizensAPI.getNPCRegistry().getById(id)
-        ?.takeIf { it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD }?.entity as? LivingEntity
+    private fun actor(id: Int): LivingEntity? = diningActor(id)?.entity as? LivingEntity
 
     private fun present(player: Player, venue: OriginWaiterVenue): Boolean =
         player.isOnline && !player.isDead && player.world.name == OriginDiningLayout.WORLD &&

@@ -62,11 +62,19 @@ class OriginDiningReliabilityPolicyTest : FreeSpec({
         OriginDiningReliabilityPolicy.withinReseatGrace(leftAt, null) shouldBe false
     }
 
-    "ambient service reserves one available restaurant waiter" {
-        OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(setOf(431), emptySet()) shouldBe true
-        OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(setOf(431), setOf(432)) shouldBe false
-        OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(setOf(432), setOf(431)) shouldBe false
-        OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(setOf(431, 432), emptySet()) shouldBe false
-        OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(setOf(410), setOf(411, 431, 432)) shouldBe true
+    "ambient service checks only a potentially free restaurant waiter" {
+        val waiters = setOf(431, 432)
+        val combinations = listOf(emptySet(), setOf(431), setOf(432), waiters)
+        for (starting in combinations + listOf(setOf(410), setOf(410, 432))) {
+            for (busy in combinations) {
+                val checked = mutableListOf<Int>()
+                val allowed = OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(starting::contains) { id ->
+                    checked += id
+                    id !in busy
+                }
+                allowed shouldBe (starting.none { it in waiters } || (waiters - starting - busy).isNotEmpty())
+                checked shouldBe if (starting.none { it in waiters }) emptyList() else (waiters - starting).toList()
+            }
+        }
     }
 })

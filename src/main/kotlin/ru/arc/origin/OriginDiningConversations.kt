@@ -32,7 +32,7 @@ internal class OriginDiningConversations(
             }
         }
 
-        val actorIds: Set<Int> get() = setOf(dialogue.firstNpcId, dialogue.secondNpcId)
+        val actorIds: Set<Int> = java.util.Collections.unmodifiableSet(setOf(dialogue.firstNpcId, dialogue.secondNpcId))
 
         init {
             require(dialogue.firstNpcId != dialogue.secondNpcId) {
@@ -130,7 +130,7 @@ internal class OriginDiningConversations(
         lateinit var execution: OriginSceneExecution
     }
 
-    private val variantsByVenue = variants.groupBy(Variant::venueId)
+    private val variantsByVenue = variants.groupBy(Variant::venueId).mapValues { (_, entries) -> entries.groupBy(::pairKey) }
     private val activeByVenue = mutableMapOf<String, Active>()
     private val lastTalkedAt = mutableMapOf<PairKey, Long>()
     private val nextVariantIndexByPair = mutableMapOf<PairKey, Int>()
@@ -141,20 +141,19 @@ internal class OriginDiningConversations(
         require(variants.map(Variant::id).toSet().size == variants.size) { "conversation variant ids must be unique" }
     }
 
-    fun tick(nowMillis: Long) {
+    fun tick(nowMillis: Long, venueAvailable: Boolean = true) {
         if (closed) return
         activeByVenue.values.toList().forEach { active ->
             active.observedAt = nowMillis
-            if (active.execution.phase == OriginSceneExecutionPhase.RUNNING && !stillValid(active)) {
+            if (active.execution.phase == OriginSceneExecutionPhase.RUNNING && (!venueAvailable || !stillValid(active))) {
                 active.execution.interrupt("audience-or-actor-unavailable", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
             }
         }
+        if (!venueAvailable) return
         variantsByVenue.forEach { (venueId, venueVariants) ->
             if (activeByVenue.containsKey(venueId)) return@forEach
             if (venueCooldownUntil[venueId]?.let { nowMillis < it } == true) return@forEach
-            val grouped = venueVariants
-                .groupBy(::pairKey)
-                .entries
+            val grouped = venueVariants.entries
                 .asSequence()
                 .filter { (pair, _) ->
                     val previous = lastTalkedAt[pair]
@@ -227,7 +226,7 @@ internal class OriginDiningConversations(
         active.execution = execution
         activeByVenue[venueId] = active
         lastTalkedAt[pair] = nowMillis
-        val pairVariants = variantsByVenue.getValue(venueId).filter { pairKey(it) == pair }
+        val pairVariants = variantsByVenue.getValue(venueId).getValue(pair)
         nextVariantIndexByPair[pair] =
             ((pairVariants.indexOfFirst { it.id == variant.id } + 1).coerceAtLeast(1)) % pairVariants.size
         execution.start()

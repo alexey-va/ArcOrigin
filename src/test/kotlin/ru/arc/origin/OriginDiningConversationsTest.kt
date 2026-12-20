@@ -43,6 +43,35 @@ class OriginDiningConversationsTest : FreeSpec({
         )
     }
 
+    "an unavailable venue releases existing actors and does no lookups until the audience returns" {
+        val scheduler = TestTaskScheduler()
+        val coordinator = ru.arc.origin.scene.OriginSceneCoordinator()
+        val effects = RecordingConversationEffects(listOf(1, 2).associateWith { ActorSnapshot(it, "bar", true, true) })
+        val conversations = OriginDiningConversations(
+            coordinator,
+            listOf(variant("at-bar", "bar", 1, 2, "first", "second")),
+            effects,
+            shortConfig(),
+            scheduler,
+        )
+
+        repeat(30) { conversations.tick(it * 1_000L, venueAvailable = false) }
+        effects.lookups shouldBe 0
+        conversations.tick(30_000L)
+        coordinator.isBusy(1) shouldBe true
+        coordinator.isBusy(2) shouldBe true
+        val before = effects.lookups
+        conversations.tick(30_050L, venueAvailable = false)
+        scheduler.tick(20L)
+        effects.lookups shouldBe before
+        effects.cleanups.size shouldBe 1
+        coordinator.isBusy(1) shouldBe false
+        coordinator.isBusy(2) shouldBe false
+        conversations.tick(60_000L)
+        effects.speeches.map { it.text } shouldBe listOf("first", "first")
+        conversations.close()
+    }
+
     "audience loss and actor preemption use execution cleanup" {
         val scheduler = TestTaskScheduler()
         val coordinator = ru.arc.origin.scene.OriginSceneCoordinator()
@@ -82,7 +111,7 @@ class OriginDiningConversationsTest : FreeSpec({
             effects,
             shortConfig(),
             TestTaskScheduler(),
-            mayStart = { OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(it.actorIds, emptySet()) },
+            mayStart = { variant -> OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(variant.actorIds::contains) { true } },
         )
 
         conversations.tick(0L)
@@ -251,7 +280,11 @@ private class RecordingConversationEffects(
     val gestures = mutableListOf<Gesture>()
     val cleanups = mutableListOf<UUID>()
 
-    override fun snapshot(actorId: Int): ActorSnapshot? = snapshots[actorId]
+    var lookups = 0
+    override fun snapshot(actorId: Int): ActorSnapshot? {
+        lookups++
+        return snapshots[actorId]
+    }
 
     override fun face(ownerToken: UUID, actorId: Int, targetActorId: Int) = Unit
 

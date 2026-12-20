@@ -42,6 +42,15 @@ class OriginWaiterGameTest : StringSpec({
     beforeEach { f = WaiterGameFixture() }
     afterEach { f.close() }
 
+    "a dining click while Citizens is starting cannot enter a shift or issue a reward lookup" {
+        f.moveTo(439)
+        f.player.isSneaking = true
+        every { CitizensAPI.hasImplementation() } returns false
+        originDiningNpcInteraction(f.player, f.entity(439), f.game::interact) shouldBe false
+        verify(exactly = 0) { f.rewards.status(any()) }
+        f.game.isWorking(f.player.uniqueId) shouldBe false
+    }
+
     "Mateo leaves ordinary clicks to food orders and only sneaking opens a shift offer" {
         f.moveTo(439)
         val order = NPCRightClickEvent(f.npc(439), f.player)
@@ -805,7 +814,9 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
             firstArg<Player>() shouldBe player
             glints += secondArg<Location>()
         }
+        paper.createSimplePlugin("Citizens")
         mockkStatic(CitizensAPI::class)
+        every { CitizensAPI.hasImplementation() } returns true
         mockkObject(OriginMenus, OriginServices)
         every { CitizensAPI.getNPCRegistry() } returns registry
         every { registry.getById(any()) } answers {

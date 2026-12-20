@@ -94,6 +94,18 @@ class OriginWaiterBrawlTest : StringSpec({
         f.releases shouldBe 2
     }
 
+    "loss of Citizens stops the scene and releases both actors exactly once" {
+        f.start() shouldBe true
+        every { CitizensAPI.hasImplementation() } returns false
+        f.advance(100)
+        f.brawl.isActive(f.playerId) shouldBe false
+        f.invulnerable.values.toList() shouldBe listOf(false, true)
+        f.start() shouldBe false
+        f.brawl.close()
+        f.releases shouldBe 1
+        f.claims shouldBe 1
+    }
+
     "distant guests are rejected before claim and a stalled approach never starts a fight" {
         f.positions[2] = Location(f.world, 30.0, 70.0, 0.0)
         f.start() shouldBe false
@@ -146,7 +158,9 @@ private class WaiterBrawlFixture : AutoCloseable {
     val brawl: OriginWaiterBrawl
 
     init {
+        paper.createSimplePlugin("Citizens")
         mockkStatic(CitizensAPI::class)
+        every { CitizensAPI.hasImplementation() } returns true
         mockkStatic("ru.arc.npc.NpcRouteRotationKt")
         val registry = mockk<NPCRegistry>()
         every { CitizensAPI.getNPCRegistry() } returns registry

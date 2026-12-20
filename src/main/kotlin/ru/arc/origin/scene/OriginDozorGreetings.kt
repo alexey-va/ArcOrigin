@@ -104,7 +104,7 @@ internal class OriginDozorGreetings(
 
     fun tryStart(scene: OriginSceneDefinition, actor: NPC, players: Collection<Player>,
         coordinator: OriginSceneCoordinator, nowMillis: Long): OriginDozorVisit? {
-        if (!config.enabled || nowMillis < nextAt || !matches(actor) || NPC_ID in coordinator.busyActors()) return null
+        if (!config.enabled || nowMillis < nextAt || !matches(actor) || coordinator.isBusy(NPC_ID)) return null
         val yard = scene.routeProfiles["yard"] ?: return null
         val world = actor.entity.world
         val origin = actor.entity.location

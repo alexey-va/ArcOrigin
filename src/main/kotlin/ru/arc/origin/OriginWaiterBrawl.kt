@@ -1,6 +1,5 @@
 package ru.arc.origin
 
-import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.npc.NPC
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -131,8 +130,9 @@ internal class OriginWaiterBrawl(
     ): Boolean {
         if (closed || playerId in scenes || first.guestId == second.guestId || first.venueId != second.venueId) return false
         if (scenes.values.any { scene -> scene.actors.any { it.npc.id == first.guestId || it.npc.id == second.guestId } }) return false
+        val registry = diningRegistry() ?: return false
         val actors = listOf(first, second).map { target ->
-            val npc = CitizensAPI.getNPCRegistry().getById(target.guestId)?.takeIf { it.isSpawned } ?: return false
+            val npc = registry.getById(target.guestId)?.takeIf { it.isSpawned } ?: return false
             val entity = (npc.entity as? LivingEntity)?.takeIf { it.isValid && !it.isDead } ?: return false
             Actor(npc, entity)
         }
@@ -174,6 +174,10 @@ internal class OriginWaiterBrawl(
         durationMillis: Long = config.interventionMillis,
     ): Boolean {
         val scene = scenes[playerId]?.takeIf { isReady(playerId) && it.stage == stage } ?: return false
+        if (!diningCitizensReady()) {
+            stop(playerId)
+            return false
+        }
         scene.combatStopped = true
         scene.impactAt = null
         val duration = maxOf(durationMillis, if (stage == OriginWaiterDisputeStage.BRING_WATER) config.waterReactionMillis else config.interventionMillis)
@@ -224,7 +228,7 @@ internal class OriginWaiterBrawl(
     }
 
     private fun tick(playerId: UUID, scene: Scene, now: Long) {
-        if (scene.actors.any { !it.npc.isSpawned || it.npc.entity !== it.entity || !it.entity.isValid || it.entity.isDead ||
+        if (!diningCitizensReady() || scene.actors.any { !it.npc.isSpawned || it.npc.entity !== it.entity || !it.entity.isValid || it.entity.isDead ||
                 it.entity.world != scene.actors.first().entity.world }) {
             stop(playerId)
             return

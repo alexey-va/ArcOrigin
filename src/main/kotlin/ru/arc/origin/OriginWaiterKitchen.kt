@@ -1,6 +1,5 @@
 package ru.arc.origin
 
-import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.npc.NPC
 import org.bukkit.Material
 import org.bukkit.entity.LivingEntity
@@ -144,7 +143,7 @@ internal class OriginWaiterKitchen(
         false
     }
 
-    private fun actor(id: Int): NPC? = CitizensAPI.getNPCRegistry().getById(id)?.takeIf {
+    private fun actor(id: Int): NPC? = diningRegistry()?.getById(id)?.takeIf {
         it.isSpawned && it.entity.isValid && it.entity.world.name == OriginDiningLayout.WORLD
     }
 

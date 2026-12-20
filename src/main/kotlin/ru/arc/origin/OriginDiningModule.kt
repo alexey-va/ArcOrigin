@@ -9,7 +9,6 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientIn
 import dev.lone.itemsadder.api.CustomStack
 import de.tr7zw.changeme.nbtapi.NBT
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
-import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.astar.pathfinder.MinecraftBlockExaminer
 import net.citizensnpcs.api.event.NPCLeftClickEvent
 import net.citizensnpcs.api.event.NPCRightClickEvent
@@ -240,7 +239,7 @@ internal class OriginDiningCitizensListener(
 
 /** Bukkit entity and Citizens events converge before any waiter state transition. */
 internal fun originDiningNpcInteraction(player: Player, entity: Entity, interact: (Player, Int) -> Boolean): Boolean =
-    runCatching { CitizensAPI.getNPCRegistry().getNPC(entity) }.getOrNull()?.let { interact(player, it.id) } ?: false
+    runCatching { diningRegistry()?.getNPC(entity) }.getOrNull()?.let { interact(player, it.id) } ?: false
 
 internal data class OriginDiningPoint(
     val x: Double,
@@ -319,8 +318,8 @@ internal object OriginDiningReliabilityPolicy {
     fun withinReseatGrace(now: Long, unmountedAt: Long?): Boolean =
         unmountedAt != null && now - unmountedAt < RESEAT_GRACE_MILLIS
 
-    fun leavesRestaurantWaiterFree(starting: Set<Int>, unavailable: Set<Int>): Boolean =
-        starting.none(RESTAURANT_WAITERS::contains) || RESTAURANT_WAITERS.any { it !in starting && it !in unavailable }
+    inline fun leavesRestaurantWaiterFree(starting: (Int) -> Boolean, available: (Int) -> Boolean): Boolean =
+        RESTAURANT_WAITERS.none { starting(it) } || RESTAURANT_WAITERS.any { !starting(it) && available(it) }
 
     fun serviceQueue(dueAt: Map<String, Long>, occupiedTables: Set<String>, now: Long): List<String> =
         dueAt.keys.filter { dueAt.getValue(it) <= now }
@@ -1210,7 +1209,7 @@ private class OriginDiningService : AutoCloseable {
                 id !in ambientRoutes && id !in activeDeliveries && id !in waiterApproaches &&
                 id !in waiterReturns && id !in waiterAssignments && id !in pendingWaiterCalls },
         ), OriginDiningLayout.conversationConfig,
-        mayStart = { variant -> leavesWaiterFreeForPlayers(variant.actorIds) })
+        mayStart = { variant -> leavesWaiterFreeForPlayers { it in variant.actorIds } })
     private val brawlGuests = mutableSetOf<Int>()
     private val brawlCells = mutableMapOf<Int, Set<Triple<Int, Int, Int>>>()
     private val returningBrawlGuests = mutableSetOf<Int>()
@@ -1927,7 +1926,7 @@ private class OriginDiningService : AutoCloseable {
     private fun occupiedByNpcAt(center: Location): Boolean {
         if (!Bukkit.getPluginManager().isPluginEnabled("Citizens")) return false
         return center.world.getNearbyEntities(center, 0.72, 1.4, 0.72).any { entity ->
-            val npc = runCatching { CitizensAPI.getNPCRegistry().getNPC(entity) }.getOrNull()
+            val npc = runCatching { diningRegistry()?.getNPC(entity) }.getOrNull()
             npc != null && entity.vehicle != null
         }
     }
@@ -2472,8 +2471,7 @@ private class OriginDiningService : AutoCloseable {
     }
 
     private fun waiter(waiterId: Int): net.citizensnpcs.api.npc.NPC? =
-        if (!Bukkit.getPluginManager().isPluginEnabled("Citizens")) null
-        else runCatching { CitizensAPI.getNPCRegistry().getById(waiterId) }.getOrNull()
+        runCatching { diningRegistry()?.getById(waiterId) }.getOrNull()
 
     private fun navigateLevel(
         npc: net.citizensnpcs.api.npc.NPC,
@@ -3011,7 +3009,7 @@ private class OriginDiningService : AutoCloseable {
             return
         }
         runCatching {
-            val npc = CitizensAPI.getNPCRegistry().getById(waiterId) ?: return
+            val npc = diningRegistry()?.getById(waiterId) ?: return
             if (!npc.isSpawned || npc.entity.world.name != OriginDiningLayout.WORLD) return
             life.preempt(waiterId)
             conversations.cancelActor(waiterId, "player-approach")
@@ -3064,7 +3062,7 @@ private class OriginDiningService : AutoCloseable {
                 returnWaiterHome(waiterId, sessionId, session, "approach-player-not-seated")
                 return@runLater
             }
-            val npc = runCatching { CitizensAPI.getNPCRegistry().getById(waiterId) }.getOrNull()
+            val npc = waiter(waiterId)
             if (npc == null || !npc.isSpawned || npc.entity.world != stop.world) {
                 waiterApproaches.remove(waiterId, approachId)
                 logWarn("WAITER_FAILED", session, player, null, "npc=$waiterId approach=${short(approachId)} reason=despawned")
@@ -3132,8 +3130,7 @@ private class OriginDiningService : AutoCloseable {
     }
 
     private fun waiterName(id: Int): String? =
-        if (!Bukkit.getPluginManager().isPluginEnabled("Citizens")) null
-        else runCatching { CitizensAPI.getNPCRegistry().getById(id)?.name }.getOrNull()
+        runCatching { diningRegistry()?.getById(id)?.name }.getOrNull()
 
     private fun cleanupAmbientLegacy(): CompletableFuture<Unit> {
         val world = Bukkit.getWorld(OriginDiningLayout.WORLD) ?: return CompletableFuture.completedFuture(Unit)
@@ -3186,11 +3183,11 @@ private class OriginDiningService : AutoCloseable {
     }
 
     private fun reconcileGuestSeats() {
-        if (!Bukkit.getPluginManager().isPluginEnabled("Citizens")) return
+        val registry = diningRegistry() ?: return
         val world = Bukkit.getWorld(OriginDiningLayout.WORLD) ?: return
         OriginDiningAmbientLayout.guestSeats.forEach { guest ->
             if (guest.npcId in brawlGuests) return@forEach
-            val npc = runCatching { CitizensAPI.getNPCRegistry().getById(guest.npcId) }.getOrNull()
+            val npc = runCatching { registry.getById(guest.npcId) }.getOrNull()
                 ?.takeIf { it.isSpawned && it.entity.world == world } ?: return@forEach
             val current = guestMarkers[guest.npcId]
             if (current?.isValid == true && npc.entity.vehicle?.uniqueId == current.uniqueId) {
@@ -3474,7 +3471,7 @@ private class OriginDiningService : AutoCloseable {
     private fun scoldGuest(player: Player, table: OriginDiningGuestTable) {
         conversations.cancelActor(table.npcId, "meal-stolen")
         life.preempt(table.npcId)
-        val npc = runCatching { CitizensAPI.getNPCRegistry().getById(table.npcId) }.getOrNull()?.takeIf { it.isSpawned } ?: return
+        val npc = runCatching { diningRegistry()?.getById(table.npcId) }.getOrNull()?.takeIf { it.isSpawned } ?: return
         ru.arc.origin.scene.faceOriginScenePoint(npc, player.eyeLocation)
         (npc.entity as? LivingEntity)?.swingMainHand()
         val lines = listOf("Эй, это мой обед!", "Руки от моей тарелки!", "Закажи себе, воришка.")
@@ -3503,7 +3500,7 @@ private class OriginDiningService : AutoCloseable {
             OriginNpcHolograms.showTemporaryBubble(npcId, listOf(line), durationTicks, owner)
         }
         if (bubbleShown) return null
-        val npc = runCatching { CitizensAPI.getNPCRegistry().getById(npcId) }.getOrNull()?.takeIf { it.isSpawned } ?: return null
+        val npc = runCatching { diningRegistry()?.getById(npcId) }.getOrNull()?.takeIf { it.isSpawned } ?: return null
         clearSpeech(npcId)
         val display = npc.entity.world.spawn(npc.entity.location.clone().add(0.0, OriginDiningLayout.ambientSpeechHeight, 0.0), TextDisplay::class.java).apply {
             text(Component.text(line, color))
@@ -3554,7 +3551,7 @@ private class OriginDiningService : AutoCloseable {
         val waiterId = table.waiterId
         if (isWaiterResting(waiterId)) return false
         if (waiterId in ambientRoutes || waiterId in activeDeliveries || waiterId in waiterApproaches || waiterId in waiterAssignments || waiterId in waiterReturns) return false
-        if (!leavesWaiterFreeForPlayers(setOf(waiterId))) return false
+        if (!leavesWaiterFreeForPlayers { it == waiterId }) return false
         val npc = waiter(waiterId)?.takeIf { it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD } ?: return false
         if (!life.hasAudience(table.meal.inWorld(npc.entity.world))) return false
         val current = guestMeals[table.id]
@@ -3589,7 +3586,7 @@ private class OriginDiningService : AutoCloseable {
         val waiterId = table.waiterId
         if (isWaiterResting(waiterId) || waiterId in ambientRoutes || waiterId in activeDeliveries ||
             waiterId in waiterApproaches || waiterId in waiterAssignments || waiterId in waiterReturns) return false
-        if (!leavesWaiterFreeForPlayers(setOf(waiterId))) return false
+        if (!leavesWaiterFreeForPlayers { it == waiterId }) return false
         val npc = waiter(waiterId)?.takeIf { it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD } ?: return false
         if (!life.hasAudience(table.meal.inWorld(npc.entity.world))) return false
         val pickup = OriginDiningLayout.waiterHome(waiterId)?.inWorld(npc.entity.world) ?: return false
@@ -3781,14 +3778,12 @@ private class OriginDiningService : AutoCloseable {
     private fun isWaiterResting(waiterId: Int, now: Long = System.currentTimeMillis()): Boolean =
         waiterRestRemainingMillis(waiterId, now) > 0L
 
-    private fun leavesWaiterFreeForPlayers(starting: Set<Int>): Boolean {
-        val unavailable = ambientRoutes.keys + waiterReturns.keys + activeDeliveries.keys +
-            waiterApproaches.keys + waiterAssignments.keys + pendingWaiterCalls.keys + diningCoordinator.busyActors() +
-            OriginDiningReliabilityPolicy.RESTAURANT_WAITERS.filter { id ->
-                waiter(id)?.takeIf { it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD } == null
-            }
-        return OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(starting, unavailable)
-    }
+    private inline fun leavesWaiterFreeForPlayers(starting: (Int) -> Boolean): Boolean =
+        OriginDiningReliabilityPolicy.leavesRestaurantWaiterFree(starting) { id ->
+            id !in ambientRoutes && id !in waiterReturns && id !in activeDeliveries &&
+                id !in waiterApproaches && id !in waiterAssignments && id !in pendingWaiterCalls &&
+                !diningCoordinator.isBusy(id) && waiter(id)?.let { it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD } == true
+        }
 
     private fun waiterRestRemainingMillis(waiterId: Int, now: Long = System.currentTimeMillis()): Long =
         (ambientWaiterAvailableAt.getOrDefault(waiterId, 0L) - now).coerceAtLeast(0L)
@@ -3812,8 +3807,14 @@ private class OriginDiningService : AutoCloseable {
         var routesStarted = 0
         // Empty and missing meals enter the same FIFO immediately, not a random
         // 18–30 second rotation. A failed route retains its explicit retry time.
-        tables.filter { it.id !in guestMeals || life.isEmpty(it.id) }.forEach {
-            ambientTableDueAt.putIfAbsent(it.id, now)
+        for (table in tables) {
+            if (table.id !in guestMeals || life.isEmpty(table.id)) ambientTableDueAt.putIfAbsent(table.id, now)
+        }
+        // Keep cleanup and FIFO timestamps alive even when routes cannot reach an audience.
+        if (!life.hasViewers || !diningCitizensReady()) {
+            if (now >= nextAmbientAt && tables.isNotEmpty()) nextAmbientAt = now + OriginDiningAmbientLayout.cycleDelayMillis.random()
+            conversations.tick(now, venueAvailable = false)
+            return
         }
         val tablesById = tables.associateBy { it.id }
         val urgentTables = OriginDiningReliabilityPolicy.serviceQueue(ambientTableDueAt, guestMeals.keys, now)
@@ -4040,7 +4041,7 @@ private class OriginDiningService : AutoCloseable {
         }
         clearWaiterCarry(waiterId)
         if (!Bukkit.getPluginManager().isPluginEnabled("Citizens")) return
-        runCatching { CitizensAPI.getNPCRegistry().getById(waiterId) }.getOrNull()?.takeIf { it.isSpawned }?.let { npc ->
+        waiter(waiterId)?.takeIf { it.isSpawned }?.let { npc ->
             if (force) stopWaiterNavigation(npc)
             npc.entity.removeScoreboardTag(WAITER_BUSY_TAG)
         }

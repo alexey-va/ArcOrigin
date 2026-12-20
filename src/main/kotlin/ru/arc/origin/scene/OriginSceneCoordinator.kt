@@ -51,6 +51,8 @@ internal class OriginSceneCoordinator {
     fun isDue(sceneId: String, cycleId: String, nowMillis: Long): Boolean =
         nowMillis >= dueAt.getOrDefault(sceneId to cycleId, 0L)
 
+    fun isBusy(actorId: Int): Boolean = actorId in actorOwners
+
     fun busyActors(): Set<Int> = actorOwners.keys.toSet()
 
     fun owns(lease: OriginSceneLease): Boolean = leases[lease.token] == lease &&
