@@ -69,13 +69,15 @@ elapsed milliseconds, remaining cooldown, wait reason and last result.
 `/arc npccycle forge master-horseshoe` starts an existing cycle. Runtime overrides
 live in the ops repository at `classic/plugins/ARC/modules/origin-scenes.yml`;
 bundled defaults are `src/main/resources/modules/origin-scenes.yml`. Keep both
-schemas compatible. The figure authoring helper is `scripts/forge_figures.py`.
+schemas compatible. ARC retains the forge and multipart model tools in
+`scripts/forge_figures.py` and `scripts/mount_yard_models.py`.
 
-Living-stable authoring uses `scripts/mount_yard_scene.py` and the multipart
-models in `scripts/mount_yard_models.py`. The helper emits an apply_patch patch
-for only the mount-yard section; it preserves unrelated forge overrides.
-Run `python3 -B -m unittest discover -s scripts -p 'test_mount_yard*.py'` for
-model budgets, leased attachments, native pose compatibility and repeatability.
+Edit the bundled scene in ArcOrigin. The historical ARC yard generator assumes
+the retired horse 371 and predates the separate work anchors. Regenerating the
+whole yard from that layout would discard newer assignments.
+`MountYardPlanTest` loads the bundled plan and checks field circuits, pen bounds,
+caravan routing, native poses and the saddle handoff. The grid check covers
+the authored restrictions. Physical obstructions still need an in-world check.
 Native actor identities and physical support blocks are recorded in ops
 `docs/knowledge/npc-scene-origin-mounts.md` and `assets/origin-mount-yard/`.
 
@@ -86,6 +88,7 @@ Native actor identities and physical support blocks are recorded in ops
   --tests ru.arc.origin.scene.OriginSceneExecutionTest \
   --tests ru.arc.origin.scene.OriginSceneResourcesTest \
   --tests ru.arc.origin.scene.OriginScenePlanTest \
+  --tests ru.arc.origin.scene.MountYardPlanTest \
   --tests ru.arc.origin.scene.OriginScenePropContractTest \
   --tests ru.arc.origin.scene.OriginSceneCoordinatorTest \
   --tests ru.arc.commands.arc.subcommands.NpcCycleSubCommandTest
