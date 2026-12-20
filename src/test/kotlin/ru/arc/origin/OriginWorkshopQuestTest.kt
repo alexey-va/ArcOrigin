@@ -47,6 +47,28 @@ class OriginWorkshopQuestTest : StringSpec({
             f.raw shouldBe null
         }
     }
+
+    "closing after the quota commits restores the stored claim before any furniture or quest award" {
+        WorkshopQuestFixture().use { f ->
+            val codec = workshopCraftClaimCodec()
+            val previous = codec.encode(WorkshopCraftClaim(UUID.randomUUID().toString(), 1))
+            f.raw = previous
+            val request = UUID.randomUUID()
+            val replies = mutableListOf<String?>()
+            f.rewards.complete(f.player, request, { true }) { replies += it }
+            f.durable.complete(true)
+            codec.decode(requireNotNull(f.raw)).request shouldBe request.toString()
+            f.player.inventory.contains(Material.PAPER) shouldBe false
+
+            f.rewards.close()
+            f.scheduler.executeImmediate()
+
+            f.raw shouldBe previous
+            replies shouldBe emptyList()
+            f.events shouldBe emptyList()
+            f.player.inventory.contains(Material.PAPER) shouldBe false
+        }
+    }
 })
 
 private class WorkshopQuestFixture : AutoCloseable {
@@ -66,8 +88,11 @@ private class WorkshopQuestFixture : AutoCloseable {
     private val redis = mockk<RedisOperations>().also { store ->
         every { store.loadMapEntries(any(), any()) } answers { CompletableFuture.completedFuture(listOf(raw)) }
         every { store.compareAndSetMapEntry(any(), any(), any(), any()) } answers {
+            val expected = arg<String?>(2)
             val replacement = arg<String?>(3)
-            durable.thenApply { accepted -> if (accepted) raw = replacement; accepted }
+            durable.thenApply { accepted ->
+                (accepted && raw == expected).also { matched -> if (matched) raw = replacement }
+            }
         }
     }
     val rewards: OriginWorkshopCraftRewards

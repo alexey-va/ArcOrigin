@@ -153,7 +153,7 @@ class OriginSceneResourcesTest : StringSpec({
         verify(exactly = 1) { lookClose.lookClose(false) }
         verify(exactly = 1) { lookClose.lookClose(true) }
         verify(exactly = 0) { npc.faceLocation(any()) }
-        mockitoVerify(entity, times(0)).setRotation(any(), any())
+        mockitoVerify(entity, times(0)).setRotation(any<Float>(), any<Float>())
     }
 
     "horizontal conversation ignores partner height and restores body yaw through the latest lease" {
@@ -178,7 +178,7 @@ class OriginSceneResourcesTest : StringSpec({
         resources.cleanup() shouldBe emptyList()
         rotations.turns shouldContainExactly listOf(-90f to 0f, -90f to 6f, 37f to 4f)
         verify(exactly = 0) { npc.faceLocation(any()) }
-        mockitoVerify(entity, times(0)).setRotation(any(), any())
+        mockitoVerify(entity, times(0)).setRotation(any<Float>(), any<Float>())
     }
 
     "work point above feet but below eyes makes a seated guest look down smoothly" {
@@ -204,7 +204,7 @@ class OriginSceneResourcesTest : StringSpec({
         verify(exactly = 0) { npc.faceLocation(any()) }
         resources.cleanup() shouldBe emptyList()
         rotations.turns.last() shouldBe (12f to 3f)
-        mockitoVerify(entity, times(0)).setRotation(any(), any())
+        mockitoVerify(entity, times(0)).setRotation(any<Float>(), any<Float>())
     }
 
     "cleanup does not overwrite a newer rotation owner" {

@@ -1,7 +1,6 @@
 package ru.arc.origin
 
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.every
@@ -14,13 +13,14 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.EquipmentSlot
-import org.bukkit.util.Transformation
 import org.joml.Vector3f
 import ru.arc.origin.scene.OriginScenePlan
+import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.nio.file.Files
-import kotlin.math.hypot
-import kotlin.math.abs
+import java.util.UUID
+
+private val haulCartAtChunkEdge = OriginWorkshopPoint(15.5, 70.0, 7.5)
 
 class OriginOddJobForgeTest : StringSpec({
     "successive forge orders update the HUD and world cue without repeating their instructions in chat" {
@@ -37,49 +37,6 @@ class OriginOddJobForgeTest : StringSpec({
             messages().none { "Новый заказ:" in it } shouldBe true
             f.plain(f.player.bossBars.single().name()) shouldContain "возьми"
             (f.target != null) shouldBe true
-        } }
-    }
-
-    "only Edgar starts a forge shift and the cart follows view yaw when the worker's body faces sideways" {
-        OddJobsFixture().use { f -> failOnUnsupportedMockBukkitOperation {
-            for (actor in listOf(351, 354)) {
-                f.moveNpc(actor)
-                f.game.interact(f.player, actor) shouldBe false
-            }
-            f.screens shouldBe emptyList()
-            f.game.isWorking(f.player.uniqueId) shouldBe false
-            f.begin(349, OriginOddJobVariant.HAUL_IRON)
-            f.leases.single().actorIds shouldBe setOf(349, 362, 351)
-            f.stroke(OriginOddJobStationId.ORE_STOCK); f.strokeCart(); f.strokeCart()
-            val job = f.game.currentJob(f.player.uniqueId)!!
-            var transform: Transformation? = null
-            var releasedAt: Location? = null
-            val cart = f.cartDisplays.first()
-            every { cart.transformation = any() } answers { transform = firstArg() }
-            every { cart.teleport(any()) } answers { releasedAt = firstArg<Location>().clone() }
-            // Native GrocerMC observation, 2026-10-21 11:51:05: looking and body headings differ by 50 degrees.
-            val viewYaw = 150.30119324f
-            f.bodyYawOverride = 200.30119324f
-            val at = Location(f.world, 2.0, 70.0, 5.0, viewYaw, 0f)
-            f.player.teleport(at)
-            repeat(100) { f.forge.sync(f.player, job) }
-            val angle = Math.toRadians(viewYaw.toDouble())
-            val forward = Vector3f((-kotlin.math.sin(angle)).toFloat(), 0f, kotlin.math.cos(angle).toFloat())
-            val carried = requireNotNull(transform)
-            val worldPose = requireNotNull(releasedAt)
-            val offset = Vector3f((worldPose.x - at.x).toFloat(), 0f, (worldPose.z - at.z).toFloat())
-            abs(offset.dot(forward).toDouble() - 1) shouldBeLessThan 0.001
-            // Model handles are -Z; native ItemDisplay adds Y+180 before the authored left rotation.
-            val handles = carried.leftRotation.transform(Vector3f(0f, 0f, 1f))
-            abs(handles.dot(forward).toDouble() + 1) shouldBeLessThan 1e-6
-            f.forge.sync(f.player, job.copy(stage = OriginOddJobStage.HAUL_UNLOAD))
-            val parked = requireNotNull(releasedAt)
-            parked shouldBe worldPose
-            val handleTip = carried.leftRotation.transform(Vector3f(0f, 0f, 1.041f))
-            val handleAt = parked.clone().add(handleTip.x.toDouble(), 0.0, handleTip.z.toDouble())
-            // Once settled, the authored grips meet the worker, facing their view rather than body yaw.
-            hypot(handleAt.x - at.x, handleAt.z - at.z) shouldBeLessThan 0.05
-            f.payments shouldBe emptyList()
         } }
     }
 
@@ -168,16 +125,17 @@ class OriginOddJobForgeTest : StringSpec({
     }
 
     "haul completion uses the player's pad XZ even above the pad with the cart outside" {
-        OddJobsFixture().use { f -> failOnUnsupportedMockBukkitOperation {
+        OddJobsFixture(cartStart = haulCartAtChunkEdge).use { f -> failOnUnsupportedMockBukkitOperation {
             f.begin(349, OriginOddJobVariant.HAUL_IRON)
             f.stroke(OriginOddJobStationId.ORE_STOCK); f.strokeCart(); f.strokeCart()
             val destination = f.stations.getValue(OriginOddJobStationId.HAUL_DELIVERY).point
             val at = destination.clone().add(ODD_JOB_DESTINATION_HALF_WIDTH - 0.01, 100.0, 0.0).apply { yaw = -90f }
             f.player.teleport(at)
-            val cartX = at.x + originForgeCartCarryPose(at.yaw.toDouble()).center.x
-            (cartX - destination.x > ODD_JOB_DESTINATION_HALF_WIDTH) shouldBe true
+            f.world.isChunkLoaded(1, 0) shouldBe false
+            f.paper.performTicks(1)
             // The normal game tick used to cancel at its NPC-based 3D area gate before delivery.
             f.game.tick(f.now)
+            (requireNotNull(f.renderedCartAt).x - destination.x > ODD_JOB_DESTINATION_HALF_WIDTH) shouldBe true
             f.payments.single().kind shouldBe OriginSideJobKind.FORGE
             f.game.currentJob(f.player.uniqueId) shouldBe null
             repeat(12) { f.scheduler.tick() }
@@ -188,7 +146,7 @@ class OriginOddJobForgeTest : StringSpec({
     }
 
     "right click on the haul pad shares automatic delivery without rechecking spent admission resources" {
-        OddJobsFixture().use { f -> failOnUnsupportedMockBukkitOperation {
+        OddJobsFixture(cartStart = haulCartAtChunkEdge).use { f -> failOnUnsupportedMockBukkitOperation {
             f.begin(349, OriginOddJobVariant.HAUL_COPPER)
             f.stroke(OriginOddJobStationId.ORE_STOCK); f.strokeCart(); f.strokeCart()
             val job = f.game.currentJob(f.player.uniqueId)!!
@@ -216,23 +174,76 @@ class OriginOddJobForgeTest : StringSpec({
         } }
     }
 
-    "cart inside the haul pad does not deliver while its worker remains outside" {
-        OddJobsFixture().use { f -> failOnUnsupportedMockBukkitOperation {
-            f.begin(349, OriginOddJobVariant.HAUL_IRON)
-            f.stroke(OriginOddJobStationId.ORE_STOCK); f.strokeCart(); f.strokeCart()
-            val destination = f.stations.getValue(OriginOddJobStationId.HAUL_DELIVERY).point
-            val at = destination.clone().add(ODD_JOB_DESTINATION_HALF_WIDTH + 0.01, 0.0, 0.0).apply { yaw = 90f }
-            f.player.teleport(at)
-            val cartX = at.x + originForgeCartCarryPose(at.yaw.toDouble()).center.x
-            (abs(cartX - destination.x) < ODD_JOB_DESTINATION_HALF_WIDTH) shouldBe true
-            repeat(8) { f.scheduler.tick() }
-            f.game.currentJob(f.player.uniqueId)!!.stage shouldBe OriginOddJobStage.HAUL_PUSH
-            f.payments shouldBe emptyList()
-        } }
+    "haul delivery follows the worker inside the rotated pad even when the cart display is absent" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("forge-pad")
+            val otherWorld = paper.addSimpleWorld("forge-other")
+            val player = paper.addPlayer("Hauler")
+            val center = Location(world, 0.0, 70.0, 0.0, 90f, 0f)
+            val floor = world.getBlockAt(0, 69, 0).apply { type = Material.STONE }
+            val pad = OriginOddJobStation(center, floor, setOf(Material.STONE))
+            val offer = OriginOddJobOffer(UUID.randomUUID(), OriginOddJobVariant.HAUL_IRON, 1, false)
+            val pickup = requireNotNull(OriginOddJobsProgress(240_000).begin(player.uniqueId, offer, 1_000))
+            val pushing = pickup.copy(stage = OriginOddJobStage.HAUL_PUSH)
+            OriginOddJobForge().use { forge ->
+                val marker = originOddJobDestinationPieces()
+                val width = marker.maxOf { it.center.x + it.size.x / 2 }
+                val length = marker.maxOf { it.center.z + it.size.z / 2 }
+                player.teleport(center.clone().add(length - 0.0001, 80.0, width - 0.0001))
+                forge.tick(player, pushing, pad) shouldBe true
+                forge.tick(player, pickup, pad) shouldBe false
+                player.teleport(center.clone().add(length + 0.01, 0.0, 0.0))
+                forge.tick(player, pushing, pad) shouldBe false
+                player.teleport(center.clone().add(0.0, 0.0, width - 0.0001))
+                forge.tick(player, pushing, pad) shouldBe true
+                player.teleport(center.clone().add(0.0, 0.0, width + 0.01))
+                forge.tick(player, pushing, pad) shouldBe false
+                player.teleport(Location(otherWorld, 0.0, 70.0, 0.0))
+                forge.tick(player, pushing, pad) shouldBe false
+            }
+        }
+    }
+
+    "the cart in the delivery pad does not pay until its worker enters" {
+        // The pad is beside an unloaded chunk, where the cart keeps its last position.
+        OddJobsFixture(cartStart = haulCartAtChunkEdge, haulPad = haulCartAtChunkEdge).use { f ->
+            failOnUnsupportedMockBukkitOperation {
+                for (actor in listOf(351, 354)) {
+                    f.moveNpc(actor)
+                    f.game.interact(f.player, actor) shouldBe false
+                }
+                f.screens shouldBe emptyList()
+                f.game.isWorking(f.player.uniqueId) shouldBe false
+                f.begin(349, OriginOddJobVariant.HAUL_IRON)
+                f.leases.single().actorIds shouldBe setOf(349, 362, 351)
+                f.stroke(OriginOddJobStationId.ORE_STOCK)
+                f.strokeCart()
+                f.strokeCart()
+                val job = f.requireStage(OriginOddJobStage.HAUL_PUSH, "loaded cart in the delivery pad")
+                val pad = f.stations.getValue(OriginOddJobStationId.HAUL_DELIVERY).point
+                f.player.teleport(pad.clone().add(0.0, 0.0, -ODD_JOB_DESTINATION_HALF_LENGTH - 0.01))
+                f.paper.performTicks(1)
+                f.game.tick(f.now)
+                f.world.isChunkLoaded(1, 0) shouldBe false
+                val cart = requireNotNull(f.renderedCartAt)
+                cart.x shouldBe pad.x
+                cart.z shouldBe pad.z
+                f.requireStage(OriginOddJobStage.HAUL_PUSH, "worker remains outside the delivery pad")
+                f.payments shouldBe emptyList()
+
+                f.player.teleport(pad)
+                f.paper.performTicks(1)
+                f.game.tick(f.now)
+                f.payments.single().id shouldBe job.id
+                f.game.currentJob(f.player.uniqueId) shouldBe null
+                f.cartDisplays.none { it.isValid } shouldBe true
+                f.released shouldBe f.leases
+            }
+        }
     }
 
     "attached cart cannot finish outside the pad and interruption clears its lease" {
-        OddJobsFixture().use { f -> failOnUnsupportedMockBukkitOperation {
+        OddJobsFixture(cartStart = haulCartAtChunkEdge).use { f -> failOnUnsupportedMockBukkitOperation {
             f.begin(349, OriginOddJobVariant.HAUL_IRON)
             f.leases.single().actorIds shouldBe setOf(349, 362, 351)
             val request = f.game.currentJob(f.player.uniqueId)!!.id

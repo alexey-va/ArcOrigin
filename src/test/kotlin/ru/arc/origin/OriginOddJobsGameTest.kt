@@ -335,6 +335,10 @@ class OriginOddJobsGameTest : StringSpec({
         }
     }
     "Edgar's hauling order leases Savva and unloads automatically inside the ground marker" {
+        val cartStart = OriginWorkshopPoint(15.5, 70.0, 7.5)
+        val deliveryPad = OriginWorkshopPoint(15.5, 70.0, 12.5)
+        f.close()
+        f = OddJobsFixture(cartStart = cartStart, haulPad = deliveryPad)
         failOnUnsupportedMockBukkitOperation {
             f.begin(349, OriginOddJobVariant.HAUL_COPPER)
             f.leases.single().actorIds shouldBe setOf(349, 362, 351)
@@ -363,6 +367,9 @@ class OriginOddJobsGameTest : StringSpec({
             val loadedDisplays = f.cartDisplays.toList()
             f.strokeCart()
             f.game.currentJob(f.player.uniqueId)!!.stage shouldBe OriginOddJobStage.HAUL_PUSH
+            // This order checks orchestration with a stationary cart beside an unloaded chunk.
+            // PaperCartProbe exercises movement on loaded, native collision shapes.
+            f.world.isChunkLoaded(1, 0) shouldBe false
             f.game.tick(f.now)
             verify(exactly = 1) { f.glint.guide(any(), any()) }
             f.cartDisplays shouldBe loadedDisplays
@@ -372,22 +379,10 @@ class OriginOddJobsGameTest : StringSpec({
             }
             val destination = f.stations.getValue(OriginOddJobStationId.HAUL_DELIVERY)
             verify { f.visuals.destination(f.player, request, destination.point.clone().add(0.0, 0.05, 0.0), "Разгрузка сырья") }
-            val outline = originOddJobDestinationPieces()
-            val halfWidth = outline.maxOf { it.center.x + it.size.x / 2 }
-            val halfLength = outline.maxOf { it.center.z + it.size.z / 2 }
-            fun reaches(dx: Double, dz: Double, target: OriginOddJobStation = destination): Boolean {
-                f.player.teleport(target.point.clone().add(dx, 0.0, dz).apply { yaw = 0f })
-                return f.forge.tick(f.player, f.game.currentJob(f.player.uniqueId)!!, target)
-            }
-            reaches(halfWidth - 0.0001, halfLength - 0.0001) shouldBe true
-            reaches(halfWidth + 0.0001, 0.0) shouldBe false
-            reaches(0.0, halfLength + 0.0001) shouldBe false
-            reaches(-halfLength + 0.0001, halfWidth - 0.0001,
-                destination.copy(point = destination.point.clone().apply { yaw = 90f })) shouldBe true
             f.payments shouldBe emptyList()
-            // No authored lane: walking around the yard keeps the same cart and active hauling order.
-            f.player.teleport(Location(f.world, -4.0, 70.0, 9.0, 90f, 0f)); f.scheduler.tick()
+            f.player.teleport(Location(f.world, 16.5, 70.0, 9.0, 90f, 0f)); f.scheduler.tick()
             f.game.currentJob(f.player.uniqueId)!!.stage shouldBe OriginOddJobStage.HAUL_PUSH
+            f.cartDisplays shouldBe loadedDisplays
             f.payments shouldBe emptyList()
             f.dragCart()
             verify { cart.detach() }
@@ -993,15 +988,19 @@ class OriginOddJobsGameTest : StringSpec({
     }
 })
 
-internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Boolean = false) : AutoCloseable {
+internal class OddJobsFixture(
+    deferStations: Boolean = false,
+    doubleStocks: Boolean = false,
+    cartStart: OriginWorkshopPoint = OriginWorkshopPoint(2.5, 70.0, 7.5),
+    haulPad: OriginWorkshopPoint? = null,
+) : AutoCloseable {
     val paper = MockBukkitTestRuntime.open()
     private val itemFactory = paper.server.itemFactory
     val world = OddJobWorld().also { it.name = "rc_origin_spawn"; paper.server.addWorld(it); it.getChunkAt(0, 0) }
-    var bodyYawOverride: Float? = null
+    private val cartFloor = Location(world, cartStart.x, cartStart.y - 0.01, cartStart.z).block
     // The fixture has no native entity sight engine; block aiming is tested separately below.
     val player = object : org.mockbukkit.mockbukkit.entity.PlayerMock(paper.server, "OddJobTest") {
         override fun hasLineOfSight(other: Entity): Boolean = world.uid == other.world.uid
-        override fun getBodyYaw(): Float = bodyYawOverride ?: location.yaw
         override fun getHeight(): Double = 1.8
     }.also(paper.server::addPlayer)
     val config = oddJobTestConfig().copy(yardRider = OriginYardRider(490, UUID.fromString("00000000-0000-0000-0000-000000000490"), "Мирон"),
@@ -1013,9 +1012,11 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
     val rewards = mockk<OriginSideJobRewards>(relaxed = true)
     val visuals = mockk<OriginOddJobVisuals>(relaxed = true)
     val glint = mockk<OriginJobGlint>(relaxed = true)
-    val cartLayout = OriginForgeCartLayout(OriginWorkshopPoint(2.5, 70.0, 7.5), 90f,
+    val cartLayout = OriginForgeCartLayout(cartStart, 90f,
         "test:cart", org.joml.Vector3f(3f), 0.5625)
     val cartDisplays = mutableListOf<ru.arc.paper.display.PacketDisplay>()
+    var renderedCartAt: Location? = null
+        private set
     var cartBlocksBeforeFailure: Int? = null
     private val cartRenderer = mockk<ru.arc.paper.display.PaperPacketDisplays>(relaxed = true)
     val forge = OriginOddJobForge(cartLayout, { org.bukkit.inventory.ItemStack(Material.MINECART) }, { cartRenderer })
@@ -1063,13 +1064,20 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
 
     init {
         for (x in 0..10) for (z in 5..10) world.getBlockAt(x, 69, z).type = Material.STONE
+        cartFloor.type = Material.STONE
         fun track(display: ru.arc.paper.display.PacketDisplay) {
             var valid = true
             every { display.isValid } answers { valid }
             every { display.remove() } answers { valid = false }
             cartDisplays += display
         }
-        every { cartRenderer.spawnItem(any(), any()) } answers { mockk<ru.arc.paper.display.PacketItemDisplay>(relaxed = true).also(::track) }
+        every { cartRenderer.spawnItem(any(), any()) } answers {
+            renderedCartAt = firstArg<Location>().clone()
+            mockk<ru.arc.paper.display.PacketItemDisplay>(relaxed = true).also { display ->
+                every { display.teleport(any()) } answers { renderedCartAt = firstArg<Location>().clone() }
+                track(display)
+            }
+        }
         every { cartRenderer.spawnBlock(any(), any()) } answers {
             cartBlocksBeforeFailure?.let { left ->
                 if (left == 0) error("simulated cargo display failure")
@@ -1233,10 +1241,12 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
                 OriginOddJobStationId.HAUL_DELIVERY -> Material.GRAVEL
             }
             val ground = id == OriginOddJobStationId.HAUL_DELIVERY
-            val block = world.getBlockAt(index + 1, if (ground) 69 else 70, 3).also { it.type = material }
+            val point = (if (ground) haulPad?.let { Location(world, it.x, it.y, it.z) } else null)
+                ?: Location(world, index + 1.5, if (ground) 70.0 else 71.02, 3.5)
+            val block = world.getBlockAt(point.blockX, point.blockY - 1, point.blockZ).also { it.type = material }
             val resolved = if (doubleStocks && id in setOf(OriginOddJobStationId.BLANK, OriginOddJobStationId.ORE_STOCK))
                 oddJobTestDoubleChest(world, block.x, block.y, block.z, material).first() else block
-            id to OriginOddJobStation(Location(world, block.x + 0.5, if (ground) 70.0 else 71.02, 3.5), resolved, setOf(material))
+            id to OriginOddJobStation(point, resolved, setOf(material))
         }.toMap()
         game = OriginOddJobsGame(config, world.name, if (deferStations) emptyMap() else stations, rewards, visuals, LifecycleTaskScope(scheduler),
             acquire = { venue ->
@@ -1345,14 +1355,6 @@ internal class OddJobsFixture(deferStations: Boolean = false, doubleStocks: Bool
     fun strokeCart(elapsed: Long = 700) {
         val job = game.currentJob(player.uniqueId)!!
         val station = forge.station(player.uniqueId, job)!!
-        if (job.stage == OriginOddJobStage.HAUL_ATTACH) {
-            val collisionAvailable = try {
-                station.block.collisionShape
-                true
-            } catch (_: org.mockbukkit.mockbukkit.exception.UnimplementedOperationException) { false }
-            org.junit.jupiter.api.Assumptions.assumeTrue(collisionAvailable,
-                "MockBukkit BlockMock.getCollisionShape is unimplemented; native cart movement requires real VoxelShapes. See OriginOddJobCartTest for shared collision coverage.")
-        }
         now += elapsed
         val at = station.point.clone().add(0.0, -0.65, -2.2)
         at.setDirection(station.point.clone().toVector().subtract(at.clone().add(0.0, player.eyeHeight, 0.0).toVector()))

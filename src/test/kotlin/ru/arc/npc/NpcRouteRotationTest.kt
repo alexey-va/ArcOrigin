@@ -38,7 +38,7 @@ class NpcRouteRotationTest : FreeSpec({
 
         var tick = 0
         val rotation = NpcRouteRotation(npc, 5f, currentTick = { ++tick })
-        verify(exactly = 0) { entity.setRotation(any(), any()) }
+        verify(exactly = 0) { entity.setRotation(any<Float>(), any<Float>()) }
         rotation.turnToward(-170f) shouldBe false
         rotation.yaw shouldBe 175f
         rotation.turnToward(-170f) shouldBe false
@@ -54,15 +54,12 @@ class NpcRouteRotationTest : FreeSpec({
         rotation.close()
         rotation.turnToward(0f) shouldBe false
         rotation.yaw shouldBe -170f
-        verify(exactly = 5) { entity.setRotation(any(), any()) }
+        verify(exactly = 5) { entity.setRotation(any<Float>(), any<Float>()) }
         verify(exactly = 0) { trait.createPacketSession(any()) }
         verify(exactly = 0) { physicalRotation.rotateToHave(0f, 0f) }
     }
 
     "the Citizens idle runner keeps the authored body head and pitch after every turn" {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-            RotationTrait::class.java.classLoader.getResource("com/mojang/authlib/GameProfileRepository.class") != null,
-            "Citizens NMS method signatures require Mojang authlib, absent from MockBukkit's runtime; idle rotation is also checked against the exact live Citizens bytecode.")
         val npc = mockk<NPC>(relaxed = true)
         val entity = mockk<LivingEntity>(relaxed = true)
         val world = mockk<World>()
@@ -87,7 +84,9 @@ class NpcRouteRotationTest : FreeSpec({
         every { entity.bodyYaw = any() } answers { body = firstArg() }
         every { entity.pitch } answers { pitch }
         every { entity.location } answers { Location(world, 0.0, 70.0, 0.0, head, pitch) }
-        every { entity.setRotation(any(), any()) } answers { head = firstArg(); pitch = secondArg() }
+        every { entity.setRotation(any<Float>(), any<Float>()) } answers { head = firstArg(); pitch = secondArg() }
+        // Initialize Citizens before MockK starts recording its first NMS call.
+        Class.forName(NMS::class.java.name, true, NMS::class.java.classLoader)
         mockkStatic(NMS::class)
         every { NMS.getYaw(entity) } answers { body }
         every { NMS.getHeadYaw(entity) } answers { head }

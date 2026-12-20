@@ -1109,8 +1109,8 @@ private class YardFixture(variant: OriginOddJobVariant = OriginOddJobVariant.YAR
         every { isAware = any() } answers { nativeAware = firstArg() }
         every { isCollidable } answers { collidable }
         every { isCollidable = any() } answers { collidable = firstArg() }
-        every { hasGravity() } answers { gravity }
-        every { setGravity(any()) } answers { gravity = firstArg() }
+        every { hasGravity() } answers { this@YardFixture.gravity }
+        every { setGravity(any()) } answers { this@YardFixture.gravity = firstArg() }
         every { isJumping } answers { jumping }
         every { isJumping = any() } answers { jumping = firstArg() }
         every { isRearing } answers { rearing }

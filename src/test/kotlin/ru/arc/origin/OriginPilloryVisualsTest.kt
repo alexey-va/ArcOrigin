@@ -13,6 +13,7 @@ import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
+import org.bukkit.inventory.ItemStack
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketTextDisplay
@@ -827,6 +828,6 @@ private fun pilloryPrisoner(at: Location) = mockk<Player>(relaxed = true) {
     every { height } returns 1.8
     every { uniqueId } returns UUID.randomUUID()
     every { pose } returns Pose.STANDING
-    every { inventory.helmet } returns null
-    every { inventory.chestplate } returns null
+    every { inventory.helmet } returns ItemStack.empty()
+    every { inventory.chestplate } returns ItemStack.empty()
 }

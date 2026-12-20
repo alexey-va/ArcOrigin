@@ -27,13 +27,20 @@ jobs:
           java-version: "25"
       - name: Verify arc-core consumer architecture
         uses: alexey-va/arc-core/.github/actions/verify-consumer@8b98f0f0dbc274d5489e492f2598f03995bbf706
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - name: Run unit tests
-        run: ./gradlew --no-daemon --build-cache test
+      - uses: alexey-va/arc-core/.github/actions/paper-e2e@9d700cfdd048af6d7301821454bd730b73ce4f90
+        with:
+          arc: 'false'
+      - name: Run unit tests and assemble the cart probe
+        run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-daemon --build-cache test preparePaperCartProbe
+      - name: Exercise cart movement, obstructions and delivery on Paper 26.3
+        timeout-minutes: 5
+        run: bash src/test/paper/cart.sh
       - name: Verify Docker daemon
         run: docker info
       - name: Run Redis integration tests
-        run: ./gradlew --no-daemon --build-cache integrationTest
+        run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-daemon --build-cache integrationTest
       - name: Preserve unit and integration reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -46,6 +53,7 @@ jobs:
             build/reports/tests/integrationTest/
             build/test-results/integrationTest/
             build/reports/jacoco/test/
+            build/paper-test/cart-console.log
           if-no-files-found: warn
       - name: Build deterministic JARs and stage immutable Maven artifacts
         run: >-

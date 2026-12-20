@@ -78,7 +78,7 @@ class OriginOddJobCartTest : StringSpec({
         }
     }
 
-    "source pose export includes continuous slab step descent reverse and wall motion at twenty hertz" {
+    "cart motion remains continuous on slopes and stairs and stops at walls" {
         val began = System.nanoTime()
         val terraces = listOf(floor, platform(2.0, 4.0, 0.5), platform(4.0, 7.0, 1.0), platform(7.0, 9.0, 0.5))
         val ascent = drive("slab-step-flat", terraces, start(), 11.0)
@@ -102,6 +102,8 @@ class OriginOddJobCartTest : StringSpec({
         settled(reverse, 0.0, 70.0)
         settled(single, 6.0, 71.0)
         settled(hill, 13.0, 74.0)
+        hill.frames.maxOf { abs(it.worker.z + 1 - it.pose.point.z) } shouldBeLessThan 4.0
+        hill.frames.maxOf { abs(it.worker.y - it.pose.point.y) } shouldBeLessThan 3.0
         (single.frames.minOf { it.pose.pitch } < -8f) shouldBe true
         // It tips while the front is still beside the riser, before the axle is on top.
         single.frames.any { it.pose.pitch < -8f && it.pose.point.z < 2 && it.pose.point.y > 70.05 } shouldBe true
@@ -119,14 +121,6 @@ class OriginOddJobCartTest : StringSpec({
             (target - pose.point.z) shouldBeLessThan 1.0
         }
         (pose.point.z > 110.0) shouldBe true
-    }
-
-    "walking up consecutive half block steps catches up on the summit without resetting the cart" {
-        val stairs = (0..7).map { platform(2.0 + it * 0.75, 2.75 + it * 0.75, (it + 1) * 0.5) } + platform(8.0, 16.0, 4.0)
-        val example = drive("stairs", listOf(floor) + stairs, start(), 13.0, speed = 0.21585)
-        example.frames.maxOf { abs(it.worker.z + 1 - it.pose.point.z) } shouldBeLessThan 4.0
-        example.frames.maxOf { abs(it.worker.y - it.pose.point.y) } shouldBeLessThan 3.0
-        settled(example, 13.0, 74.0)
     }
 
     "same-tick cart callers advance and render only once" {
@@ -393,6 +387,31 @@ class OriginOddJobCartTest : StringSpec({
             abs(recovered.y - 74.0) shouldBeLessThan 0.012
             abs(recovered.z - 101.0) shouldBeLessThan 0.025
             (f.blockReads in 1..245) shouldBe true
+        }
+    }
+
+    "the parked model's handles meet the worker with a sideways body yaw" {
+        CartDisplayFixture(layout).use { f ->
+            // GrocerMC captured view and body yaw fifty degrees apart on 2026-10-21.
+            f.at = Location(f.world, 2.0, 70.0, 5.0, 150.30119324f, 0f)
+            every { f.player.bodyYaw } returns 200.30119324f
+            repeat(100) { f.cart.follow(f.player, f.request) }
+            val display = f.locations.keys.filterIsInstance<PacketItemDisplay>().single()
+            val pushed = f.locations.getValue(display).clone()
+            val rotation = f.transforms.getValue(display).leftRotation
+            val angle = Math.toRadians(f.at.yaw.toDouble())
+            val forward = Vector3f((-kotlin.math.sin(angle)).toFloat(), 0f, kotlin.math.cos(angle).toFloat())
+            val offset = Vector3f((pushed.x - f.at.x).toFloat(), 0f, (pushed.z - f.at.z).toFloat())
+            abs(offset.dot(forward).toDouble() - 1.0) shouldBeLessThan 0.001
+            val handles = rotation.transform(Vector3f(0f, 0f, 1f))
+            abs(handles.dot(forward).toDouble() + 1.0) shouldBeLessThan 1e-6
+            handles.mul(1.041f)
+            val handleAt = pushed.clone().add(handles.x.toDouble(), 0.0, handles.z.toDouble())
+            hypot(handleAt.x - f.at.x, handleAt.z - f.at.z) shouldBeLessThan 0.05
+
+            f.cart.sync(f.player, f.request, false, listOf(f.cargo))
+            f.locations.getValue(display) shouldBe pushed
+            f.transforms.getValue(display).leftRotation shouldBe rotation
         }
     }
 

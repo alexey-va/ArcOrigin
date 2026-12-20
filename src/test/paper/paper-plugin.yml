@@ -1,0 +1,10 @@
+name: ArcOriginCartProbe
+version: '1'
+main: ru.arc.origin.PaperCartProbe
+api-version: '26.3'
+dependencies:
+  server:
+    ArcCore:
+      load: BEFORE
+      required: true
+      join-classpath: true

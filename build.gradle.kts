@@ -94,6 +94,8 @@ dependencies {
     testImplementation("ru.ruscrafting.thirdparty:rediseconomy:4.5.12")
     testImplementation("de.tr7zw:item-nbt-api:2.15.7")
     testImplementation("com.google.code.gson:gson:2.11.0")
+    // Citizens NMS declares Mojang profile types.
+    testRuntimeOnly("com.mojang:authlib:10.0.77") { isTransitive = false }
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
 
@@ -181,6 +183,33 @@ tasks.shadowJar {
 
 tasks.assemble {
     dependsOn(tasks.shadowJar)
+}
+
+val paperCartProbeJar by tasks.registering(Jar::class) {
+    archiveFileName.set("ArcOriginCartProbe.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("paper-test"))
+    from(sourceSets.test.get().output) {
+        include("ru/arc/origin/PaperCartProbe*.class")
+    }
+    // Exercise the compiled gameplay classes without starting ArcOrigin's ARC/Redis host.
+    from(sourceSets.main.get().output.classesDirs) {
+        include("ru/arc/origin/**")
+    }
+    from("src/test/paper/paper-plugin.yml")
+}
+
+tasks.register<Sync>("preparePaperCartProbe") {
+    description = "Stages the cart checks and real plugins for the disposable Paper server."
+    group = "verification"
+    val dependencies = listOf("ArcCore.jar", "PacketEvents.jar")
+        .map { layout.buildDirectory.file("paper-e2e/$it") }
+    doFirst {
+        dependencies.forEach {
+            check(it.get().asFile.isFile) { "Prepare the pinned Paper E2E artifacts before running the probe: ${it.get().asFile}" }
+        }
+    }
+    from(paperCartProbeJar, dependencies)
+    into(layout.buildDirectory.dir("paper-test/plugins"))
 }
 
 tasks.register<JavaExec>("exportSlimefunWorkshopPreview") {

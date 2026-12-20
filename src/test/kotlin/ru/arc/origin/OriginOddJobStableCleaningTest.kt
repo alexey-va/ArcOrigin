@@ -44,7 +44,7 @@ class OriginOddJobStableCleaningTest : StringSpec({
         }
     }
 
-    "scoop load unload and automatic final parking keep the same portions" {
+    "scooping, loading and unloading reuse the same private portion displays" {
         CleaningFixture().use { f -> failOnUnsupportedMockBukkitOperation {
             f.cleaning.available(f.world) shouldBe true
             f.sync()
@@ -52,9 +52,9 @@ class OriginOddJobStableCleaningTest : StringSpec({
             val initial = f.displays.toList()
             f.advance(OriginOddJobAction.PICKUP)
             f.advance(OriginOddJobAction.ATTACH_CART)
-            f.pushTo(f.stall.cart)
-            f.cleaning.tick(f.player, f.job) shouldBe OriginOddJobAction.PARK_CART
-            f.cleaning.canPark(f.player.uniqueId, f.job) shouldBe true
+            // Advance the actual job with arrivals supplied by the test. PaperCartProbe checks
+            // the field's physical arrival detection and final parking in a native world.
+            f.world.isChunkLoaded(1, 0) shouldBe false
             f.advance(OriginOddJobAction.PARK_CART)
             repeat(3) { index ->
                 val pile = requireNotNull(f.cleaning.station(f.player.uniqueId, f.job))
@@ -69,8 +69,6 @@ class OriginOddJobStableCleaningTest : StringSpec({
             f.job.stage shouldBe OriginOddJobStage.CLEAN_CART
             f.attached[f.cart] shouldBe false
             f.advance(OriginOddJobAction.ATTACH_CART)
-            f.pushTo(f.layout.unload)
-            f.cleaning.tick(f.player, f.job) shouldBe OriginOddJobAction.CART_ARRIVE
             f.advance(OriginOddJobAction.CART_ARRIVE)
             f.job.stage shouldBe OriginOddJobStage.CLEAN_UNLOAD
             f.advance(OriginOddJobAction.UNLOAD)
@@ -79,31 +77,8 @@ class OriginOddJobStableCleaningTest : StringSpec({
             f.blocks.all { f.positions.getValue(it).z > f.layout.unload.z + 1.5 } shouldBe true
             f.attached[f.cart] shouldBe false
             f.displays shouldBe initial
-            f.pushTo(OriginScenePoint(f.layout.cart.start.x, f.layout.cart.start.y, f.layout.cart.start.z))
-            f.cleaning.tick(f.player, f.job) shouldBe OriginOddJobAction.CART_ARRIVE
-            f.advance(OriginOddJobAction.CART_ARRIVE)
-            f.job.stage shouldBe OriginOddJobStage.CLEAN_PARK
-            f.cleaning.tick(f.player, f.job) shouldBe OriginOddJobAction.PARK_CART
-            f.advance(OriginOddJobAction.PARK_CART)
-            f.job.stage shouldBe OriginOddJobStage.CLEAN_TOOL_RETURN
-            f.advance(OriginOddJobAction.GEAR)
-            f.job.stage shouldBe OriginOddJobStage.RETURN
             f.cleaning.clear(f.player.uniqueId, f.job.id)
             f.displays.none { it.isValid } shouldBe true
-        } }
-    }
-
-    "cart parking uses the cart body and correct floor rather than the player's point" {
-        CleaningFixture().use { f -> failOnUnsupportedMockBukkitOperation {
-            f.sync(); f.advance(OriginOddJobAction.PICKUP); f.advance(OriginOddJobAction.ATTACH_CART)
-            f.player.teleport(Location(f.world, f.stall.cart.x + 0.9, f.stall.cart.y, f.stall.cart.z, 90f, 0f))
-            f.sync()
-            f.cleaning.canPark(f.player.uniqueId, f.job) shouldBe true
-            f.player.teleport(Location(f.world, f.stall.cart.x, f.stall.cart.y, f.stall.cart.z, -90f, 0f))
-            f.sync()
-            f.cleaning.canPark(f.player.uniqueId, f.job) shouldBe false
-            f.pushTo(f.stall.cart, height = 4.0)
-            f.cleaning.canPark(f.player.uniqueId, f.job) shouldBe false
         } }
     }
 
@@ -152,7 +127,7 @@ private class CleaningFixture : AutoCloseable {
     val player = createWorker("StableCleaner")
     val stall = OriginStableCleaningStall(OriginScenePoint(4.5, 70.0, 7.5),
         listOf(OriginScenePoint(2.5, 70.02, 8.5), OriginScenePoint(3.5, 70.02, 8.5), OriginScenePoint(4.5, 70.02, 8.5)))
-    val layout = OriginStableCleaningLayout(OriginForgeCartLayout(OriginWorkshopPoint(2.5, 70.0, 3.5), 0f,
+    val layout = OriginStableCleaningLayout(OriginForgeCartLayout(OriginWorkshopPoint(15.5, 70.0, 3.5), 0f,
         "test:cart", org.joml.Vector3f(3f), 0.5625), OriginScenePoint(7.5, 70.0, 7.5), mapOf(422 to stall,
         423 to OriginStableCleaningStall(OriginScenePoint(9.5, 70.0, 7.5),
             stall.piles.map { it.copy(x = it.x + 5.0) })))
@@ -173,8 +148,8 @@ private class CleaningFixture : AutoCloseable {
 
     init {
         world.getChunkAt(0, 0)
-        for (x in 0..12) for (z in 0..12) world.getBlockAt(x, 69, z).type = Material.STONE
-        player.teleport(Location(world, 2.5, 70.0, 2.5))
+        for (x in 0..15) for (z in 0..12) world.getBlockAt(x, 69, z).type = Material.STONE
+        player.teleport(Location(world, 15.5, 70.0, 2.5))
         fun track(display: PacketDisplay, at: Location) {
             var valid = true
             every { display.isValid } answers { valid }
@@ -208,19 +183,7 @@ private class CleaningFixture : AutoCloseable {
     }.also(paper.server::addPlayer)
     fun sync() = cleaning.sync(player, job)
     fun advance(action: OriginOddJobAction) {
-        if (action == OriginOddJobAction.ATTACH_CART) {
-            val collisionAvailable = try {
-                requireNotNull(cleaning.station(player.uniqueId, job)).block.collisionShape
-                true
-            } catch (_: org.mockbukkit.mockbukkit.exception.UnimplementedOperationException) { false }
-            org.junit.jupiter.api.Assumptions.assumeTrue(collisionAvailable,
-                "MockBukkit BlockMock.getCollisionShape is unimplemented; native cleaning cart movement requires real VoxelShapes. See OriginOddJobCartTest for shared collision coverage.")
-        }
         job = (progress.act(player.uniqueId, action, 2_000) as OriginOddJobStep.Changed).job
-        sync()
-    }
-    fun pushTo(point: OriginScenePoint, height: Double = 0.0) {
-        player.teleport(Location(world, point.x, point.y + height, point.z - 1.0, 0f, 0f))
         sync()
     }
     override fun close() { cleaning.close(); paper.close() }

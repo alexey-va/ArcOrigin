@@ -165,6 +165,7 @@ private class WaiterBrawlFixture : AutoCloseable {
             every { living.eyeLocation } answers { positions.getValue(id).clone().add(0.0, 1.62, 0.0) }
             every { living.isValid } returns true
             every { living.isDead } returns false
+            @Suppress("DEPRECATION") // The brawl uses this getter to restore the original state.
             every { living.isInvulnerable } answers { invulnerable.getValue(id) }
             every { living.isInvulnerable = any() } answers { invulnerable[id] = firstArg() }
             every { living.yaw } answers { positions.getValue(id).yaw }
