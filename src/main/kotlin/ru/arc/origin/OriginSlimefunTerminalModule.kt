@@ -124,7 +124,11 @@ internal object OriginSlimefunTerminalModule : PluginModule, Listener {
 
     override fun reload() {
         val path = ArcOriginPlugin.instance.legacyDataPath
-        if (!ConfigManager.ofModule(path, "origin-spawn.yml").bool("enabled", false)) return shutdown()
+        val spawn = ConfigManager.ofModule(path, "origin-spawn.yml")
+        val islands = OriginPortalId.SLIMEFUN
+        if (!spawn.bool("enabled", false) || !spawn.bool("origin-portals.enabled", true) ||
+            !spawn.bool("origin-portals.anchors.${islands.key}.enabled", islands.defaultEnabled)
+        ) return shutdown()
         val settings = SlimefunTerminalSettings.load(path)
         val world = requireNotNull(Bukkit.getWorld(settings.world)) { "Terminal world '${settings.world}' is unavailable" }
         runtime?.close()

@@ -28,13 +28,22 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class OriginSlimefunTerminalTest : FreeSpec({
-    "only enabled Origin requires the terminal world" {
+    val islandsOpen = "enabled: true\norigin-portals:\n  anchors:\n    slimefun:\n      enabled: true\n"
+
+    "only an enabled Origin and an open Islands portal require the terminal world" {
         withTerminalModule { profile, plugin ->
-            Files.writeString(profile, "enabled: false\n")
-            OriginSlimefunTerminalModule.init()
+            for (disabled in listOf(
+                islandsOpen.replaceFirst("enabled: true", "enabled: false"),
+                islandsOpen.replace("origin-portals:", "origin-portals:\n  enabled: false"),
+                "enabled: true\n",
+            )) {
+                Files.writeString(profile, disabled)
+                ConfigManager.reloadAll()
+                OriginSlimefunTerminalModule.init()
+            }
             verify(exactly = 0) { Bukkit.getWorld("rc_origin_spawn") }
 
-            Files.writeString(profile, "enabled: true\n")
+            Files.writeString(profile, islandsOpen)
             ConfigManager.reloadAll()
             shouldThrow<IllegalArgumentException> { OriginSlimefunTerminalModule.reload() }
                 .message shouldBe "Terminal world 'rc_origin_spawn' is unavailable"
@@ -42,9 +51,9 @@ class OriginSlimefunTerminalTest : FreeSpec({
         }
     }
 
-    "disabling Origin on reload retires the active terminal and its listeners once" {
+    "closing Islands on reload retires the active terminal and its listeners once" {
         withTerminalModule { profile, plugin ->
-            Files.writeString(profile, "enabled: true\n")
+            Files.writeString(profile, islandsOpen)
             val world = mockk<World>(relaxed = true)
             val hitbox = mockk<Interaction>(relaxed = true)
             val plugins = mockk<PluginManager>(relaxed = true)
@@ -56,7 +65,7 @@ class OriginSlimefunTerminalTest : FreeSpec({
             verify(exactly = 1) { plugins.registerEvents(OriginSlimefunTerminalModule, plugin) }
             verify(exactly = 1) { hitbox.isPersistent = false }
 
-            Files.writeString(profile, "enabled: false\n")
+            Files.writeString(profile, islandsOpen.replace("      enabled: true", "      enabled: false"))
             ConfigManager.reloadAll()
             OriginSlimefunTerminalModule.reload()
             OriginSlimefunTerminalModule.reload()
