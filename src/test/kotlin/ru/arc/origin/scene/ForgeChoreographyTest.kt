@@ -26,7 +26,25 @@ class ForgeChoreographyTest : StringSpec({
             "cool-crown", "drips", "carry-cold-crown", "return", "show", "remark", "pack-shoe-crown",
         )
         cycle.stepIds.filter { it in order } shouldBe order
-        (steps.getValue("draw") as OriginSceneStep.Swing).repetitions shouldBe 2
+        val strikes = listOf("draw", "draw-again").map { steps.getValue(it) as OriginSceneStep.Swing }
+        strikes.sumOf { it.repetitions } shouldBe 2
+        val metal = listOf("seat", "first-crown", "strip").map { steps.getValue(it) as OriginSceneStep.BlockDisplay }
+        for ((hit, billet) in strikes.zip(metal)) {
+            (abs(hit.contactOffset.y - billet.offset.y - billet.scale.y) < 1e-5) shouldBe true
+            (abs(hit.contactOffset.x) < billet.scale.x / 2 && abs(hit.contactOffset.z) < billet.scale.z / 2) shouldBe true
+        }
+        val ends = listOf("left-shoulder", "right-shoulder", "left-arm", "right-arm")
+        val before = ends.map { steps.getValue("seed-$it") as OriginSceneStep.BlockDisplay }
+        before.all { abs(it.offset.x) + it.scale.x / 2 < metal.first().scale.x / 2 } shouldBe true
+        for ((index, key) in listOf("draw", "draw-again").withIndex()) {
+            val contact = cycle.stepIds.indexOf(key)
+            val extension = cycle.steps.drop(contact + 1).takeWhile { it is OriginSceneStep.BlockDisplay }
+                .filterIsInstance<OriginSceneStep.BlockDisplay>()
+            extension.map { it.key }.toSet() shouldBe before.map { it.key }.toSet() + "shoe-crown"
+            val hold = cycle.steps[contact + extension.size + 1] as OriginSceneStep.Wait
+            extension.all { it.interpolationTicks in 2..hold.ticks.toInt() } shouldBe true
+            (metal[index].scale.y > metal[index + 1].scale.y) shouldBe true
+        }
         cycle.steps.filterIsInstance<OriginSceneStep.Equip>().none { it.material == "IRON_NUGGET" } shouldBe true
         val pieces = cycle.steps.filterIsInstance<OriginSceneStep.BlockDisplay>()
         val jaw = steps.getValue("rim-tool-jaw-a") as OriginSceneStep.BlockDisplay
