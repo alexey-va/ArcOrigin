@@ -265,7 +265,7 @@ internal class FairTavern(
                 val owner = if (age <= f.motion.hitTick) guest(f.owner) else null
                 if (age <= f.motion.hitTick && owner == null) f.departed = true
                 if (age in 1 until f.motion.hitTick) advance(f, age)
-                if (age == f.motion.hitTick) smash(f, f.victim?.let(::guest), owner?.let(::inYard) == true)
+                if (age == f.motion.hitTick) smash(f, f.victim?.let(::guest), owner)
                 age >= f.motion.hitTick + 10
             }
             showTosses()
@@ -293,10 +293,10 @@ internal class FairTavern(
                 reply = nextReply?.let { Reply(it, t) }
                 nextReply = null
                 val next = reply
-                if (next != null) animate(guest(next.culprit)?.location, 0)
-                else animate(brawl.target(t)?.let(::guest)?.location)
+                if (next != null) animate(guest(next.culprit), 0)
+                else animate(brawl.target(t)?.let(::guest))
             } else {
-                if (age % 2 == 0) animate(player.location, age)
+                if (age % 2 == 0) animate(player, age)
                 if (age == FairTavernModel.RELEASE) {
                     // Snapshot once. The mug neither homes in on a dodging guest nor recruits a bystander.
                     val target = player.eyeLocation.subtract(.0, .22, .0).jobPoint()
@@ -307,11 +307,11 @@ internal class FairTavern(
                 }
             }
         } else if (t % 2 == 0 && (!idle || t - shout <= 32 || brawl.broom(t) > .0)) {
-            animate(brawl.target(t)?.let(::guest)?.location)
+            animate(brawl.target(t)?.let(::guest))
         }
     }
 
-    private fun smash(f: Toss, victim: Player?, inYard: Boolean) {
+    private fun smash(f: Toss, victim: Player?, owner: Player?) {
         val contact = f.motion.impact
         fun touches(player: Player) = player.boundingBox.expand(.16).contains(contact.x, contact.y, contact.z)
         val diner = f.diner?.takeIf { it.present(world) && (f.motion.blocked || touches(it.actor)) }
@@ -327,7 +327,10 @@ internal class FairTavern(
         // The airborne prop still lands for bystanders after a disconnect. An
         // abandoned throw cannot recruit a culprit, start a reply or mark anyone.
         if (f.departed) return
-        if (diner != null) splash(diner, contact)
+        if (diner != null) {
+            if (owner != null) OriginDiningModule.mugReaction(diner, owner)
+            splash(diner, contact)
+        }
         if (hitPlayer) {
             val head = heads.getOrPut(victim.uniqueId) { foam(victim) }
             head.expires = now + 200
@@ -345,7 +348,7 @@ internal class FairTavern(
                 fair.say(bubble(), "Лови сдачу!", follow = ::bubble)
             }
         }
-        if (inYard && brawl.smash(f.owner, now)) {
+        if (owner != null && inYard(owner) && brawl.smash(f.owner, now)) {
             // Let the first bubble finish before the broom gets its own line.
             if (now - shout < PILLORY_REPLY_TICKS) chaseShout = shout + PILLORY_REPLY_TICKS + 1
             else scold(true)
@@ -412,11 +415,14 @@ internal class FairTavern(
         head.height = player.height
     }
 
-    private fun animate(target: Location?, replyAge: Int = -1) {
+    private fun animate(guest: Player?, replyAge: Int = -1) {
+        val target = guest?.location
+        val previous = keeper.parts.first { it.key == "head" }
         if (replyAge >= 0 && target != null) {
             idle = false
             feet.yaw = turnNpcYawToward(feet.yaw, npcRouteYaw(feet.x, feet.z, target.x, target.z), 39f)
-            keeper.show(FairTavernModel.keeper(feet, anger = .75, replyAge = replyAge))
+            keeper.show(FairTavernModel.keeper(feet, anger = .75, replyAge = replyAge,
+                eyes = guest.eyeLocation.jobPoint(), previousHead = previous))
             return
         }
         val broom = brawl.broom(now)
@@ -430,7 +436,8 @@ internal class FairTavern(
         val sweep = if (sweeping) sin(PI * age / 12) else .0
         if (sweeping && age == 4) world.playSound(feet, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .44f, .8f)
         val walk = if (!reached && !sweeping) step(goal) else null
-        val face = walk ?: target?.takeIf { pursuing || now - shout < 32 }
+        val watching = pursuing || now - shout < 32
+        val face = walk ?: target?.takeIf { watching }
         val yaw = if (face == null) home.yaw else npcRouteYaw(feet.x, feet.z, face.x, face.z)
         feet.yaw = turnNpcYawToward(feet.yaw, yaw, 39f)
         if (walk != null) {
@@ -447,9 +454,13 @@ internal class FairTavern(
             }
         }
         val shoutAge = now - shout
-        idle = !pursuing && shoutAge >= 32 && feet == home && waypoint == null
         val anger = if (shoutAge in 0..30) abs(sin(PI * shoutAge / 9)) * (1 - shoutAge / 38.0) else .0
-        keeper.show(FairTavernModel.keeper(feet, stride, maxOf(anger, .42 * broom), broom, sweep))
+        val frame = FairTavernModel.keeper(feet, stride, maxOf(anger, .42 * broom), broom, sweep,
+            eyes = if (watching) guest?.eyeLocation?.jobPoint() else null, previousHead = previous)
+        val head = frame.first { it.key == "head" }
+        idle = !pursuing && shoutAge >= 32 && feet == home && waypoint == null &&
+            head.pitch == .0 && head.yaw == frame.first().yaw
+        keeper.show(frame)
     }
 
     /** Replan at cell centres. The direct cardinal edges keep the actor clear of table corners. */

@@ -1,6 +1,5 @@
 package ru.arc.origin
 
-import org.bukkit.Location
 import org.bukkit.entity.LivingEntity
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.origin.OriginNpcHolograms
@@ -22,7 +21,13 @@ internal class OriginDiningConversationEffects(
         val gestures = OriginSceneResources()
         val tasks = LifecycleTaskScope()
         val speakers = mutableSetOf<Int>()
-        val targets = mutableMapOf<Int, Location>()
+        val targets = mutableMapOf<Int, Int>()
+
+        fun look(actorId: Int, nod: Float = 0f) {
+            val actor = diningActor(actorId) ?: return
+            val partner = targets[actorId]?.let(::diningActor) ?: return
+            resources.faceDiningPartner(actor, partner.entity, nod)
+        }
     }
 
     private val owners = mutableMapOf<UUID, Owned>()
@@ -44,12 +49,9 @@ internal class OriginDiningConversationEffects(
     }
 
     override fun face(ownerToken: UUID, actorId: Int, targetActorId: Int) {
-        val speaker = diningActor(actorId) ?: return
-        val other = diningActor(targetActorId) ?: return
         val owned = owners.getOrPut(ownerToken, ::Owned)
-        val target = other.entity.location
-        owned.targets[actorId] = target.clone()
-        owned.resources.faceHorizontal(speaker, target)
+        owned.targets[actorId] = targetActorId
+        owned.look(actorId)
     }
 
     override fun speak(ownerToken: UUID, actorId: Int, text: String, ttlMillis: Long) {
@@ -73,13 +75,9 @@ internal class OriginDiningConversationEffects(
                 if (owners[ownerToken] === owned) requireClean(owned.gestures)
             }
         } else {
-            actorIds.forEach { id -> diningActor(id)?.let { npc ->
-                owned.targets[id]?.let { owned.resources.faceHorizontal(npc, it, pitch = 6f) }
-            } }
+            actorIds.forEach { owned.look(it, nod = 6f) }
             owned.tasks.runLater(6) {
-                if (owners[ownerToken] === owned) actorIds.forEach { id -> diningActor(id)?.let { npc ->
-                    owned.targets[id]?.let { owned.resources.faceHorizontal(npc, it) }
-                } }
+                if (owners[ownerToken] === owned) actorIds.forEach { owned.look(it) }
             }
         }
     }

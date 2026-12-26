@@ -36,6 +36,7 @@ import ru.arc.npc.NpcRouteCell
 import ru.arc.npc.NpcRouteEvent
 import ru.arc.npc.NpcRouteObstacleSource
 import ru.arc.npc.NpcRouteProfile
+import ru.arc.npc.NpcRouteRotation
 import ru.arc.npc.smoothNpcRotation
 import ru.arc.observability.StructuredDebugLine
 import ru.arc.logging.ArcLogging.info
@@ -427,7 +428,10 @@ private class OriginSceneService(
             if (manual) "manual" else "ambient",
         )
         try {
-            cycle.actorIds.mapNotNull(::npc).forEach { it.entity.addScoreboardTag(BUSY_TAG) }
+            cycle.actorIds.mapNotNull(::npc).forEach {
+                it.entity.addScoreboardTag(BUSY_TAG)
+                running.resources.captureFacing(it)
+            }
             running.execution.start()
         } catch (failure: Exception) {
             reportFailure(running, "start", failure)
@@ -488,7 +492,10 @@ private class OriginSceneService(
             is OriginSceneStep.LookAtAnchor -> {
                 npc(step.actorId)?.takeIf(NPC::isSpawned)?.let { actor ->
                     val target = running.scene.anchors.getValue(step.anchor).inWorld(actor.entity.world)
-                    if (step.trackHeight) running.resources.facePoint(actor, target)
+                    val visitor = running.visit?.playerId?.let(Bukkit::getPlayer)
+                    if (visitor != null) {
+                        running.resources.followEyes(actor, visitor)?.let { running.execution.repeat(2L, it) }
+                    } else if (step.trackHeight) running.resources.facePoint(actor, target)
                     else running.resources.faceHorizontal(actor, target)
                 }
                 runStep(running, index + 1)
@@ -502,13 +509,12 @@ private class OriginSceneService(
                 }
             }
             is OriginSceneStep.LookAtActor -> {
-                val target = npc(step.targetActorId)?.takeIf(NPC::isSpawned)
-                if (target == null) finish(running, "look-target-missing")
-                else {
-                    npc(step.actorId)?.takeIf { it.isSpawned && it.entity.world == target.entity.world }
-                        ?.let { running.resources.faceHorizontal(it, target.entity.location) }
-                    runStep(running, index + 1)
-                }
+                val actor = npc(step.actorId)
+                val target = npc(step.targetActorId)
+                if (actor == null || target == null || !actor.isSpawned || !target.isSpawned ||
+                    actor.entity.world != target.entity.world) return finish(running, "look-target-missing")
+                running.resources.followEyes(actor, target)?.let { running.execution.repeat(2L, it) }
+                runStep(running, index + 1)
             }
             is OriginSceneStep.Equip -> {
                 equip(running, step.actorId, step.material)
@@ -583,6 +589,24 @@ private class OriginSceneService(
     private fun openStallGates(running: ActiveOriginSceneCycle, actorId: Int, world: World): Boolean =
         openOriginSceneStallGates(world, running.scene.actors.getValue(actorId).stallGateAnchorIds.map(running.scene.anchors::getValue))
 
+    /** Finish a walk facing its immediate work target, without an intervening turn to the stand yaw. */
+    private fun arrivalLook(running: ActiveOriginSceneCycle, next: Int, actorId: Int, world: World): Location? {
+        for (index in next until running.cycle.steps.size) {
+            val step = running.cycle.steps[index]
+            if (step is OriginSceneStep.Wait || step is OriginSceneStep.Move || step is OriginSceneStep.MoveGroup) break
+            if (step.actorId != actorId || step is OriginSceneStep.Equip) continue
+            return when (step) {
+                is OriginSceneStep.LookAtAnchor -> if (step.trackHeight)
+                    running.scene.anchors.getValue(step.anchor).inWorld(world) else null
+                is OriginSceneStep.LookAtSurface -> resolveSurfaceLookLocation(running, step.surface)
+                is OriginSceneStep.LookAtActor -> npc(step.targetActorId)?.takeIf(NPC::isSpawned)?.entity
+                    ?.takeIf { it.world == world }?.let { (it as? LivingEntity)?.eyeLocation ?: it.location }
+                else -> null
+            }
+        }
+        return null
+    }
+
     private fun move(running: ActiveOriginSceneCycle, index: Int, step: OriginSceneStep.Move) {
         val actor = npc(step.actorId)?.takeIf(NPC::isSpawned)
         val world = Bukkit.getWorld(plan.world)
@@ -607,6 +631,7 @@ private class OriginSceneService(
                 profile,
                 via = via,
                 faceOnArrival = finalPoint.explicitPose,
+                arrivalLookAt = arrivalLook(running, index + moves.size, actor.id, world),
             )
         ) {
             finish(running, "route-unavailable")
@@ -657,6 +682,7 @@ private class OriginSceneService(
                     profile,
                     via = route.via,
                     faceOnArrival = route.explicitPose,
+                    arrivalLookAt = arrivalLook(running, index + groups.size, route.actor.id, world),
                 )
             ) routeFailed = true
         }
@@ -1094,7 +1120,7 @@ private class OriginSceneService(
                 try { actor.entity.eject() } catch (failure: Exception) { failures += failure }
             }
         }
-        running.resources.cleanup().forEach { failure ->
+        running.resources.cleanupForReturn(restoreFacing = running.cycle.observesOnly && keepMounted).forEach { failure ->
             failures += IllegalStateException("Scene ${failure.resource} ${failure.id} cleanup failed", failure.failure)
         }
         if (!keepMounted) running.speechActors.forEach { actorId ->
@@ -1205,6 +1231,7 @@ private class OriginSceneService(
             val home = running.scene.actors.getValue(actorId).home.inWorld(world)
             try {
                 check(actor.entity.teleport(home)) { "NPC $actorId home teleport rejected" }
+                NpcRouteRotation.afterTeleport(actor, home.yaw, home.pitch)
             } catch (failure: Exception) { failures += failure }
         }
         if (failures.isNotEmpty()) throw IllegalStateException("Scene home recovery incomplete").apply {
@@ -1215,6 +1242,7 @@ private class OriginSceneService(
 
     private fun release(running: ActiveOriginSceneCycle, reason: String) {
         if (active.remove(running.lease.token) !== running) return
+        running.resources.releaseIdleLook().forEach { reportFailure(running, "idle-look", it.failure) }
         val cooldown = running.cycle.cooldownMillis.random()
         coordinator.release(running.lease, System.currentTimeMillis(), cooldown)
         lastResults[OriginSceneCycleKey(running.scene.id, running.cycle.id)] = reason

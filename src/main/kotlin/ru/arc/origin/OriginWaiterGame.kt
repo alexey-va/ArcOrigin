@@ -276,6 +276,7 @@ internal class OriginWaiterGame(
     private val brawl: OriginWaiterBrawl? = null,
     private val updateKitchen: (List<Pair<OriginWaiterVenue, OriginWaiterJob>>, Long) -> Unit = { _, _ -> },
     private val inputPlugin: Plugin? = null,
+    private val guestResponds: (OriginWaiterTarget, Player) -> Unit = { _, _ -> },
 ) : AutoCloseable {
     private data class Guidance(val job: OriginWaiterJob, val dispute: OriginWaiterDispute?, val entity: Entity?)
     private class Session(val venue: OriginWaiterVenue, var shift: OriginWorkShift, var remaining: Int) {
@@ -435,6 +436,7 @@ internal class OriginWaiterGame(
                     }
                     feedback(player, "plate-collected")
                 } else say(step.job, if (before?.stage == OriginWaiterStage.CLARIFY) "guest-revised" else "guest-order")
+                guestResponds(step.job.target, player)
                 fillOrders(player.uniqueId, now)
                 guide(player)
                 player.playSound(player.location, Sound.UI_BUTTON_CLICK, SoundCategory.PLAYERS, 0.35f, 1.15f)
@@ -837,6 +839,7 @@ internal class OriginWaiterGame(
         val player = Bukkit.getPlayer(playerId)?.takeIf(Player::isOnline) ?: return
         changes.firstOrNull { it.stage == OriginWaiterStage.CLARIFY }?.let {
             say(it, "guest-clarify")
+            guestResponds(it.target, player)
         }
         changes.firstOrNull { it.stage == OriginWaiterStage.REWORK }?.let {
             feedback(player, "dish-cooled", "guest" to it.target.guestName)

@@ -144,6 +144,21 @@ class NpcRouteRotationTest : FreeSpec({
         replacement.yaw shouldBe 10f
     }
 
+    "an interrupt pins home immediately and a stale task cannot undo the teleport" {
+        val f = RotationFixture()
+        var tick = 2
+        val action = NpcRouteRotation(f.npc, 18f, { tick })
+        action.turnToward(110f, 60f) shouldBe false
+        NpcRouteRotation.afterTeleport(f.npc, -128f, 4f)
+        repeat(8) {
+            tick++
+            action.turnToward(110f, 60f) shouldBe false
+            f.bodyYaw shouldBe -128f
+        }
+        verify { f.entity.setRotation(-128f, 4f) }
+        verify { f.trait.physicalSession.rotateToHave(-128f, 4f) }
+    }
+
     "stationary turns schedule one tick at a time and cancel when a route takes ownership" {
         val fixture = RotationFixture()
         val scheduler = mockk<TaskScheduler>(relaxed = true)
@@ -170,7 +185,7 @@ class NpcRouteRotationTest : FreeSpec({
 private class RotationFixture {
     val npc = mockk<NPC>()
     val entity = mockk<LivingEntity>(relaxed = true)
-    private val trait = mockk<RotationTrait>(relaxed = true)
+    val trait = mockk<RotationTrait>(relaxed = true)
     var bodyYaw = 0f
 
     init {

@@ -1070,6 +1070,7 @@ private class YardFixture(variant: OriginOddJobVariant = OriginOddJobVariant.YAR
     }
     var lookCloseEnabled = true
     val lookClose = mockk<LookClose> {
+        every { isRandomLook } returns false
         every { isEnabled } answers { lookCloseEnabled }
         every { lookClose(any()) } answers { lookCloseEnabled = firstArg() }
     }

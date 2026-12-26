@@ -50,23 +50,29 @@ internal class FairKeeperPour(private val at: Location, private val age: Int) {
     private val lever = .84 * (ease(46, 54) - ease(78, 86))
     private val knob = JobPoint(-1.178, AXLE - .149 * cos(lever), -.44 + .149 * sin(lever))
     private val fill = if (age >= 180) .0 else phase(50, 86)
+    private val surface = mug.offset(dy = -.124 + .28 * fill)
     private val wipe = ease(116, 122) - ease(122, 128) + ease(128, 132) - ease(132, 138)
     private val cloth = JobPoint(-1.059 + (TAP + 1.059) * wipe, .085, .234 + (SPOUT - .234) * wipe)
 
     fun keeper() = FairTavernModel.keeper(feet, 2 * PI * (approach + depart), pour = this)
 
-    // He follows the mug with his eyes, then looks farther down the counter at the wet ring.
-    fun look(parts: MutableList<JobPart>, head: Int) {
-        val angle = -.31 * (ease(20, 42) - ease(132, 146)) - .18 * (ease(90, 104) - ease(116, 132))
-        if (angle == .0) return
-        val pivot = parts[head].at
-        val c = cos(angle)
-        val s = sin(angle)
-        for (i in head until parts.size) {
-            val p = parts[i]
-            val d = p.at - pivot
-            parts[i] = p.copy(at = pivot.offset(d.x * c + d.z * s, d.y, d.z * c - d.x * s), yaw = p.yaw + angle)
+    val attention = ease(14, 28) - ease(158, 174)
+
+    // Watch the spout open, the rising liquid, then the wet ring and the cloth moving over it.
+    fun focus(): JobPoint? {
+        if (attention == .0) return null
+        val rim = mug.offset(dy = .133)
+        val spout = JobPoint(TAP, LIP, SPOUT)
+        val ring = JobPoint(TAP, .065, SPOUT)
+        val target = when {
+            age < 48 -> blend(rim, spout, ease(34, 46))
+            age < 86 -> blend(spout, surface, ease(48, 62))
+            age < 108 -> blend(surface, ring, ease(96, 108))
+            age < 116 -> blend(ring, cloth, ease(108, 116))
+            else -> blend(cloth, rim, ease(138, 150))
         }
+        return at.jobPoint().offset(cos(axis) * target.x + sin(axis) * target.z, target.y,
+            cos(axis) * target.z - sin(axis) * target.x)
     }
 
     /** Both hands are keyed to the tools, in the keeper's quarter-turned frame at the barrel. */
@@ -122,7 +128,7 @@ internal class FairKeeperPour(private val at: Location, private val age: Int) {
         box("pad", band, TAP, .068, -.215 - .161 * store, .359, .012, .369)
         workingMug()
         if (age in 50..84) {
-            val top = mug.y - .124 + .28 * fill
+            val top = surface.y
             val thickness = .061 * minOf(1.0, lever / .65)
             box("stream", Material.YELLOW_CONCRETE, TAP, (LIP + top) / 2, SPOUT, thickness, LIP - top, thickness)
         }

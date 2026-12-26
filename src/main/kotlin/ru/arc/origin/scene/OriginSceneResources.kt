@@ -123,7 +123,8 @@ internal class OriginSceneResources(
     private val displays = linkedMapOf<String, PacketBlockDisplay>()
     private val items = linkedMapOf<String, PacketItemDisplay>()
     private val rotations = linkedMapOf<Int, RotationSnapshot>()
-    private val lookClose = linkedMapOf<Int, Pair<LookClose, Boolean>>()
+    private data class IdleLook(val trait: LookClose, val enabled: Boolean, val random: Boolean)
+    private val lookClose = linkedMapOf<Int, IdleLook>()
     private val usingItems = linkedMapOf<Int, LivingEntity>()
 
     private var kitchen: OriginJobScene? = null
@@ -176,27 +177,66 @@ internal class OriginSceneResources(
         }
     }
 
+    /** The caller schedules this only while the scene is active. A later gesture or route wins. */
+    fun followEyes(actor: NPC, partner: NPC): (() -> Boolean)? {
+        if (!partner.isSpawned) return null
+        val target = partner.entity
+        return followEyes(actor, target) { partner.isSpawned && partner.entity === target }
+    }
+
+    fun followEyes(actor: NPC, target: LivingEntity): (() -> Boolean)? =
+        followEyes(actor, target) { target.isValid && !target.isDead }
+
+    private fun followEyes(actor: NPC, target: Entity, available: () -> Boolean): (() -> Boolean)? {
+        if (!actor.isSpawned || !available() || actor.navigator.isNavigating) return null
+        val source = actor.entity
+        val world = source.world
+        if (target.world != world) return null
+        fun eyes(entity: Entity) = (entity as? LivingEntity)?.eyeLocation ?: entity.location
+        var from = eyes(source)
+        var to = eyes(target)
+        captureFacing(actor)
+        val snapshot = rotations.getValue(actor.id)
+        var lease = faceOriginScenePoint(actor, to, smoothRotation) ?: return null
+        snapshot.owner = lease
+        return refresh@{
+            if (rotations[actor.id] !== snapshot || snapshot.owner !== lease || !lease.isLatestOwner ||
+                !actor.isSpawned || actor.entity !== source || !available() ||
+                source.world != world || target.world != world || actor.navigator.isNavigating) return@refresh false
+            val here = eyes(source)
+            val there = eyes(target)
+            if (here.distanceSquared(from) + there.distanceSquared(to) > 0.0001) {
+                lease = faceOriginScenePoint(actor, there, smoothRotation) ?: return@refresh false
+                snapshot.owner = lease
+                from = here
+                to = there
+            }
+            true
+        }
+    }
+
     private fun faceRotation(actor: NPC, yaw: Float, pitch: Float) {
         captureFacing(actor)
         rotations.getValue(actor.id).owner = smoothRotation(actor, yaw, pitch)
     }
 
-    private fun captureFacing(actor: NPC) {
+    fun captureFacing(actor: NPC) {
+        if (actor.id in rotations) return
         val entity = actor.entity
-        rotations.putIfAbsent(
-            actor.id,
-            RotationSnapshot(
-                actor = actor,
-                entity = entity,
-                world = entity.world,
-                yaw = (entity as? LivingEntity)?.bodyYaw ?: entity.yaw,
-                pitch = entity.pitch,
-            ),
+        rotations[actor.id] = RotationSnapshot(
+            actor = actor,
+            entity = entity,
+            world = entity.world,
+            yaw = (entity as? LivingEntity)?.bodyYaw ?: entity.yaw,
+            pitch = entity.pitch,
         )
         if (actor.id !in lookClose && actor.hasTrait(LookClose::class.java)) {
             val trait = actor.getTraitNullable(LookClose::class.java)
             if (trait != null) {
-                lookClose[actor.id] = trait to trait.isEnabled
+                val idle = IdleLook(trait, trait.isEnabled, trait.isRandomLook)
+                lookClose[actor.id] = idle
+                // Citizens evaluates random looks even when nearby-player tracking is off.
+                if (idle.random) trait.setRandomLook(false)
                 trait.lookClose(false)
             }
         }
@@ -459,7 +499,12 @@ internal class OriginSceneResources(
      * Attempts every currently owned resource. Successful resources are
      * removed from ownership; failures stay registered for a later retry.
      */
-    fun cleanup(): List<OriginSceneCleanupFailure> {
+    fun cleanup(): List<OriginSceneCleanupFailure> = cleanup(restoreFacing = true, returning = false)
+
+    /** A route supplies its own final pose. Keep Citizens idle until that route releases the actor. */
+    fun cleanupForReturn(restoreFacing: Boolean) = cleanup(restoreFacing, returning = true)
+
+    private fun cleanup(restoreFacing: Boolean, returning: Boolean): List<OriginSceneCleanupFailure> {
         val failures = mutableListOf<OriginSceneCleanupFailure>()
 
         try {
@@ -535,22 +580,29 @@ internal class OriginSceneResources(
             try {
                 val actor = snapshot.actor
                 if (
-                    actor.isSpawned &&
+                    restoreFacing && actor.isSpawned &&
                     actor.entity === snapshot.entity &&
                     actor.entity.world == snapshot.world &&
                     snapshot.owner?.isLatestOwner == true &&
                     !actor.navigator.isNavigating
                 ) {
                     smoothRotation(actor, snapshot.yaw, snapshot.pitch)
-                }
+                } else snapshot.owner?.close()
                 rotations.remove(id)
             } catch (failure: Exception) {
                 failures += OriginSceneCleanupFailure("rotation", id.toString(), failure)
             }
         }
+        if (!returning) failures += releaseIdleLook()
+        return failures
+    }
+
+    fun releaseIdleLook(): List<OriginSceneCleanupFailure> {
+        val failures = mutableListOf<OriginSceneCleanupFailure>()
         lookClose.toMap().forEach { (id, snapshot) ->
             try {
-                snapshot.first.lookClose(snapshot.second)
+                if (snapshot.random) snapshot.trait.setRandomLook(true)
+                snapshot.trait.lookClose(snapshot.enabled)
                 lookClose.remove(id)
             } catch (failure: Exception) {
                 failures += OriginSceneCleanupFailure("look-close", id.toString(), failure)

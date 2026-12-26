@@ -2,6 +2,7 @@ package ru.arc.origin.scene
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.util.BoundingBox
 import ru.arc.npc.NpcRouteCell
@@ -116,6 +117,23 @@ class MountYardPlanTest : FreeSpec({
         }
     }
 
+    "the packer looks at the pad on the donkey while loading and unloading" {
+        val steps = cycle("caravan-preparation").steps
+        val pad = steps.filterIsInstance<OriginSceneStep.BlockDisplay>().single { it.key == "cargo-pad" }
+        pad.followActorId shouldBe 442
+        val stand = yard.anchors.getValue("caravan-animal-load")
+        val base = OriginScenePropContract.actorAnchor(
+            Location(null, stand.x, stand.y, stand.z, stand.yaw, stand.pitch), pad.followOffset,
+        )
+        val target = yard.anchors.getValue("packing-target")
+        (abs(target.x - base.x) < 0.01 && abs(target.z - base.z) < 0.01) shouldBe true
+        (abs(target.y - (base.y + pad.scale.y / 2)) < 0.01) shouldBe true
+        steps.filterIsInstance<OriginSceneStep.LookAtAnchor>().single { it.actorId == 441 } shouldBe
+            OriginSceneStep.LookAtAnchor(441, "packing-target", trackHeight = true)
+        steps.filterIsInstance<OriginSceneStep.Swing>().filter { it.actorId == 441 }
+            .map { it.feedbackAnchor } shouldBe List(8) { "packing-target" }
+    }
+
     "native animal poses match the actors available in the yard" {
         val actors = yard.cycles.flatMap { it.steps }.filterIsInstance<OriginSceneStep.Pose>()
             .groupBy { it.pose }
@@ -129,6 +147,10 @@ class MountYardPlanTest : FreeSpec({
         val steps = cycle("saddler-work").steps
         val parts = steps.filterIsInstance<OriginSceneStep.BlockDisplay>().groupBy { it.key }
         parts.size shouldBe 19
+        for (seat in parts.getValue("saddle-seat").filter { it.surface != null }) {
+            val surface = yard.propSurfaces.getValue(requireNotNull(seat.surface))
+            (abs(surface.lookTargetOffsetY - (seat.offset.y + seat.scale.y / 2)) < 0.01) shouldBe true
+        }
         val carried = parts.values.flatten().filter { it.followActorId != null }
         carried.all { it.offset == OriginSceneVector.ZERO && it.followOffset != OriginSceneVector.ZERO } shouldBe true
         carried.map { it.followOffset }.toSet().size shouldBe parts.size

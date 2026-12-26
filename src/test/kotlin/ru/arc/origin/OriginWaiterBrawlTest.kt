@@ -30,6 +30,13 @@ class OriginWaiterBrawlTest : StringSpec({
     beforeEach { f = WaiterBrawlFixture() }
     afterEach { f.close() }
 
+    "each guest sees the other at eye height before either starts walking" {
+        f.positions.getValue(2).y += .5
+        f.start() shouldBe true
+        (f.positions.getValue(1).pitch < 0f) shouldBe true
+        (f.positions.getValue(2).pitch > 0f) shouldBe true
+    }
+
     "the existing guests approach and both swing, react and move before intervention is ready" {
         f.start() shouldBe true
         f.brawl.isReady(f.playerId) shouldBe false
@@ -190,6 +197,7 @@ private class WaiterBrawlFixture : AutoCloseable {
             val navigator = mockk<Navigator> { every { isNavigating } returns false }
             val look = mockk<LookClose> {
                 every { isEnabled } returns true
+                every { isRandomLook } returns false
                 every { lookClose(any()) } just runs
             }
             lookClose[id] = look

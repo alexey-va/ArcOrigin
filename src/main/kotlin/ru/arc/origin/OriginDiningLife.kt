@@ -153,13 +153,13 @@ internal class OriginDiningLife(
         }
         val key = "serve:$waiterId"
         startCycle(key, setOf(waiterId), listOf(Beat("place", config.servingTicks + 2) { resources, execution ->
-            resources.facePoint(npc, anchor)
             swing(npc)
             var elapsed = 0
             fun frame() {
                 if (!isValid()) return
                 val offset = diningServingOffset(elapsed.toDouble() / config.servingTicks,
                     start.x - anchor.x, start.y - anchor.y, start.z - anchor.z)
+                resources.facePoint(npc, anchor.clone().add(offset.first, offset.second, offset.third))
                 val frame = copyTransform(finalTransform)
                 frame.translation.add(diningLocalOffset(offset, anchor.yaw, anchor.pitch))
                 applyFrame(frame)
@@ -192,6 +192,7 @@ internal class OriginDiningLife(
                     if (display.isValid) {
                         val offset = diningServingOffset(1.0 - elapsed.toDouble() / config.servingTicks,
                             target.x - anchor.x, target.y - anchor.y, target.z - anchor.z)
+                        resources.facePoint(npc, anchor.clone().add(offset.first, offset.second, offset.third))
                         val frame = copyTransform(original)
                         frame.translation.add(diningLocalOffset(offset, anchor.yaw, anchor.pitch))
                         display.interpolationDuration = 2
@@ -275,6 +276,7 @@ internal class OriginDiningLife(
                 sound(station, Sound.BLOCK_DECORATED_POT_PLACE, 0.25f, 1.5f)
             },
             Beat("pour", 60) { resources, execution ->
+                resources.facePoint(npc, station.clone().add(0.0, 0.3, 0.0))
                 var poured = 0
                 execution.repeat(5) {
                     val cup = station.clone()
@@ -287,24 +289,29 @@ internal class OriginDiningLife(
                     ++poured < 11
                 }
             },
-            Beat("ready", 55) { resources, _ ->
+            Beat("ready", 55) { resources, execution ->
                 resources.removeItem("bottle")
                 resources.removeItem("mug")
                 drinks.ready(bar, station)
+                bar.waiterIds.mapNotNull { diningActor(it)?.entity as? LivingEntity }
+                    .filter { it.world == station.world && it.location.distanceSquared(station) <= 9.0 }
+                    .minByOrNull { it.location.distanceSquared(station) }
+                    ?.let { resources.followEyes(npc, it) }
+                    ?.let { refresh -> execution.repeat(4, refresh) }
                 sound(station, Sound.BLOCK_NOTE_BLOCK_CHIME, 0.14f, 1.3f)
                 if (!OriginNpcHolograms.hasTemporaryBubble(npc.id))
                     OriginNpcHolograms.showTemporaryBubble(npc.id, listOf(config.readyLines.random()), 60, owner)
             },
             Beat("wipe-counter", 50) { resources, execution ->
                 resources.equip(npc, Material.PAPER)
-                resources.facePoint(npc, station.clone().add(-0.2, 0.0, 0.0))
                 swing(npc)
-                execution.after(15) { resources.facePoint(npc, station.clone().add(0.2, 0.0, 0.0)); swing(npc) }
-                execution.after(32) { resources.facePoint(npc, station); swing(npc) }
+                execution.after(15) { swing(npc) }
+                execution.after(32) { swing(npc) }
                 var wipe = 0
                 execution.repeat(4) {
-                    resources.solid("cloth", station.clone().add(-0.1 + sin(wipe * 0.8) * 0.22, 0.002, -0.08),
-                        Material.WHITE_WOOL, Vector3f(0.22f, 0.015f, 0.16f))
+                    val cloth = station.clone().add(-0.1 + sin(wipe * 0.8) * 0.22, 0.002, -0.08)
+                    resources.facePoint(npc, cloth)
+                    resources.solid("cloth", cloth, Material.WHITE_WOOL, Vector3f(0.22f, 0.015f, 0.16f))
                     ++wipe < 11
                 }
             },

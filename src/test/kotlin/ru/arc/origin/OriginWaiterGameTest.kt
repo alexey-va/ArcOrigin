@@ -94,6 +94,7 @@ class OriginWaiterGameTest : StringSpec({
         f.listener.onNpcClick(duplicate)
         duplicate.isCancelled shouldBe true
         f.actionBars() shouldBe emptyList()
+        f.responses shouldBe listOf(433 to f.player.uniqueId)
 
         f.now += 10_000
         f.pressPickup(433, "Яичница")
@@ -101,6 +102,7 @@ class OriginWaiterGameTest : StringSpec({
         f.listener.onNpcLeftClick(NPCLeftClickEvent(f.npc(433), f.player))
         f.listener.onNpcClick(NPCRightClickEvent(f.npc(433), f.player))
         f.served.single().guestId shouldBe 433
+        f.responses shouldBe listOf(433 to f.player.uniqueId, 433 to f.player.uniqueId)
         f.payments shouldBe emptyList()
     }
 
@@ -791,6 +793,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
     val reserved = mutableListOf<OriginWaiterTarget>()
     val released = mutableListOf<OriginWaiterTarget>()
     val served = mutableListOf<OriginWaiterTarget>()
+    val responses = mutableListOf<Pair<Int, UUID>>()
     val leased = mutableSetOf<Int>()
     val registry = mockk<NPCRegistry>()
     val actors = mutableMapOf<Int, NPC>()
@@ -886,6 +889,7 @@ private class WaiterGameFixture(private val disputeEveryOrders: Int = 0) : AutoC
             },
             targetValid = { it.guestId in leased },
             serve = { served += it; canServe },
+            guestResponds = { target, player -> responses += target.guestId to player.uniqueId },
             finishEating = { canFinishEating }, collectPlate = { true },
             release = { released += it; leased.remove(it.guestId) },
             guestVenue = { if (it in 416..417) "brewery" else if (it in 433..436) "restaurant" else null },

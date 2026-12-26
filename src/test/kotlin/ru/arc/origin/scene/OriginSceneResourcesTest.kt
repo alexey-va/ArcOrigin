@@ -40,6 +40,7 @@ import org.mockito.kotlin.verify as mockitoVerify
 import org.mockito.kotlin.whenever
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.npc.NpcRouteRotation
+import ru.arc.npc.normalizedNpcYaw
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
@@ -136,6 +137,7 @@ class OriginSceneResourcesTest : StringSpec({
         every { npc.hasTrait(LookClose::class.java) } returns true
         every { npc.getTraitNullable(LookClose::class.java) } returns lookClose
         every { lookClose.isEnabled } returns true
+        every { lookClose.isRandomLook } returns false
         every { lookClose.lookClose(any()) } just runs
         whenever(entity.world).thenReturn(world)
         whenever(entity.location).thenReturn(original)
@@ -156,7 +158,94 @@ class OriginSceneResourcesTest : StringSpec({
         mockitoVerify(entity, times(0)).setRotation(any<Float>(), any<Float>())
     }
 
-    "horizontal conversation ignores partner height and restores body yaw through the latest lease" {
+    "a partner moving below eye level is followed only until the next work target" {
+        val actor = mockFacingNpc(352)
+        val partner = mockFacingNpc(351)
+        val body = partner.entity as LivingEntity
+        val world = actor.entity.world
+        whenever(body.world).thenReturn(world)
+        var eyes = Location(world, 0.0, 64.6, 1.0)
+        whenever(body.eyeLocation).thenAnswer { eyes.clone() }
+        val rotations = SmoothRotationRecorder()
+        val resources = OriginSceneResources(rotations.turn)
+        val refresh = checkNotNull(resources.followEyes(actor, partner))
+        rotations.turns.single() shouldBe (0f to 45f)
+        refresh() shouldBe true
+        rotations.turns.size shouldBe 1
+        eyes = Location(world, 1.0, 65.6, 0.0)
+        refresh() shouldBe true
+        normalizedNpcYaw(rotations.turns.last().first) shouldBe -90f
+        kotlin.math.abs(rotations.turns.last().second) shouldBe 0f
+        resources.facePoint(actor, Location(world, -1.0, 65.6, 0.0))
+        eyes.x = 2.0
+        refresh() shouldBe false
+        normalizedNpcYaw(rotations.turns.last().first) shouldBe 90f
+        kotlin.math.abs(rotations.turns.last().second) shouldBe 0f
+    }
+
+    "tracking stops when a partner changes world or is replaced" {
+        val actor = mockFacingNpc(350)
+        val partner = mockFacingNpc(351)
+        val body = partner.entity as LivingEntity
+        val world = actor.entity.world
+        whenever(body.world).thenReturn(world)
+        whenever(body.eyeLocation).thenReturn(Location(world, 1.0, 65.6, 1.0))
+        val rotations = SmoothRotationRecorder()
+        val resources = OriginSceneResources(rotations.turn)
+        val refresh = checkNotNull(resources.followEyes(actor, partner))
+        whenever(body.world).thenReturn(mockk<World>())
+        refresh() shouldBe false
+        resources.followEyes(actor, partner) shouldBe null
+        whenever(body.world).thenReturn(world)
+        val next = checkNotNull(resources.followEyes(actor, partner))
+        every { partner.entity } returns mockk<LivingEntity>()
+        next() shouldBe false
+        rotations.turns.size shouldBe 2
+    }
+
+    "a player turn cannot follow a departed player or take over another route" {
+        val npc = mockFacingNpc(410)
+        val world = npc.entity.world
+        val player = mockitoMock<LivingEntity>()
+        whenever(player.world).thenReturn(world)
+        whenever(player.isValid).thenReturn(true)
+        whenever(player.eyeLocation).thenReturn(Location(world, 1.0, 65.6, 1.0))
+        val rotations = SmoothRotationRecorder()
+        val resources = OriginSceneResources(rotations.turn)
+        val first = checkNotNull(resources.followEyes(npc, player))
+        rotations.turn(npc, 25f, 3f)
+        first() shouldBe false
+        val second = checkNotNull(resources.followEyes(npc, player))
+        whenever(player.isValid).thenReturn(false)
+        second() shouldBe false
+        resources.followEyes(npc, player) shouldBe null
+        rotations.turns.size shouldBe 3
+    }
+
+    "return and service handoff end the old turn without an independent restore or a random look" {
+        val actor = mockFacingNpc(370)
+        val idle = mockk<LookClose>(relaxed = true)
+        every { actor.hasTrait(LookClose::class.java) } returns true
+        every { actor.getTraitNullable(LookClose::class.java) } returns idle
+        every { idle.isEnabled } returns true
+        every { idle.isRandomLook } returns true
+        val rotations = SmoothRotationRecorder()
+        val resources = OriginSceneResources(rotations.turn)
+        resources.captureFacing(actor)
+        verify { idle.lookClose(false) }
+        verify { idle.setRandomLook(false) }
+        resources.facePoint(actor, Location(actor.entity.world, -1.0, 65.6, 0.0))
+        resources.cleanupForReturn(restoreFacing = false) shouldBe emptyList()
+        rotations.turns.size shouldBe 1
+        verify(exactly = 0) { idle.lookClose(true) }
+        verify(exactly = 0) { idle.setRandomLook(true) }
+        resources.releaseIdleLook() shouldBe emptyList()
+        resources.releaseIdleLook() shouldBe emptyList()
+        verify(exactly = 1) { idle.lookClose(true) }
+        verify(exactly = 1) { idle.setRandomLook(true) }
+    }
+
+    "an explicitly horizontal pose keeps its authored pitch and restores body yaw through the latest lease" {
         val npc = mockk<NPC>()
         val entity = mockitoMock<LivingEntity>()
         val world = mockk<World>(relaxed = true)

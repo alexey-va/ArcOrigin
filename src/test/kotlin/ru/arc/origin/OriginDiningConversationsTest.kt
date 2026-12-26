@@ -32,6 +32,7 @@ class OriginDiningConversationsTest : FreeSpec({
 
         conversations.tick(0L)
         effects.speeches.map { it.text } shouldContainExactly listOf("red one", "bar one")
+        effects.looks shouldContainExactly listOf(1 to 2, 2 to 1, 4 to 5, 5 to 4)
 
         scheduler.tick(4L)
         conversations.tick(200L)
@@ -277,6 +278,7 @@ private class RecordingConversationEffects(
 ) : OriginDiningConversations.Effects {
     val snapshots = initialSnapshots.toMutableMap()
     val speeches = mutableListOf<RecordedSpeech>()
+    val looks = mutableListOf<Pair<Int, Int>>()
     val gestures = mutableListOf<Gesture>()
     val cleanups = mutableListOf<UUID>()
 
@@ -286,7 +288,9 @@ private class RecordingConversationEffects(
         return snapshots[actorId]
     }
 
-    override fun face(ownerToken: UUID, actorId: Int, targetActorId: Int) = Unit
+    override fun face(ownerToken: UUID, actorId: Int, targetActorId: Int) {
+        looks += actorId to targetActorId
+    }
 
     override fun speak(ownerToken: UUID, actorId: Int, text: String, ttlMillis: Long) {
         speeches += RecordedSpeech(actorId, text, ttlMillis)

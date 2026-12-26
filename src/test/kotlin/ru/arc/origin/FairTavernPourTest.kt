@@ -7,12 +7,71 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import org.bukkit.Location
+import org.joml.Quaternionf
+import org.joml.Vector3f
 import kotlin.math.abs
 
 class FairTavernPourTest : StringSpec({
     val at = Location(null, -5.0, 71.0, 52.43, 180f, 0f)
     fun List<JobPart>.part(key: String) = single { it.key == key }
     fun close(a: Double, b: Double) = (abs(a - b) < 1e-7) shouldBe true
+    fun JobPoint.vector() = Vector3f(x.toFloat(), y.toFloat(), z.toFloat())
+    fun List<JobPart>.sight() = part("head").rotation().transform(Vector3f(0f, 0f, 1f))
+    fun List<JobPart>.looksAt(point: JobPoint) {
+        val left = point - part("eye-1").at
+        val right = point - part("eye1").at
+        (sight().distance(left.vector().add(right.vector()).normalize()) < 1e-6f) shouldBe true
+    }
+
+    "the sight line meets the tap, rising surface, wet spot and moving cloth in the rotated tavern" {
+        for (yaw in listOf(180f, 37f, -89f)) {
+            val origin = at.clone().apply { this.yaw = yaw }
+            var previous: Vector3f? = null
+            for (age in 26..168 step 2) {
+                val pose = FairKeeperPour(origin, age)
+                val body = pose.keeper()
+                val tray = pose.tray()
+                val sight = body.sight()
+                previous?.let { (it.distance(sight) < .22f) shouldBe true }
+                previous = sight
+                when (age) {
+                    in 28..34, in 150..158 -> body.looksAt(tray.part("work-foot").at.offset(dy = .151 + .133))
+                    46, 48 -> tray.part("nozzle").let { body.looksAt(it.at.offset(dy = -it.height / 2)) }
+                    in 62..84 -> tray.part("ale").let { body.looksAt(it.at.offset(dy = it.height / 2)) }
+                    108 -> body.looksAt(tray.part("wet").at)
+                    in 116..138 -> body.looksAt(tray.part("cloth").at)
+                }
+            }
+        }
+    }
+
+    "an interrupted wipe turns the whole face and foamy cap toward the guest's moving eyes and returns to rest" {
+        val pour = FairKeeperPour(at, 116)
+        val feet = pour.feet
+        var previous = pour.keeper().part("head")
+        for (age in 0..FairTavernModel.RELEASE step 2) {
+            val eyes = feet.jobPoint().offset(-2.2, 1.62 - age * .012, .4 - age * .04)
+            val body = FairTavernModel.keeper(feet, anger = .75, replyAge = age, eyes = eyes, previousHead = previous)
+            val head = body.part("head")
+            (abs(head.pitch - previous.pitch) <= .16001) shouldBe true
+            if (age >= 10) body.looksAt(eyes)
+            previous = head
+            val neutral = FairTavernModel.keeper(feet, anger = .75, replyAge = age)
+            val pivot = neutral.part("head")
+            val turn = head.rotation().mul(pivot.rotation().conjugate())
+            for (p in neutral.dropWhile { it.key != "head" }) {
+                val rotated = body.part(p.key)
+                val offset = turn.transform((p.at - pivot.at).vector())
+                (offset.distance((rotated.at - head.at).vector()) < 1e-6f) shouldBe true
+                (abs(Quaternionf(turn).mul(p.rotation()).dot(rotated.rotation())) > .999999f) shouldBe true
+                rotated.material shouldBe p.material
+            }
+        }
+        repeat(5) { previous = FairTavernModel.keeper(feet, previousHead = previous).part("head") }
+        previous shouldBe FairTavernModel.keeper(feet).part("head")
+        val overhead = FairTavernModel.keeper(feet, eyes = feet.jobPoint().offset(dy = 4.0))
+        (overhead.sight().y in 0f..0.48f) shouldBe true
+    }
 
     "the keeper grips the loop and the rotating valve, then wipes the actual drip point" {
         for (yaw in listOf(180f, 37f)) {

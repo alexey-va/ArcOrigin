@@ -49,6 +49,9 @@ class OriginDozorGreetingsTest : StringSpec({
         f.coordinator.tryAcquire(f.scene.id, "dog-round", setOf(444), f.now) shouldBe null
         visit.scene.actors.getValue(444).home shouldBe f.scene.actors.getValue(444).home
         visit.scene.copy(cycles = listOf(visit.cycle)).validate()
+        val glance = visit.cycle.steps.filterIsInstance<OriginSceneStep.LookAtAnchor>().single()
+        glance.trackHeight shouldBe true
+        visit.scene.anchors.getValue(glance.anchor).y shouldBe f.player.eyeLocation.y
         val move = visit.cycle.steps.filterIsInstance<OriginSceneStep.Move>().single()
         val profile = visit.scene.routeProfiles.getValue(move.routeProfile)
         profile.bounds shouldBe f.scene.routeProfiles.getValue("yard").bounds
@@ -186,6 +189,7 @@ private class DozorFixture : AutoCloseable {
     val player = mockk<Player> {
         every { uniqueId } returns UUID.randomUUID()
         every { location } answers { at.clone() }
+        every { eyeLocation } answers { at.clone().add(0.0, 1.62, 0.0) }
         every { world } answers { at.world }
         every { isOnline } answers { online }
         every { isInsideVehicle } answers { mounted }

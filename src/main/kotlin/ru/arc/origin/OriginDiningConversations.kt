@@ -245,6 +245,7 @@ internal class OriginDiningConversations(
         }
         val duration = config.lineDurationMillis(line.text)
         effects.face(active.lease.token, line.npcId, other)
+        effects.face(active.lease.token, other, line.npcId)
         effects.speak(active.lease.token, line.npcId, line.text, duration)
         if ((index + 1) % config.gestureEveryLines == 0) {
             effects.gesture(active.lease.token, gestureFor(line.text), active.variant.actorIds)

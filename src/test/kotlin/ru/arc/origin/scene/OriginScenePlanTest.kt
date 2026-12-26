@@ -5,6 +5,8 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import org.bukkit.Location
+import org.bukkit.util.Vector
 import ru.arc.npc.NpcRouteCell
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
@@ -391,6 +393,8 @@ class OriginScenePlanTest : FreeSpec({
         cartSteps.none {
             it.anchor != null && it.anchor in setOf("ore-chest", "ore-chest-stand", "ore-cart", "ore-cart-stand")
         } shouldBe true
+        cycle.steps[cycle.stepIds.indexOf("face-return-cart")] shouldBe
+            OriginSceneStep.LookAtAnchor(351, "ore-park-cart", trackHeight = true)
         cycle.steps.filterIsInstance<OriginSceneStep.Move>().all { it.routeProfile == "ore-haul" } shouldBe true
 
         val haul = scene.routeProfiles.getValue("ore-haul")
@@ -426,6 +430,28 @@ class OriginScenePlanTest : FreeSpec({
             scene.anchors.getValue("apprentice-stand").z == scene.anchors.getValue("apprentice-anvil").z) shouldBe false
         scene.propSurfaces.getValue("apprentice-work-surface").lookTargetOffsetY shouldBe 0.02
         scene.propSurfaces.getValue("master-work-surface").lookTargetOffsetY shouldBe 0.02
+    }
+
+    "standing workers face their own workpiece when navigation ends" {
+        val plan = OriginScenePlan.load(Files.createTempDirectory("origin-scenes-workpiece-gaze"))
+        fun checkAim(stand: OriginScenePoint, target: OriginScenePoint) {
+            val eye = Location(null, stand.x, stand.y + 1.62, stand.z, stand.yaw, stand.pitch)
+            val delta = Vector(target.x, target.y, target.z).subtract(eye.toVector())
+            (eye.direction.multiply(delta.length()).distance(delta) < 0.03) shouldBe true
+        }
+        val forge = plan.scene("forge")
+        for ((actor, anchor) in mapOf(349 to "master-anvil", 354 to "apprentice-anvil", 358 to "hammer-anvil")) {
+            checkAim(forge.actors.getValue(actor).home, forge.anchors.getValue(anchor))
+        }
+        val yard = plan.scene("mount-yard")
+        yard.actors.getValue(369).home shouldBe yard.anchors.getValue("saddler-stand")
+        for ((stand, key) in mapOf("saddler-stand" to "saddler-bench", "saddle-rack-stand" to "saddle-rack")) {
+            val surface = yard.propSurfaces.getValue(key)
+            val block = surface.near.let { Location(null, it.x, it.y, it.z) }
+            val top = surface.pointFor(block.blockX, block.blockY, block.blockZ)
+            checkAim(yard.anchors.getValue(stand), surface.lookTarget(top))
+        }
+        checkAim(yard.anchors.getValue("packing-stand"), yard.anchors.getValue("packing-target"))
     }
 
     "forge production cycles expose readable material transformations and container handoffs" {

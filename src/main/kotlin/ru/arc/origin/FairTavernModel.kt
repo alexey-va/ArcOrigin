@@ -5,11 +5,15 @@ import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
+import org.joml.Quaterniond
+import org.joml.Vector3d
 import org.joml.Vector3f
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -101,6 +105,7 @@ internal object FairTavernModel {
 
     const val RELEASE = 22
     const val SETTLED = 32
+    private const val EYE_HEIGHT = .037
 
     // Lift beside the head, hold the mug high for a beat, snap forward and follow through.
     private fun throwAngle(age: Int) = when {
@@ -121,7 +126,7 @@ internal object FairTavernModel {
 
     @JvmOverloads
     fun keeper(feet: Location, stride: Double = .0, anger: Double = .0, broom: Double = .0, sweep: Double = .0,
-               replyAge: Int = -1, pour: FairKeeperPour? = null) =
+               replyAge: Int = -1, pour: FairKeeperPour? = null, eyes: JobPoint? = null, previousHead: JobPart? = null) =
         PilloryModel(feet).apply {
             val skin = Material.WHITE_TERRACOTTA
             val linen = Material.SMOOTH_SANDSTONE
@@ -169,15 +174,59 @@ internal object FairTavernModel {
             box("hatband", Material.RED_TERRACOTTA, .0, face + .18, lean, .612, .084, .568)
             box("mouth", Material.BLACK_TERRACOTTA, .0, face - .169, lean + .247, .152, .039 + .113 * anger, .028)
             for (i in listOf(-1, 1)) {
-                box("eye$i", Material.BLACK_CONCRETE, i * .129, face + .037, lean + .246, .068, .072, .023)
+                box("eye$i", Material.BLACK_CONCRETE, i * .129, face + EYE_HEIGHT, lean + .246, .068, .072, .023)
                 box("brow$i", timber, i * .128, face + .109 - .031 * anger, lean + .261,
                     .038, .041, .149, PI / 2, -i * (.05 + .32 * anger))
                 box("whisker$i", Material.BROWN_WOOL, i * .098, face - .098, lean + .272,
                     .102, .084, .209, PI / 2, i * (.223 - .14 * anger))
             }
             box("nose", Material.TERRACOTTA, .0, face - .02, lean + .274, .134, .146, .161)
-            pour?.look(parts, head)
+            look(parts, head, pour?.focus() ?: eyes, pour?.attention ?: 1.0, previousHead)
         }.parts
+
+    private fun look(parts: MutableList<JobPart>, first: Int, target: JobPoint?, weight: Double, previous: JobPart?) {
+        if (target == null && previous == null) return
+        val head = parts[first]
+        fun relative(yaw: Double) = atan2(sin(yaw - head.yaw), cos(yaw - head.yaw))
+        var turn = .0
+        var pitch = .0
+        if (target != null) {
+            val d = target - head.at
+            val horizontal = hypot(d.x, d.z)
+            val distance = hypot(horizontal, d.y)
+            if (horizontal > .001) turn = relative(atan2(d.x, d.z)).coerceIn(-1.05, 1.05) * weight
+            // The eye line sits above the pivot. Its forward offset is already on the sight ray.
+            if (distance > EYE_HEIGHT) {
+                pitch = (atan2(-d.y, horizontal) + asin(EYE_HEIGHT / distance)).coerceIn(-.49, .85) * weight
+            }
+        }
+        // A guest may change or walk away mid-pour. Continue from the last displayed two-tick pose.
+        if (previous != null) {
+            val last = relative(previous.yaw)
+            turn = turn.coerceIn(last - .48, last + .48).coerceIn(-1.05, 1.05)
+            pitch = pitch.coerceIn(previous.pitch - .16, previous.pitch + .16)
+        }
+        if (turn == .0 && pitch == .0) return
+        val yaw = head.yaw + turn
+        val rotation = Quaterniond().rotationY(yaw).rotateX(pitch).rotateY(-head.yaw)
+        val offset = Vector3d()
+        for (i in first until parts.size) {
+            val p = parts[i]
+            val d = p.at - head.at
+            rotation.transform(offset.set(d.x, d.y, d.z))
+            val center = head.at.offset(offset.x, offset.y, offset.z)
+            parts[i] = if (p.yaw == head.yaw) {
+                p.copy(at = center, yaw = yaw, pitch = pitch + p.pitch)
+            } else {
+                // Brows and whiskers run across the face. Factor their rotated axes into JobPart's X-Y-X order.
+                val q = Quaterniond(rotation).rotateY(p.yaw)
+                val sum = atan2(q.x, q.w)
+                val difference = atan2(q.z, q.y)
+                p.copy(at = center, basePitch = sum + difference, yaw = 2 * atan2(hypot(q.y, q.z), hypot(q.w, q.x)),
+                    pitch = sum - difference + p.pitch)
+            }
+        }
+    }
 
     // Pivot every section on the fist. The spread straw lifts and cuts across the runner's path.
     private fun PilloryModel.brush(x: Double, y: Double, z: Double, size: Double, sweep: Double) {

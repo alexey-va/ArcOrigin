@@ -43,7 +43,7 @@ scenes:
         home: "82.335,75.0,73.493,-125.463,0"
         denied-denizen-flags: [rc_origin_forge_service_busy]
       349:
-        home: "76.5,70.0,70.5,0,25"
+        home: "76.5,70.0,70.5,0,29.25"
         denied-denizen-flags: [rc_origin_forge_service_busy]
       350:
         home: "70.8895,70.0,62.2651,60.9,0"
@@ -52,13 +52,13 @@ scenes:
         home: "69.5,70.0,63.5,116.6,5.0"
         denied-denizen-flags: [rc_origin_forge_service_busy]
       354:
-        home: "79.6839,70.0,66.8583,-126.2,0"
+        home: "79.6839,70.0,66.8583,61.54,22.58"
         denied-denizen-flags: [rc_origin_forge_service_busy]
       355:
         home: "66.687,70.0,73.9092,-69.1,0"
         denied-denizen-flags: [rc_origin_forge_service_busy]
       358:
-        home: "76.6215,70.0,79.2315,-145.5,-9.1"
+        home: "76.6215,70.0,79.2315,41.48,19.81"
         denied-denizen-flags: [rc_origin_forge_service_busy]
       362:
         home: "80.7,70.0,78.4458,65.1,0"
@@ -1197,7 +1197,7 @@ scenes:
           clink: {type: SOUND, anchor: ore-bin, sound: BLOCK_IRON_PLACE, volume: 0.38, pitch: 0.92}
           around-cart: {"type": "MOVE", "actor-id": 351, "anchor": "ore-return-side", "route-profile": "ore-haul", "timeout-ticks": 240}
           return-grip: {"type": "MOVE", "actor-id": 351, "anchor": "ore-return-grip", "route-profile": "ore-haul", "timeout-ticks": 240}
-          face-return-cart: {"type": "LOOK_AT_ANCHOR", "actor-id": 351, "anchor": "ore-park-cart"}
+          face-return-cart: {"type": "LOOK_AT_POINT", "actor-id": 351, "anchor": "ore-park-cart"}
           turn-cart: {"type": "WAIT", "ticks": 16}
           return-cart: {"type": "ITEM_DISPLAY", "key": "savva-cart", "item-id": "elitecreatures:medieval_market_decoration_v1_cart_2", "context": "GROUND", "scale": "3,3,3", "interpolation-ticks": 3, "follow-actor-id": 351, "follow-offset": "0,0.5625,1.0", "yaw-offset-degrees": 180}
           return-passage: {"type": "MOVE", "actor-id": 351, "anchor": "ore-passage", "route-profile": "ore-haul", "timeout-ticks": 240}
@@ -1393,7 +1393,7 @@ scenes:
       415: {"home": "73.5,68,-104.5,-90,0", "denied-denizen-flags": []}
       422: {"home": "48.5,70.0,-135.5,-90,0", "denied-denizen-flags": []}
       423: {"home": "72.5,70.0,-134.5,-180,0", "denied-denizen-flags": []}
-      369: {"home": "54.6336,70,-119.518,180,0", "denied-denizen-flags": []}
+      369: {"home": "54.6336,70,-119.518,176.14,12.49", "denied-denizen-flags": []}
       440: {"home": "58.271554682646666,70.0,-134.4177784196765,40.942657,5.549939", "denied-denizen-flags": []}
       461: {"home": "67.5,70,-120.5,180,0", "denied-denizen-flags": []}
       441: {"home": "66.5,70,-141.5,-90,0", "denied-denizen-flags": []}
@@ -1415,8 +1415,8 @@ scenes:
       iney-turn: "51.5,69.0,-100.5"
       bay-turn: "59.5,70,-116.5,0,0"
       yard-center: "58.5,70.0,-130.5"
-      saddler-stand: "54.6336,70,-119.518,180,0"
-      saddle-rack-stand: "52.5,70,-121.5,180,0"
+      saddler-stand: "54.6336,70,-119.518,176.14,12.49"
+      saddle-rack-stand: "52.5,70,-121.5,180,-2.86"
       helper-hay: "57.5,70,-123.5,90,0"
       helper-barrels: "56.5,70,-134.5,90,0"
       water-source: "55.5,70,-134.5"
@@ -1490,14 +1490,14 @@ scenes:
       llama-watch: "63.5,70,-150.5,0,0"
       donkey-graze: "48.5,70,-141.5,-90,0"
       packing-crates: "66.5,70,-139.5,180,0"
-      packing-stand: "68.0,70,-141.5,-90,0"
-      packing-target: "69.5,69.7,-141.5"
+      packing-stand: "68.0,70,-141.5,-94.57,16.3"
+      packing-target: "69.5,71.18,-141.62"
       caravan-helper: "67.5,70,-143.5,0,0"
       caravan-person-mid: "59.5,70,-134.5,0,0"
       caravan-animal-mid: "61.5,70,-134.5,0,0"
       caravan-person-front: "59.5,70,-123.5,0,0"
       caravan-animal-front: "61.5,70,-123.5,0,0"
-      home-369: "54.6336,70,-119.518,180,0"
+      home-369: "54.6336,70,-119.518,176.14,12.49"
       home-440: "58.271554682646666,70.0,-134.4177784196765,40.942657,5.549939"
       home-441: "66.5,70,-141.5,-90,0"
       home-442: "48.5,70,-142.0,-90,0"
@@ -1779,7 +1779,7 @@ scenes:
           brush: {"type": "EQUIP", "actor-id": 370, "material": "BRUSH"}
           groom: {"type": "SWING", "actor-id": 370, "repetitions": 10, "period-ticks": 12}
           approve: {"type": "SPEECH", "actor-id": 370, "text": "Копыта чистые. Только груз поровну, Тихон."}
-          face: {"type": "LOOK_AT_ANCHOR", "actor-id": 441, "anchor": "packing-target"}
+          face: {"type": "LOOK_AT_POINT", "actor-id": 441, "anchor": "packing-target"}
           load-0-pad: {"type": "BLOCK_DISPLAY", "key": "cargo-pad", "material": "RED_WOOL", "origin": "BOTTOM_CENTER", "scale": "0.6000,0.0800,0.8200", "interpolation-ticks": 5, "follow-actor-id": 442, "follow-offset": "0.0000,1.1400,0.1200"}
           work-0: {"type": "SWING", "actor-id": 441, "repetitions": 8, "period-ticks": 12, "feedback-anchor": "packing-target", "sound": "BLOCK_WOOL_PLACE", "sound-every": 3, "sound-volume": 0.25}
           load-1-left-pack: {"type": "BLOCK_DISPLAY", "key": "cargo-left-pack", "material": "SPRUCE_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.3400,0.4200,0.4800", "interpolation-ticks": 5, "follow-actor-id": 442, "follow-offset": "-0.4700,0.6700,0.1200"}
@@ -1808,19 +1808,19 @@ scenes:
           return-corner: {"type": "MOVE_GROUP", "actor-ids": ["441", "442"], "anchors": ["caravan-person-corner", "caravan-animal-corner"], "route-profile": "caravan", "timeout-ticks": 700}
           return-exit: {"type": "MOVE_GROUP", "actor-ids": ["441", "442"], "anchors": ["caravan-person-exit", "caravan-animal-exit"], "route-profile": "caravan", "timeout-ticks": 700}
           return: {"type": "MOVE_GROUP", "actor-ids": ["441", "442"], "anchors": ["packing-stand", "caravan-animal-load"], "route-profile": "caravan", "timeout-ticks": 700}
-          unload-work-3: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13}
+          unload-work-3: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13, "feedback-anchor": "packing-target"}
           unload-3-left-lock: {"type": "REMOVE_DISPLAY", "key": "cargo-left-lock"}
           unload-3-right-lock: {"type": "REMOVE_DISPLAY", "key": "cargo-right-lock"}
-          unload-work-2: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13}
+          unload-work-2: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13, "feedback-anchor": "packing-target"}
           unload-2-blanket: {"type": "REMOVE_DISPLAY", "key": "cargo-blanket"}
           unload-2-strap-front: {"type": "REMOVE_DISPLAY", "key": "cargo-strap-front"}
           unload-2-strap-back: {"type": "REMOVE_DISPLAY", "key": "cargo-strap-back"}
-          unload-work-1: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13}
+          unload-work-1: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13, "feedback-anchor": "packing-target"}
           unload-1-left-pack: {"type": "REMOVE_DISPLAY", "key": "cargo-left-pack"}
           unload-1-right-pack: {"type": "REMOVE_DISPLAY", "key": "cargo-right-pack"}
           unload-1-left-lid: {"type": "REMOVE_DISPLAY", "key": "cargo-left-lid"}
           unload-1-right-lid: {"type": "REMOVE_DISPLAY", "key": "cargo-right-lid"}
-          unload-work-0: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13}
+          unload-work-0: {"type": "SWING", "actor-id": 441, "repetitions": 3, "period-ticks": 13, "feedback-anchor": "packing-target"}
           unload-0-pad: {"type": "REMOVE_DISPLAY", "key": "cargo-pad"}
           finish: {"type": "SPEECH", "actor-id": 441, "text": "Отдыхай, Репей. До следующего выхода всё уложено."}
           stable-entrance: {"type": "MOVE", "actor-id": 442, "anchor": "stall-442-exit", "route-profile": "yard", "timeout-ticks": 700}
@@ -1927,8 +1927,8 @@ scenes:
           truce: {"type": "WAIT", "ticks": 180}
     prop-surface-ids: ["saddler-bench", "saddle-rack", "water-trough"]
     prop-surfaces:
-      saddler-bench: {"near": "54.5,70,-121.5", "material-ids": ["SPRUCE_PLANKS"], "search-radius": 0, "top-offset": 1.02, "look-target-offset-y": -1.15}
-      saddle-rack: {"near": "52.5,70,-122.5", "material-ids": ["SPRUCE_FENCE"], "search-radius": 0, "top-offset": 1.51, "look-target-offset-y": -1.15}
+      saddler-bench: {"near": "54.5,70,-121.5", "material-ids": ["SPRUCE_PLANKS"], "search-radius": 0, "top-offset": 1.02, "look-target-offset-y": 0.16}
+      saddle-rack: {"near": "52.5,70,-122.5", "material-ids": ["SPRUCE_FENCE"], "search-radius": 0, "top-offset": 1.51, "look-target-offset-y": 0.16}
       water-trough: {"near": "57.5,70,-121.5", "material-ids": ["WATER_CAULDRON"], "search-radius": 0, "top-offset": 0.9, "look-target-offset-y": -1.15}
 
 

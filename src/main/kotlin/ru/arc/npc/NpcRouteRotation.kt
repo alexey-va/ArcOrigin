@@ -29,6 +29,15 @@ internal class NpcRouteRotation(
             owners.values.mapNotNull { it.rotation?.get() }.forEach(NpcRouteRotation::close)
             owners.clear()
         }
+
+        /** A successful recovery teleport already placed the actor. Replace the old Citizens target atomically. */
+        fun afterTeleport(npc: NPC, yaw: Float, pitch: Float) {
+            NpcRouteRotation(npc, 180f).apply {
+                this.yaw = normalizedNpcYaw(yaw)
+                this.pitch = pitch
+                close()
+            }
+        }
     }
 
     private val ownership = owners.getOrPut(npc) { Ownership() }.also {

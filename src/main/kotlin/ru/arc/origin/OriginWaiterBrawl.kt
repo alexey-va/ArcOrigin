@@ -88,6 +88,7 @@ internal class OriginWaiterBrawl(
 ) : AutoCloseable {
     private class Actor(val npc: NPC, val entity: LivingEntity) {
         val invulnerable = entity.isInvulnerable
+        var followPlayer: (() -> Boolean)? = null
     }
 
     private data class Movement(val targets: Map<Int, Location>, val expiresAt: Long)
@@ -252,6 +253,9 @@ internal class OriginWaiterBrawl(
             scene.approaching = false
             if (scene.combatStopped) facePlayer(scene, playerId) else faceEachOther(scene)
         }
+        scene.actors.forEach { actor ->
+            if (actor.followPlayer?.invoke() == false) actor.followPlayer = null
+        }
         scene.intervention?.let { action ->
             if (!action.recovered && now >= action.until - config.interventionMillis / 2) {
                 action.recovered = true
@@ -299,14 +303,18 @@ internal class OriginWaiterBrawl(
 
     private fun faceEachOther(scene: Scene) {
         scene.actors.forEachIndexed { index, actor ->
-            scene.resources.faceHorizontal(actor.npc, scene.actors[1 - index].entity.location)
+            scene.resources.faceDiningPartner(actor.npc, scene.actors[1 - index].entity)
         }
     }
 
     private fun facePlayer(scene: Scene, playerId: UUID, pitch: Float = 0f) {
         val player = Bukkit.getPlayer(playerId)?.takeIf { it.world == scene.actors.first().entity.world }
         scene.actors.forEachIndexed { index, actor ->
-            scene.resources.faceHorizontal(actor.npc, player?.location ?: scene.actors[1 - index].entity.location, pitch)
+            actor.followPlayer = if (player != null && pitch == 0f) scene.resources.followEyes(actor.npc, player)
+            else {
+                scene.resources.faceDiningPartner(actor.npc, player ?: scene.actors[1 - index].entity, pitch)
+                null
+            }
         }
     }
 

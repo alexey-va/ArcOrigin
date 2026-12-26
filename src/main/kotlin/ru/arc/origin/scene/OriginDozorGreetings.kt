@@ -133,12 +133,12 @@ internal class OriginDozorGreetings(
             val cycle = OriginSceneCycle(CYCLE_ID, setOf(NPC_ID), config.cooldownMillis, 0L, null, 1.0,
                 listOf(OriginSceneStep.Pose(NPC_ID, OriginScenePose.STAND),
                     OriginSceneStep.Move(NPC_ID, "dozor-visitor-side", profile.id, 200L),
-                    OriginSceneStep.LookAtAnchor(NPC_ID, "dozor-visitor"), OriginSceneStep.Wait(10L),
+                    OriginSceneStep.LookAtAnchor(NPC_ID, "dozor-visitor", trackHeight = true), OriginSceneStep.Wait(10L),
                     OriginSceneStep.Speech(NPC_ID, nextLine()), OriginSceneStep.Wait(100L)),
                 stepIds = listOf("stand", "approach", "look", "pause", "line", "listen"), maxDurationTicks = 900L)
             val visitScene = scene.copy(anchors = scene.anchors + mapOf(
                 "dozor-visitor-side" to OriginScenePoint(destination.x, destination.y, destination.z),
-                "dozor-visitor" to OriginScenePoint(at.x, at.y, at.z)),
+                "dozor-visitor" to player.eyeLocation.let { OriginScenePoint(it.x, it.y, it.z) }),
                 routeProfiles = scene.routeProfiles + (profile.id to profile))
             return OriginDozorVisit(player.uniqueId, at.clone(), visitScene, cycle, lease)
         }
