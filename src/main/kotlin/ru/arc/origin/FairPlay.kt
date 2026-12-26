@@ -80,6 +80,7 @@ internal class FairPlay(
     fun occupied(id: UUID) = owner(id) != null
     fun blocksInput(id: UUID) = occupied(id) || input.used(id)
     fun mugInput(id: UUID) = input.mugInput(id)
+    fun takeAtPlate(player: Player, plate: org.bukkit.entity.Entity) = input.takeAtPlate(player, plate.boundingBox)
     fun swing(id: UUID) = goblin?.swing(id)
     fun carry(player: Player, parts: List<JobPart>) = hand.model(player, parts)
     fun drop(id: UUID) = hand.drop(id)
@@ -206,9 +207,10 @@ internal class FairPlay(
         val owner = owner(player.uniqueId)
         if (owner == null && !free(player) || owner != null && !eligible(player)) return emptyList()
         val eye = player.eyeLocation
+        val position = player.location
         return buildList {
             for (act in acts) {
-                if (owner != null && act !== owner || act.at.distanceSquared(eye) > 22 * 22) continue
+                if (owner != null && act !== owner || !act.inRange(player.uniqueId, position)) continue
                 for (target in act.targets(player)) if (target.center.distanceSquared(eye) < 7 * 7) add(act to target)
             }
         }

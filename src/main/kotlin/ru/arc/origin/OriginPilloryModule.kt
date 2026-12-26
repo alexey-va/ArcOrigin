@@ -7,6 +7,8 @@ import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
 import org.bukkit.World
+import org.bukkit.entity.Entity
+import org.bukkit.entity.Player
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.event.HandlerList
 import ru.arc.config.Config
@@ -47,6 +49,7 @@ internal object OriginPilloryModule : PluginModule {
 
     fun flightStatus() = game?.flightStatus() ?: "pillory=inactive"
     fun mugInput(id: UUID) = game?.fair?.mugInput(id) == true
+    fun takeAtPlate(player: Player, plate: Entity) = game?.fair?.takeAtPlate(player, plate) == true
 
     override fun init() {
         val plugin = ArcOriginPlugin.instance

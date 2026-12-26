@@ -1682,6 +1682,7 @@ private class OriginDiningService : AutoCloseable {
             return true
         }
         guestMealEntity[entity.uniqueId]?.let { meal ->
+            if (OriginPilloryModule.takeAtPlate(player, entity)) return true
             if (waiterGame.interactMeal(player, meal.table.id)) return true
             info(
                 "ORIGIN_DINING phase=GUEST_MEAL_INPUT player={} source={} table={} dish={} hitbox={} actual={}",
@@ -2010,7 +2011,9 @@ private class OriginDiningService : AutoCloseable {
         OriginPilloryModule.mugInput(player.uniqueId) || waiterGame.interactWorkNpc(player, npcId)
 
     fun interactWorkPlate(player: Player, entity: Entity): Boolean =
-        guestMealEntity[entity.uniqueId]?.let { waiterGame.interactMeal(player, it.table.id) } == true
+        guestMealEntity[entity.uniqueId]?.let {
+            OriginPilloryModule.takeAtPlate(player, entity) || waiterGame.interactMeal(player, it.table.id)
+        } == true
 
     fun interactWaiter(player: Player, npcId: Int, source: String = "citizens-event"): Boolean {
         if (npcId !in OriginDiningLayout.waiterIds) return false

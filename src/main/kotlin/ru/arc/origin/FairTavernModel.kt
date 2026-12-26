@@ -266,7 +266,9 @@ internal class FairTavernFlight @JvmOverloads constructor(
     private val delta = impact - from
     private val distance = sqrt(delta.dot(delta))
     private val yaw = if (returning) atan2(delta.x, delta.z) else atan2(-delta.x, -delta.z)
-    private val ticks = (distance * 1.65 + loft * 2.5).roundToInt().coerceIn(if (returning) 11 else 5, 30)
+    // Speed up the player's toss without shortening the window for dodging the keeper's reply.
+    private val ticks = if (returning) (distance * 1.65 + loft * 2.5).roundToInt().coerceIn(11, 30)
+        else (distance * 1.4 + loft * 2.1).roundToInt().coerceIn(4, 26)
     private val lift = .22 + .069 * distance + loft
     private var overshoot: JobPoint? = null
     var hitTick = ticks + 1

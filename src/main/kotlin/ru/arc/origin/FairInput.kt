@@ -24,6 +24,7 @@ import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.potion.PotionEffect
 import org.bukkit.potion.PotionEffectType
+import org.bukkit.util.BoundingBox
 import java.util.UUID
 
 // An empty-handed client cannot right-click air. Only the person holding a mug or
@@ -90,17 +91,22 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         for (id in hints.keys.toList()) if (id !in visible) clear(id)
     }
 
-    private fun click(player: Player): Boolean {
+    // The guest's plate has a larger Interaction than the entire table. Let the dining
+    // listener forward both buttons, but only give up the plate for a mug inside that box.
+    fun takeAtPlate(player: Player, plate: BoundingBox): Boolean = click(player, plate)
+
+    private fun click(player: Player, plate: BoundingBox? = null): Boolean {
         val id = player.uniqueId
-        if (used(id)) return true
+        if (used(id)) return plate == null
         val owner = fair.owner(id)
-        if (owner == null && id !in hints) return false
+        if (plate != null && owner != null || plate == null && owner == null && id !in hints) return false
         if (!fair.eligible(player)) return false
         val eye = player.eyeLocation
         var distance = REACH
         var selected: FairAct? = null
         var key = ""
         for ((act, target) in fair.targets(player)) {
+            if (plate != null && (act !is FairTavern || !plate.contains(target.center.toVector()))) continue
             distance = target.hit(eye, distance) ?: continue
             selected = act
             key = target.key

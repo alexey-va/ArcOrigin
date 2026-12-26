@@ -8,6 +8,7 @@ import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
+import org.bukkit.SoundCategory
 import org.bukkit.World
 import org.bukkit.attribute.Attribute
 import org.bukkit.entity.Player
@@ -97,6 +98,15 @@ class FairTavernTest : StringSpec({
         back.frame(0).single { it.key == "clay" }.at shouldBe from
         (back.hitTick >= 12) shouldBe true
         pose(FairTavernModel.SETTLED) shouldBe pose(-1)
+    }
+
+    "a thrown mug arrives sooner across the room while the keeper still allows a dodge" {
+        val from = JobPoint(.0, 71.3, .0)
+        fun flight(distance: Double, reply: Boolean = false) =
+            FairTavernFlight(from, from.offset(dz = distance), returning = reply)
+        // One impact frame follows the travel frames.
+        listOf(1.0, 6.0, 10.0, 22.0).map { flight(it).hitTick } shouldBe listOf(5, 9, 15, 27)
+        listOf(1.0, 6.0, 10.0, 22.0).map { flight(it, true).hitTick } shouldBe listOf(12, 12, 18, 31)
     }
 
     "short and long arcs arrive intact before clay shatters and foam spreads at the point of contact" {
@@ -209,13 +219,15 @@ class FairTavernTest : StringSpec({
                     act.click(thrower, "")
                     act.owns(a) shouldBe false
                     verify(exactly = 1) { fair.drop(a) }
-                    for (t in 1..5) act.tick(t, guests)
+                    for (t in 1..4) act.tick(t, guests)
                     verify(exactly = 0) { block.attachTo(other) }
-                    act.tick(6, guests)
+                    act.tick(5, guests)
+                    verify(exactly = 1) { thrower.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, .64f, 1.65f) }
+                    verify(exactly = 0) { other.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, any(), any()) }
                     verify(exactly = FairTavernModel.foam.size) { block.hideFrom(b) }
                     verify(exactly = FairTavernModel.foam.size) { block.attachTo(other) }
                     verify(exactly = 1) { fair.say(any(), any(), false, any()) }
-                    for (t in 7..24) act.tick(t, guests)
+                    for (t in 6..24) act.tick(t, guests)
                     act.targets(thrower).size shouldBe 2
                     act.click(other, spot.key)
                     act.tick(25, emptyList())
@@ -289,7 +301,7 @@ class FairTavernTest : StringSpec({
                         act.owns(a) shouldBe false
                         act.freeAim(a) shouldBe false
                         verify(exactly = 1) { fair.drop(a) }
-                        advance(5)
+                        advance(4)
                         verify(exactly = 0) { fair.say(any(), any(), false, any()) }
                         advance(1)
                         verify(exactly = if (outcome == "miss") 0 else 1) {
@@ -322,6 +334,9 @@ class FairTavernTest : StringSpec({
                         verify(exactly = if (outcome == "stay") FairTavernModel.foam.size else 0) { block.attachTo(culprit) }
                         verify(exactly = 0) { block.attachTo(guest) }
                         verify(exactly = 0) { culprit.damage(any<Double>()) }
+                        verify(exactly = if (outcome == "miss") 0 else 1) {
+                            culprit.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, .64f, 1.65f)
+                        }
                     }
                 }
             }

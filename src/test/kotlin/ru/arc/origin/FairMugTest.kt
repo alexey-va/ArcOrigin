@@ -7,9 +7,12 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import org.bukkit.Location
+import org.bukkit.Material
 import org.bukkit.Sound
+import org.bukkit.SoundCategory
 import org.bukkit.World
 import org.bukkit.block.BlockFace
+import org.bukkit.block.Block
 import org.bukkit.entity.Interaction
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
@@ -30,6 +33,81 @@ class FairMugTest : StringSpec({
         val venue = checkNotNull(OriginDiningLayout.routeProfile(Location(null, -3.5, 70.0, 51.5)))
         OriginDiningLayout.guestIds(venue).toSet() shouldBe setOf(407, 408, 416, 417, 418, 419, 420)
         OriginDiningLayout.waitersFor(BreweryTableDialogs.Menu.FOOD) shouldBe setOf(410)
+    }
+
+    "each supported mug is shared, independent of the counter and unavailable until refilled" {
+        MockBukkitTestRuntime.open().use {
+            MugBar().use { bar ->
+                val supports = bar.furniture()
+                val player = bar.thrower
+                val rival = tavernGuest(UUID(5, 1), Location(bar.world, .5, 70.0, 44.5))
+                fun available() = bar.act.targets(rival).map { it.key }.toSet()
+                bar.walk(.5, 44.5)
+                bar.advance(1)
+                val all = available()
+                all.size shouldBe 10
+                all.count { it.startsWith("rail-") } shouldBe 3
+                all.count { it.startsWith("table-") } shouldBe 3
+                all.count { it.startsWith("stage-") } shouldBe 2
+                bar.act.click(player, "stage-west")
+                bar.act.owns(player.uniqueId) shouldBe true
+                bar.act.click(rival, "stage-west")
+                bar.act.owns(rival.uniqueId) shouldBe false
+                available() shouldBe all - "stage-west"
+                bar.act.click(rival, "stage-south")
+                bar.act.owns(rival.uniqueId) shouldBe true
+                bar.act.leave(rival.uniqueId)
+                bar.act.leave(player.uniqueId)
+                bar.advance(99)
+                available() shouldBe all - "stage-west" - "stage-south"
+                bar.advance(1)
+                available() shouldBe all
+                supports.remove(Triple(1, 70, 44))
+                bar.act.click(player, "stage-west")
+                bar.act.owns(player.uniqueId) shouldBe false
+                supports[Triple(-16, 71, 40)] = Material.LANTERN
+                bar.advance(10)
+                available() shouldBe all - "stage-west" - "table-north"
+                every { bar.world.isChunkLoaded(-2, any()) } returns false
+                bar.advance(10)
+                available() shouldBe all - "stage-west" - "table-north" - "rail-west" - "rail-north"
+                bar.viewers = emptyList()
+                bar.advance(10)
+                available().size shouldBe 2
+            }
+        }
+    }
+
+    "a plate only yields to a direct unobstructed aim at its own mug from a free player" {
+        MockBukkitTestRuntime.open().use {
+            MugBar().use { bar ->
+                bar.furniture()
+                bar.walk(-15.5, 43.5)
+                val player = bar.thrower
+                bar.advance(1)
+                val mug = bar.act.targets(player).single { it.key == "table-north" }
+                val plate = BoundingBox(-16.4, 70.85, 39.6, -14.6, 72.65, 41.4)
+                every { bar.fair.targets(player) } answers {
+                    if (bar.fair.free(player)) listOf(bar.act to mug) else emptyList()
+                }
+                FairInput(mockk(relaxed = true), bar.fair).use { input ->
+                    bar.aim(Location(bar.world, -15.5, 71.06, 40.5))
+                    input.takeAtPlate(player, plate) shouldBe false
+                    bar.aim(mug.center)
+                    input.takeAtPlate(player, plate.clone().shift(.0, .0, 7.0)) shouldBe false
+                    bar.wall = BoundingBox(-17.0, 70.0, 41.5, -14.0, 73.0, 42.0)
+                    input.takeAtPlate(player, plate) shouldBe false
+                    bar.wall = null
+                    every { bar.fair.free(player) } returns false
+                    input.takeAtPlate(player, plate) shouldBe false
+                    every { bar.fair.free(player) } returns true
+                    input.takeAtPlate(player, plate) shouldBe true
+                    input.mugInput(player.uniqueId) shouldBe true
+                    bar.act.owns(player.uniqueId) shouldBe true
+                    verify(exactly = 1) { bar.fair.carry(player, any()) }
+                }
+            }
+        }
     }
 
     "a direct Citizens click and its duplicate packets launch once and never open service" {
@@ -96,8 +174,10 @@ class FairMugTest : StringSpec({
                 bar.launch()
                 bar.advance(5)
                 verify(exactly = 0) { bar.actor.playHurtAnimation(any()) }
+                verify(exactly = 0) { bar.thrower.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, any(), any()) }
                 bar.advance(35)
                 verify(exactly = 1) { bar.actor.playHurtAnimation(any()) }
+                verify(exactly = 1) { bar.thrower.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, .64f, 1.65f) }
                 verify(exactly = FairTavernModel.foam.size) { bar.block.attachTo(bar.actor) }
                 verify(exactly = 1) { bar.fair.say(match { it.distanceSquared(bar.pos) < 6 }, any(), false, any()) }
                 verify(exactly = 0) {
@@ -160,6 +240,7 @@ class FairMugTest : StringSpec({
                 bar.advance(2)
                 bar.viewers = listOf(bar.thrower)
                 bar.advance(48)
+                verify(exactly = 0) { bar.thrower.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, any(), any()) }
                 verify(exactly = 0) { bar.actor.playHurtAnimation(any()) }
                 verify(exactly = 0) { bar.block.attachTo(bar.actor) }
                 val hit = bar.hits.single()
@@ -229,6 +310,22 @@ private class MugBar(waiter: Boolean = false) : AutoCloseable {
     }
 
     fun take() = act.click(thrower, act.targets(thrower).first().key)
+    fun aim(target: Location) {
+        from.direction = target.toVector().subtract(thrower.eyeLocation.toVector())
+    }
+    fun furniture(): MutableMap<Triple<Int, Int, Int>, Material> {
+        val blocks = mutableMapOf<Triple<Int, Int, Int>, Material>()
+        for ((x, z) in listOf(-23 to 49, -20 to 35, 1 to 38)) blocks[Triple(x, 70, z)] = Material.ANVIL
+        for ((x, z) in listOf(-16 to 40, -16 to 47, -3 to 46)) blocks[Triple(x, 70, z)] = Material.STRIPPED_SPRUCE_LOG
+        for ((x, z) in listOf(1 to 44, 2 to 45)) blocks[Triple(x, 70, z)] = Material.NOTE_BLOCK
+        val cache = mutableMapOf<Triple<Int, Int, Int>, Block>()
+        every { world.isChunkLoaded(any<Int>(), any<Int>()) } returns true
+        every { world.getBlockAt(any<Int>(), any<Int>(), any<Int>()) } answers {
+            val point = Triple(firstArg<Int>(), secondArg<Int>(), thirdArg<Int>())
+            cache.getOrPut(point) { mockk { every { type } answers { blocks[point] ?: Material.AIR } } }
+        }
+        return blocks
+    }
     fun walk(x: Double, z: Double) {
         from.set(x, from.y, z)
         from.direction = pos.toVector().subtract(from.toVector()).add(Vector(.0, -.14, .0))

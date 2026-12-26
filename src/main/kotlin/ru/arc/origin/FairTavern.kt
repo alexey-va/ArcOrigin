@@ -104,6 +104,10 @@ internal class FairTavern(
             .259, .228, .19)
     }
     private val pour = FairTavernPour(at, home, feet, tray, keeper)
+    private val stock = FairMugStock(at) { center ->
+        val group = scenery(center, .45)
+        scene(0) { group }
+    }
     private val held = mutableSetOf<UUID>()
     private var reply: Reply? = null
     // At most one follow-up during a wind-up. A crowd cannot build an endless queue.
@@ -128,6 +132,8 @@ internal class FairTavern(
         keeper.show(FairTavernModel.keeper(feet))
     }
 
+    private val mugHit = FairMugHit()
+
     private fun inHall(pos: Location) = pos.world == world && pos.y - home.y in -.25..2.35 &&
         NpcRouteCell(pos.blockX, pos.blockZ) in hall
 
@@ -139,7 +145,7 @@ internal class FairTavern(
 
     override fun targets(player: Player): List<FairTarget> =
         if (owns(player.uniqueId) || !inHall(player.location)) emptyList()
-        else spots.filterIndexed { i, _ -> pour.ready(i) }
+        else spots.filterIndexed { i, _ -> pour.ready(i) } + stock.targets()
 
     override fun click(player: Player, key: String) {
         val id = player.uniqueId
@@ -150,7 +156,9 @@ internal class FairTavern(
             return
         }
         val index = spots.indexOfFirst { it.key == key }
-        if (index < 0 || !pour.ready(index) || !fair.free(player)) return
+        if (!fair.free(player)) return
+        val target = if (index >= 0) spots[index].takeIf { pour.ready(index) } ?: return
+            else stock.available(key) ?: return
         held += id
         try {
             fair.carry(player, FairTavernModel.mug())
@@ -158,8 +166,8 @@ internal class FairTavern(
             leave(id)
             throw failure
         }
-        pour.take(index, now)
-        player.playSound(spots[index].center, Sound.BLOCK_DECORATED_POT_INSERT, .42f, 1.36f)
+        if (index >= 0) pour.take(index, now) else stock.take(target, now)
+        player.playSound(target.center, Sound.BLOCK_DECORATED_POT_INSERT, .42f, 1.36f)
         player.sendActionBar(waiterText("ЛКМ или ПКМ — брось кружку  ·  Смени слот, чтобы убрать"))
     }
 
@@ -245,6 +253,7 @@ internal class FairTavern(
 
     override fun tick(t: Int, viewers: List<Player>) {
         now = t
+        stock.tick(t, viewers.isNotEmpty())
         val quiet = held.isEmpty() && heads.isEmpty() && tosses.isEmpty() && brawl.target(t) == null && reply == null && idle
         if (pour.tick(t, quiet && viewers.any { inHall(it.location) }, !idle || reply != null || brawl.broom(t) > .0 || t - shout < 32)) {
             idle = false
@@ -327,6 +336,7 @@ internal class FairTavern(
         // The airborne prop still lands for bystanders after a disconnect. An
         // abandoned throw cannot recruit a culprit, start a reply or mark anyone.
         if (f.departed) return
+        if (!f.motion.returning && owner != null && (direct || hitPlayer || diner != null)) mugHit.show(owner)
         if (diner != null) {
             if (owner != null) OriginDiningModule.mugReaction(diner, owner)
             splash(diner, contact)
@@ -490,7 +500,9 @@ internal class FairTavern(
             heads.clear()
             tosses.clear()
         } finally {
-            try { projectiles.close() } finally { super.close() }
+            try { mugHit.close() } finally {
+                try { projectiles.close() } finally { super.close() }
+            }
         }
     }
 }
