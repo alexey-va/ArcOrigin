@@ -2,6 +2,7 @@ package ru.arc.origin
 
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.block.BlockFace
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import org.joml.Vector3f
@@ -69,17 +70,31 @@ internal object FairTavernModel {
         abs(local.x) <= p.width / 2 + .15 && abs(local.y) <= p.height / 2 + .15 && abs(local.z) <= p.depth / 2 + .15
     }
 
-    fun tray(at: Location, left: Boolean = true, right: Boolean = true) = PilloryModel(at).apply {
-        box("tray", timber, .0, .031, .0, 1.56, .062, .697)
+    fun tray(at: Location, left: Boolean = true, right: Boolean = true) =
+        tray(at, if (left) REFILL else 0, if (right) REFILL else 0)
+
+    const val REFILL = 24
+
+    // Two independent serving hatches keep the game moving during a chase.
+    fun tray(at: Location, left: Int, right: Int) = PilloryModel(at).apply {
+        box("tray", timber, .0, .031, -.11, 1.56, .062, .917)
+        box("edge", board, .0, .074, .324, 1.545, .058, .047)
+        box("grip", Material.GOLD_BLOCK, .782, .076, .0, .074, .093, .264)
+        box("hood", timber, .021, .634, -.375, 1.447, .04, .388)
+        for (i in -1..1) box("jamb$i", timber, i * .708, .338, -.38, .032, .552, .374)
         for (side in listOf(-1, 1)) {
-            box("edge$side", board, .0, .074, .324 * side, 1.545, .058, .047)
-            box("grip$side", Material.GOLD_BLOCK, .782 * side, .076, .0, .074, .093, .264)
-            box("mat$side", Material.CYAN_TERRACOTTA, MUG_X * side, .068, .0, .401, .012, .4)
-            if (side < 0 && !left || side > 0 && !right) continue
+            val age = if (side < 0) left else right
+            val open = minOf((age - 4.0) / 4, (REFILL - age) / 4.0, 1.0).coerceIn(.0, 1.0)
+            tavernHatch("hatch$side", .354 * side, .68, open)
+            val travel = ((age - 8.0) / 12).coerceIn(.0, 1.0)
+            val z = -.376 * (1 - travel * travel * (3 - 2 * travel))
+            val mat = if (age < 4) -.376 * age / 4 else z
+            box("mat$side", Material.CYAN_TERRACOTTA, MUG_X * side, .068, mat, .401, .012, .36)
+            if (age < 4) continue
             for (p in cup) {
                 box("mug$side-${p.key}", p.material,
-                    side * (MUG_X + p.at.x), MUG_Y + p.at.y, p.at.z, p.width, p.height, p.depth,
-                    glow = if (p.key == "clay" || p.key == "handle") OriginJobFocus.NEXT else null)
+                    side * (MUG_X + p.at.x), MUG_Y + p.at.y, z + p.at.z, p.width, p.height, p.depth,
+                    glow = if (age >= REFILL && (p.key == "clay" || p.key == "handle")) OriginJobFocus.NEXT else null)
             }
         }
     }.parts
@@ -106,14 +121,14 @@ internal object FairTavernModel {
 
     @JvmOverloads
     fun keeper(feet: Location, stride: Double = .0, anger: Double = .0, broom: Double = .0, sweep: Double = .0,
-               replyAge: Int = -1) =
+               replyAge: Int = -1, pour: FairKeeperPour? = null) =
         PilloryModel(feet).apply {
             val skin = Material.WHITE_TERRACOTTA
             val linen = Material.SMOOTH_SANDSTONE
             val step = sin(stride)
             val bob = .038 * abs(step) + .043 * anger
             val recoil = if (replyAge in 0..8) sin(PI * replyAge / 8) else .0
-            val lean = .052 * anger + .079 * sweep - .158 * recoil
+            val lean = .052 * anger + .079 * sweep - .158 * recoil + (pour?.lean ?: .0)
             box("waistcoat", Material.RED_TERRACOTTA, .0, .923 + bob, .0, .566, .622, .399)
             box("apron", linen, .0, .803 + bob, .213, .447, .687, .048)
             box("belt", timber, .0, .771 + bob, .018, .585, .091, .456)
@@ -130,6 +145,7 @@ internal object FairTavernModel {
                     else .18 + (.46 * kick + anger * .97) * (1 - reach) + reach * (.87 + .37 * sweep)
                 val armX = .383 * i
                 val shoulderY = if (throwing) 1.141 else 1.141 + bob
+                if (pour?.arm(this, i, armX, shoulderY) == true) continue
                 box("sleeve$i", linen, armX, shoulderY - .19 * cos(angle), .19 * sin(angle),
                     .22, .442, .244, tilt = -angle)
                 val y = shoulderY - .48 * cos(angle)
@@ -141,7 +157,8 @@ internal object FairTavernModel {
                 }
                 if (reach > .0) brush(armX, y, z, reach, sweep)
             }
-            val face = 1.479 + bob
+            val head = parts.size
+            val face = 1.479 + bob - (pour?.lean ?: .0) * .46
             box("head", skin, .0, face, lean, .531, .503, .487)
             box("hair", timber, .0, face + .032, lean - .136, .562, .369, .26)
             box("cap", Material.RED_WOOL, .0, face + .269, lean - .022, .594, .171, .558)
@@ -159,6 +176,7 @@ internal object FairTavernModel {
                     .102, .084, .209, PI / 2, i * (.223 - .14 * anger))
             }
             box("nose", Material.TERRACOTTA, .0, face - .02, lean + .274, .134, .146, .161)
+            pour?.look(parts, head)
         }.parts
 
     // Pivot every section on the fist. The spread straw lifts and cuts across the runner's path.
@@ -189,28 +207,57 @@ internal object FairTavernModel {
 /** The last complete mug gets its interpolation tick before the shards and foam appear. */
 internal class FairTavernFlight @JvmOverloads constructor(
     private val from: JobPoint, landing: JobPoint, val returning: Boolean = false,
+    private var surface: BlockFace? = null, loft: Double = .0,
 ) {
-    var impact = landing
+    // Keep the last complete mug and its fragments on the exposed side of the block.
+    private fun exposed(at: JobPoint) = surface?.let { at.offset(it.modX * .17, it.modY * .17, it.modZ * .17) } ?: at
+
+    var impact = exposed(landing)
         private set
     private val delta = impact - from
     private val distance = sqrt(delta.dot(delta))
     private val yaw = if (returning) atan2(delta.x, delta.z) else atan2(-delta.x, -delta.z)
-    private val ticks = (distance * 1.65).roundToInt().coerceIn(if (returning) 11 else 5, 18)
+    private val ticks = (distance * 1.65 + loft * 2.5).roundToInt().coerceIn(if (returning) 11 else 5, 30)
+    private val lift = .22 + .069 * distance + loft
+    private var overshoot: JobPoint? = null
     var hitTick = ticks + 1
         private set
     var blocked = false
         private set
 
-    fun stop(age: Int, at: JobPoint) {
+    fun stop(age: Int, at: JobPoint, face: BlockFace? = null) {
         hitTick = age + 1
-        impact = at
+        surface = face
+        impact = exposed(at)
         blocked = true
+    }
+
+    /** A dodged shot keeps its forward momentum for a short fall, with no second launch. */
+    fun fall(floor: Double, bounds: BoundingBox): Boolean {
+        if (blocked || impact.y <= floor + .17) return false
+        val past = impact
+        val forward = past - center(ticks - 1)
+        val ray = Vector(forward.x, .0, forward.z)
+        val origin = Vector(past.x, past.y, past.z)
+        val run = if (ray.lengthSquared() < 1e-8) .0 else {
+            val edge = bounds.rayTrace(origin, ray, ray.length() * 3)
+            edge?.hitPosition?.distance(origin)?.div(ray.length()) ?: 3.0
+        }
+        overshoot = past
+        stop(ticks + 6, JobPoint(past.x + forward.x * run, floor, past.z + forward.z * run), BlockFace.UP)
+        return true
     }
 
     fun center(age: Int): JobPoint {
         if (age >= hitTick - 1) return impact
+        val past = overshoot
+        if (past != null && age >= ticks) {
+            val t = (age - ticks) / 6.0
+            val run = t * (2 - t)
+            return past.offset((impact.x - past.x) * run, (impact.y - past.y) * t * t, (impact.z - past.z) * run)
+        }
         val t = (age.toDouble() / ticks).coerceIn(.0, 1.0)
-        return from.offset(delta.x * t, delta.y * t + 4 * t * (1 - t) * (.22 + .069 * distance), delta.z * t)
+        return from.offset(delta.x * t, delta.y * t + 4 * t * (1 - t) * lift, delta.z * t)
     }
 
     fun frame(age: Int): List<JobPart> {
@@ -230,13 +277,19 @@ internal class FairTavernFlight @JvmOverloads constructor(
     private fun burst(age: Int): List<JobPart> {
         if (age >= 10) return emptyList()
         val t = (age + 1) / 11.0
+        val splash = if (surface == null) (1 - age / 4.0).coerceAtLeast(.0) else .0
         return List(9) { i ->
             val froth = i % 2 == 0
             val turn = i * 2 * PI / 9
-            val spread = (.61 + .078 * (i % 3)) * t
+            val spread = (.61 + .078 * (i % 3)) * t * (1 + .48 * splash)
             val y = (.53 + .15 * (i % 3)) * t - (if (froth) .82 else 1.57) * t * t
-            val p = impact.offset(spread * cos(turn), y, spread * sin(turn))
-            val size = .106 * (1 - .83 * t)
+            val x = spread * cos(turn)
+            val z = spread * sin(turn)
+            val p = surface?.let {
+                val inward = (x * it.modX + y * it.modY + z * it.modZ).coerceAtMost(.0)
+                impact.offset(x - it.modX * inward * 1.5, y - it.modY * inward * 1.5, z - it.modZ * inward * 1.5)
+            } ?: impact.offset(x, y, z)
+            val size = (.106 + (if (froth) .036 else .017) * splash) * (1 - .83 * t)
             JobPart("chip$i", p, if (froth) Material.SNOW_BLOCK else Material.ORANGE_TERRACOTTA,
                 size, if (froth) size else size * 1.51, if (froth) size else size * .46, turn, pitch = t * PI * 2)
         }

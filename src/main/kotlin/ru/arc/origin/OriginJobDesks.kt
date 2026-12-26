@@ -82,11 +82,13 @@ internal class OriginJobDeskListener(
     private val pending = mutableMapOf<Int, NPCRightClickEvent>()
     private val trails = mutableMapOf<UUID, UUID>()
 
-    private fun near(player: Player, master: OriginMaster, npc: NPC): Boolean {
+    internal fun near(player: Player, master: OriginMaster, npc: NPC): Boolean {
         if (!open || !player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR ||
             player.world.name != GUILD_WORLD || npc.id != master.npcId || npc.uniqueId != master.uuid || !npc.isSpawned) return false
         val entity = npc.entity ?: return false
-        return player.world.uid == entity.world.uid && player.location.distanceSquared(entity.location) <= 4.5 * 4.5
+        if (player.world.uid != entity.world.uid) return false
+        val moving = if (master == OriginMaster.IRIS) OriginScribeActor.irisFeet(entity) else null
+        return player.location.jobPoint().near(moving ?: entity.location.jobPoint(), 4.5)
     }
 
     // The catalog's NPC vendor opens its shop at HIGHEST. Give the worker's menu the click first.

@@ -42,7 +42,8 @@ internal class FairPlay(
     private val splashes: PillorySplashes,
 ) : AutoCloseable {
     private val world = game.world
-    private val hand = PilloryCarry(renderer)
+    private val flights = plugin.flightDisplays()
+    private val hand = PilloryCarry(flights)
     private class Seat(val stand: ArmorStand, val entry: Location)
     private val seats = mutableMapOf<UUID, Seat>()
     private val acts = mutableListOf<FairAct>()
@@ -60,7 +61,7 @@ internal class FairPlay(
         }
         if ("log" in selected) acts += FairLog(this, place("log"))
         if ("catapult" in selected) acts += FairCatapult(this, place("catapult"), place("hay"))
-        if ("tavern" in selected) acts += FairTavern(this, place("tavern"))
+        if ("tavern" in selected) acts += FairTavern(this, place("tavern"), flights)
         if ("goblin" in selected) acts += FairGoblin(this, place("goblin")).also { goblin = it }
         if ("privy" in selected) acts += FairPrivy(this, place("privy"))
         plugin.server.pluginManager.registerEvents(input, plugin)
@@ -78,6 +79,7 @@ internal class FairPlay(
     fun owner(id: UUID) = acts.firstOrNull { it.owns(id) }
     fun occupied(id: UUID) = owner(id) != null
     fun blocksInput(id: UUID) = occupied(id) || input.used(id)
+    fun mugInput(id: UUID) = input.mugInput(id)
     fun swing(id: UUID) = goblin?.swing(id)
     fun carry(player: Player, parts: List<JobPart>) = hand.model(player, parts)
     fun drop(id: UUID) = hand.drop(id)

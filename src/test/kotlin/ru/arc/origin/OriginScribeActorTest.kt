@@ -1,0 +1,221 @@
+package ru.arc.origin
+
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import net.citizensnpcs.api.event.NPCRightClickEvent
+import net.citizensnpcs.api.npc.NPC
+import net.citizensnpcs.api.npc.NPCRegistry
+import net.citizensnpcs.trait.CommandTrait
+import org.bukkit.GameMode
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.entity.Interaction
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.ServicePriority
+import org.bukkit.util.BoundingBox
+import org.joml.Vector3f
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import ru.arc.core.LifecycleTaskScope
+import ru.arc.core.TestTaskScheduler
+import ru.arc.origin.api.ArcOriginNpcHolograms
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.util.UUID
+import java.util.function.Consumer
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+class OriginScribeActorTest {
+    private val home = JobPoint(43.9, 71.0, -37.89)
+
+    @Test
+    fun `native scale and handedness survive a full turn and the same profile follows the gaze`() {
+        val skin: () -> ItemStack = { error("the pose must not resolve or fetch a skin") }
+        for (npc in listOf(399, 402)) for (angle in -180..180 step 15) {
+            val yaw = Math.toRadians(angle.toDouble())
+            val pose = ScribePose(home, angle.toDouble(), home.offset(-sin(yaw), 1.65, cos(yaw)))
+            val parts = scribeActorFrame(npc, pose, skin)
+            assertEquals(parts.size, parts.map { it.key }.distinct().size)
+            assertTrue(parts.size <= 32)
+            val head = parts.single { it.material == Material.PLAYER_HEAD }
+            assertSame(skin, head.item)
+            assertTrue(head.fixed)
+            assertEquals(1.0, head.width)
+            assertEquals(home.y + 1.656, head.at.y, .001)
+            val face = head.rotation().transform(Vector3f(.0f, .0f, 1f))
+            assertEquals(-sin(yaw), face.x.toDouble(), .001)
+            assertEquals(cos(yaw), face.z.toDouble(), .001)
+            val right = parts.single { it.key == "right-hand" }.at
+            assertTrue(right.near(home.offset(-cos(yaw) * .356, .812, -sin(yaw) * .356), .034))
+            assertEquals(npc == 399, parts.any { it.key == "beard" })
+            assertEquals(npc == 402, parts.any { it.key == "apron" })
+            assertEquals(parts, scribeActorFrame(npc, pose.copy(
+                left = scribeRestHand(pose, false), right = scribeRestHand(pose, true),
+            ), skin))
+        }
+    }
+
+    @Test
+    fun `crossing the vertical arm axis or looking past the back never flips the cuffs or head`() {
+        val frames = (-30..30).map { tick ->
+            val x = tick * .004
+            val pose = ScribePose(home, 180.0, home.offset(x, 1.65, 1.0), home.offset(.357, .69, x))
+            scribeActorFrame(399, pose).associateBy { it.key }
+        }
+        for ((a, b) in frames.zipWithNext()) {
+            for (part in listOf("head", "right-sleeve", "right-cuff", "right-forearm")) {
+                assertTrue(abs(a.getValue(part).rotation().dot(b.getValue(part).rotation())) > .999f, part)
+            }
+        }
+    }
+
+    @Test
+    fun `articulated sleeves meet forearms and both grips through crouch and stride`() {
+        for (tick in 0..40) {
+            val step = tick * PI / 20
+            val right = home.offset(.264, 1.11 + .16 * sin(step), -.603)
+            val left = home.offset(-.413, .827, -.352)
+            val pose = ScribePose(home, 180.0, right, right, left, .52, .22, step)
+            val parts = scribeActorFrame(402, pose).associateBy { it.key }
+            fun end(part: JobPart, fraction: Double): JobPoint {
+                val v = part.rotation().transform(Vector3f(.0f, (part.height * fraction).toFloat(), .0f))
+                return part.at.offset(v.x.toDouble(), v.y.toDouble(), v.z.toDouble())
+            }
+            for ((side, grip) in listOf("right" to right, "left" to left)) {
+                assertEquals(grip, parts.getValue("$side-hand").at)
+                val sleeve = parts.getValue("$side-sleeve")
+                val forearm = parts.getValue("$side-forearm")
+                assertTrue(end(sleeve, -.5).near(end(forearm, .5), .093))
+                assertTrue(end(forearm, -.5).near(grip, .07))
+                val boot = parts.getValue("$side-boot")
+                assertTrue(boot.at.y - boot.height / 2 >= home.y - 1e-8)
+            }
+            assertTrue(parts.values.filter { it.key.endsWith("-boot") }.any { it.at.y - it.height / 2 <= home.y + 1e-8 })
+            assertTrue(parts.getValue("head").at.z < home.z - .28)
+        }
+    }
+
+    @Test
+    fun `only the exact visible citizen lends a target and losing it releases the original viewer and desk`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
+            val holograms = mockk<ArcOriginNpcHolograms>(relaxed = true)
+            paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, holograms, plugin, ServicePriority.Normal)
+            val registry = mockk<NPCRegistry>()
+            val npc = mockk<NPC>()
+            val world = mockk<World>(relaxed = true)
+            val source = mockk<Player>(relaxed = true)
+            val viewer = mockk<Player>(relaxed = true)
+            val hit = mockk<Interaction>(relaxed = true)
+            val master = OriginMaster.IRIS
+            val desk = OriginJobDeskListener(OriginSideJobRewardPolicy(), null, 1, null, LifecycleTaskScope(TestTaskScheduler()))
+            val work = JobPoint(42.13, 71.0, -37.04)
+            var at = home.inWorld(world)
+            val commands = mockk<CommandTrait>(relaxed = true)
+            mockkStatic(::diningRegistry)
+            mockkConstructor(OriginJobScene::class)
+            val actor = OriginScribeActor(world, mockk(relaxed = true), 2, master.npcId, master.uuid, home)
+            try {
+                every { anyConstructed<OriginJobScene>().show(any()) } just Runs
+                every { diningRegistry() } returns registry
+                every { registry.getById(master.npcId) } returns npc
+                every { npc.id } returns master.npcId
+                every { npc.uniqueId } returns master.uuid
+                every { npc.isSpawned } returns true
+                every { npc.entity } returns source
+                every { npc.getTraitNullable(CommandTrait::class.java) } returns commands
+                every { npc.minecraftUniqueId } returns UUID.fromString("4cc8cb2a-9df2-2e14-bc3b-8f4894c96f0d")
+                every { source.uniqueId } returns npc.minecraftUniqueId
+                every { world.name } returns GUILD_WORLD
+                every { world.uid } returns UUID(7, 1)
+                every { world.players } returns listOf(viewer)
+                every { world.isChunkLoaded(any<Int>(), any()) } returns true
+                every { world.spawn(any(), Interaction::class.java, any<Consumer<in Interaction>>()) } answers {
+                    thirdArg<Consumer<in Interaction>>().accept(hit)
+                    hit
+                }
+                every { source.world } returns world
+                every { source.isValid } returns true
+                every { source.isVisibleByDefault } returns true
+                every { source.location } answers { home.inWorld(world) }
+                every { source.eyeLocation } answers { home.offset(dy = 1.62).inWorld(world) }
+                every { source.playerProfile.hasTextures() } returns true
+                every { viewer.world } returns world
+                every { viewer.gameMode } returns GameMode.SURVIVAL
+                every { viewer.isOnline } returns true
+                every { viewer.location } answers { work.offset(dx = -4.4).inWorld(world) }
+                every { viewer.canSee(source) } returns false
+                every { hit.isValid } returns true
+                every { hit.location } answers { at }
+                every { hit.teleport(any<Location>()) } answers { at = firstArg(); true }
+                every { hit.boundingBox } answers { BoundingBox(at.x - .36, at.y, at.z - .36, at.x + .36, at.y + 1.8, at.z + .36) }
+                assertFalse(actor.start())
+                verify(exactly = 0) { viewer.hideEntity(plugin, source) }
+                every { viewer.canSee(source) } returns true
+                assertFalse(desk.near(viewer, master, npc))
+                assertTrue(actor.start())
+                val late = mockk<Player>(relaxed = true)
+                every { late.world } returns world
+                every { late.canSee(source) } returns true
+                every { late.isOnline } returns true
+                paper.callEvent(PlayerChangedWorldEvent(late, mockk()))
+                verify(exactly = 1) { late.hideEntity(plugin, source) }
+                assertTrue(actor.show(ScribePose(work, 180.0, work.offset(.0, 1.6, -1.0))))
+                assertTrue(desk.near(viewer, master, npc))
+                assertNull(OriginScribeActor.irisFeet(mockk()))
+                every { viewer.canSee(hit) } returns true
+                every { viewer.eyeLocation } answers { work.offset(dy = 1.32, dz = 2.0).inWorld(world).apply { yaw = 180f } }
+                every { viewer.getAttribute(any()) } returns null
+                every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
+                paper.callEvent(PlayerInteractEntityEvent(viewer, hit, EquipmentSlot.OFF_HAND))
+                paper.callEvent(PlayerInteractEntityEvent(viewer, hit, EquipmentSlot.HAND))
+                paper.callEvent(PrePlayerAttackEntityEvent(viewer, hit, true))
+                verify(exactly = 1) { commands.dispatch(viewer, CommandTrait.Hand.LEFT) }
+                paper.server.pluginManager.registerEvents(object : Listener {
+                    @EventHandler fun consume(event: NPCRightClickEvent) { event.isCancelled = true }
+                }, plugin)
+                paper.callEvent(PlayerInteractEntityEvent(viewer, hit, EquipmentSlot.HAND))
+                verify(exactly = 1) { commands.dispatch(viewer, CommandTrait.Hand.RIGHT) }
+                every { npc.uniqueId } returns UUID(1, 2)
+                assertFalse(actor.show(ScribePose(home, .0, work)))
+                actor.close()
+                assertNull(OriginScribeActor.irisFeet(source))
+                verify(exactly = 1) { hit.remove(); viewer.showEntity(plugin, source); late.showEntity(plugin, source) }
+                verify(exactly = 0) { source.teleport(any<Location>()) }
+                verify(exactly = 0) { holograms.setNameHiddenTemporarily(402, any(), false) }
+                every { npc.uniqueId } returns master.uuid
+                assertFalse(desk.near(viewer, master, npc))
+                assertTrue(actor.start())
+                actor.close()
+                verify(exactly = 2) { viewer.hideEntity(plugin, source); viewer.showEntity(plugin, source) }
+                verify(exactly = 1) { holograms.setNameHiddenTemporarily(402, "origin-scribe-402", false) }
+            } finally {
+                actor.close()
+                desk.close()
+                unmockkConstructor(OriginJobScene::class)
+                unmockkStatic(::diningRegistry)
+            }
+        }
+    }
+}

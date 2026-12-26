@@ -134,16 +134,36 @@ the crossing runs from the meadow behind the inn over the square. The
 * Sit in the bucket, then click again or press jump to fire yourself.
   A friend can still pull the red lever. The outhouse has a separate
   button for a second player.
-* Take a mug from the tray, aim and click to throw it. The mug stays in
-  hand while you aim in the room. Hit the innkeeper to make him wind up
-  and throw back. Step aside after the release to dodge. Two guests breaking
-  mugs within eight seconds can still start a broom chase.
+* Take either ready mug from the tray. Walk to a table and use either
+  mouse button to throw. A seated guest or passing waiter can intercept the
+  flight. Foam and a short reaction leave meals, health and service intact.
+  Empty-handed clicks keep their ordinary dining actions. A miss hits the
+  nearest solid surface or lands on the floor. Hit the innkeeper to make
+  him throw back. Step aside after the release to dodge. Two guests breaking
+  mugs within eight seconds can still start a broom chase in the courtyard.
 * Chase the goblin and click to catch him. He borrows a visual copy of the
   player's head and imitates their movements.
 
 Use either mouse button on the props, sneak to leave a ride, or change slots
 to put down a held prop. The props do not replace inventory contents. The
 scenes award no currency and do not assign or extend sentences.
+
+## Enchantment hall
+
+The Spawn override in `modules/origin-charms.yml` enables two independent
+scenes. Upstairs, Kaspar (399) borrows the two south-facing lecterns below
+the bookshelf. Moving either support or putting a real book on it stops
+the scene. No blocks or inventories change. Downstairs, Iris (402) borrows
+the public scribe desk only while both workstations are idle. The first
+shift reservation returns it immediately, before asynchronous admission.
+The scene can resume after the last worker leaves. Check both kinds of order,
+cancellation during admission, and the last of two workers leaving.
+
+A temporary, nonpersistent click target follows each animated figure.
+The real Citizens actor stays at home. Clicks use the current ray,
+Citizens events and the original command trait. Check both mouse buttons
+during a gesture and again after cleanup. The Denizen reagent cycle
+belongs to Oliver alone.
 
 ## Controlled NPC movement
 

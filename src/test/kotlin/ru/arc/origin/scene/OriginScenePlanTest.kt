@@ -96,8 +96,10 @@ class OriginScenePlanTest : FreeSpec({
         val authoredTicks = cycle.steps.sumOf {
             when (it) {
                 is OriginSceneStep.Move -> it.timeoutTicks
+                is OriginSceneStep.MoveGroup -> it.timeoutTicks
                 is OriginSceneStep.Wait -> it.ticks
-                is OriginSceneStep.Swing -> (it.repetitions - 1L) * it.periodTicks
+                is OriginSceneStep.Swing -> (it.repetitions - 1L) * it.periodTicks + it.contactTicks
+                is OriginSceneStep.PropPose -> it.ticks.toLong()
                 else -> 0L
             }
         }
@@ -422,8 +424,8 @@ class OriginScenePlanTest : FreeSpec({
         scene.actors.getValue(354).home.explicitPose shouldBe true
         (scene.anchors.getValue("apprentice-stand").x == scene.anchors.getValue("apprentice-anvil").x &&
             scene.anchors.getValue("apprentice-stand").z == scene.anchors.getValue("apprentice-anvil").z) shouldBe false
-        scene.propSurfaces.getValue("apprentice-work-surface").lookTargetOffsetY shouldBe -1.15
-        scene.propSurfaces.getValue("master-work-surface").lookTargetOffsetY shouldBe -1.15
+        scene.propSurfaces.getValue("apprentice-work-surface").lookTargetOffsetY shouldBe 0.02
+        scene.propSurfaces.getValue("master-work-surface").lookTargetOffsetY shouldBe 0.02
     }
 
     "forge production cycles expose readable material transformations and container handoffs" {
@@ -485,7 +487,7 @@ class OriginScenePlanTest : FreeSpec({
         aStrokes.single { it.key.endsWith("left") }.rotationYDegrees shouldBe -17f
         aStrokes.single { it.key.endsWith("right") }.rotationYDegrees shouldBe 17f
         savva.steps.filterIsInstance<OriginSceneStep.ContainerLid>().map(OriginSceneStep.ContainerLid::anchor).toSet() shouldBe
-            setOf("ore-cart", "stock-chest")
+            setOf("ore-supply", "ore-bin")
         scene.actors.getValue(351).home.x shouldBe scene.anchors.getValue("ore-cart-stand").x
         scene.actors.getValue(351).home.z shouldBe scene.anchors.getValue("ore-cart-stand").z
         bran.yieldAnchor shouldBe "dummy"
@@ -503,7 +505,8 @@ class OriginScenePlanTest : FreeSpec({
             setOf(
                 "yar-mould",
                 "yar-crucible",
-                "yar-molten-cap",
+                "yar-crucible-cap",
+                "yar-crucible-handle",
                 "yar-stream-a",
                 "yar-stream-b",
                 "yar-stream-c",
@@ -516,7 +519,7 @@ class OriginScenePlanTest : FreeSpec({
             yar.steps.filterIsInstance<OriginSceneStep.BlockDisplay>().map { it.key }.toSet()
     }
 
-    "Edgar showcase cycle crosses the forge with an assistant and a scoped workpiece" {
+    "Edgar carries one workpiece from Yar's fire to Doran and quenches it before fitting the grip" {
         val scene = OriginScenePlan.load(Files.createTempDirectory("origin-scenes-edgar-showcase-test")).scene("forge")
         val cycle = scene.cycles.single { it.id == "master-forging-showcase" }
         val axe = scene.cycles.single { it.id == "master-anvil" }
@@ -524,18 +527,22 @@ class OriginScenePlanTest : FreeSpec({
         val shield = scene.cycles.single { it.id == "master-shield" }
         val horseshoe = scene.cycles.single { it.id == "master-horseshoe" }
 
-        cycle.actorIds shouldBe setOf(349, 358)
+        cycle.actorIds shouldBe setOf(349, 358, 362)
         cycle.steps.filterIsInstance<OriginSceneStep.Move>().map(OriginSceneStep.Move::anchor).toSet() shouldContainAll
             setOf("stock-stand", "master-anvil-stand", "quench-stand")
-        cycle.steps.filterIsInstance<OriginSceneStep.BlockDisplay>().map { it.key }.toSet() shouldBe
-            setOf("edgar-blade", "edgar-guard", "edgar-grip", "edgar-pommel")
-        cycle.steps.filterIsInstance<OriginSceneStep.BlockDisplay>().all {
-            it.surface == "master-work-surface" && it.anchor == null && it.origin == OriginScenePropOrigin.BOTTOM_CENTER
-        } shouldBe true
+        val pieces = cycle.steps.filterIsInstance<OriginSceneStep.BlockDisplay>()
+        pieces.map { it.key }.toSet() shouldBe setOf(
+            "edgar-blade", "edgar-guard", "edgar-grip", "edgar-pommel", "tongs-upper", "tongs-lower", "tongs-hinge",
+        )
+        val blade = pieces.filter { it.key == "edgar-blade" }
+        blade.mapNotNull { it.anchor }.toSet() shouldBe setOf("furnace-fire", "quench-cauldron")
+        blade.mapNotNull { it.surface }.toSet() shouldBe setOf("master-work-surface")
+        blade.mapNotNull { it.followActorId }.toSet() shouldBe setOf(349)
+        blade.first().material shouldBe "RAW_IRON_BLOCK"
+        blade.last().material shouldBe "IRON_BLOCK"
         cycle.steps.filterIsInstance<OriginSceneStep.Swing>().filter { it.feedbackSurface == "master-work-surface" }
             .sumOf(OriginSceneStep.Swing::repetitions) shouldBe 24
-        cycle.steps.filterIsInstance<OriginSceneStep.RemoveDisplay>().map(OriginSceneStep.RemoveDisplay::key).toSet() shouldBe
-            setOf("edgar-blade", "edgar-guard", "edgar-grip", "edgar-pommel")
+        cycle.steps.filterIsInstance<OriginSceneStep.RemoveDisplay>().map { it.key }.toSet() shouldBe pieces.map { it.key }.toSet()
         cycle.steps.filterIsInstance<OriginSceneStep.LookAtSurface>().map(OriginSceneStep.LookAtSurface::surface).toSet() shouldBe
             setOf("master-work-surface")
         listOf(axe, spear, shield, horseshoe).forEach { figure ->

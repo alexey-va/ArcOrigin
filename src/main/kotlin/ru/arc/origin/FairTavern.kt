@@ -5,6 +5,7 @@ import org.bukkit.Location
 import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.attribute.Attribute
+import org.bukkit.block.BlockFace
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
@@ -21,6 +22,7 @@ import ru.arc.npc.npcRouteYaw
 import ru.arc.npc.resolveSurfaceY
 import ru.arc.npc.turnNpcYawToward
 import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
@@ -65,12 +67,18 @@ internal class FairTavernBrawl {
     private companion object { const val DURATION = 140 }
 }
 
-internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
+internal class FairTavern(
+    fair: FairPlay, at: Location, flights: PaperPacketDisplays = fair.renderer,
+    private val diners: (Location) -> List<FairMugDiner> = ::fairMugDiners,
+) : FairAct(fair, at) {
     private class Toss(
         val owner: UUID, val victim: UUID?, val motion: FairTavernFlight, val start: Int, val atKeeper: Boolean,
-    )
+        val diners: List<FairMugDiner>, var diner: FairMugDiner?,
+    ) {
+        var departed = false
+    }
     private class Reply(val culprit: UUID, val start: Int)
-    private class Head(val prop: OriginWorkshopProp, val scale: Double, var expires: Int) {
+    private class Head(val prop: OriginWorkshopProp, val scale: Double, var expires: Int, val diner: FairMugDiner?) {
         var pose: OriginWorkshopCarryPose? = null
         var height = .0
     }
@@ -79,20 +87,23 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private val feet = home.clone()
     private val counter = scenery(local(.0, .22, .0), 1.0)
     private val innkeeper = moving(1.6) { feet.clone().add(.0, 1.0, .0) }
-    private val tray = scene(0) { counter }
+    private val tray = scene(2) { counter }
     private val keeper = scene(2) { innkeeper }
-    private val projectiles = scene()
+    private val projectiles = OriginJobScene(flights, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
     // The open brewery yard ends before the kitchen, staff counter and the public street.
     private val room = NpcRouteProfile("tavern", home.blockY,
         NpcRouteBounds(at.blockX - 9, at.blockX + 6, at.blockZ - 12, at.blockZ), maxVisited = 160)
-    private val air = with(room.bounds) {
-        BoundingBox(minX.toDouble(), home.y, minZ.toDouble(), maxX + 1.0, home.y + 4.5, maxZ + 1.0)
+    // The paved floor includes the outer tables, the south row and the waiter's
+    // aisle. The public path starts at x=3 and the kitchen behind the counter at z=56.
+    private val hall = NpcRouteBounds(at.blockX - 17, at.blockX + 7, at.blockZ - 16, at.blockZ + 3)
+    private val air = with(hall) {
+        BoundingBox(minX.toDouble(), home.y, minZ.toDouble(), maxX + 1.0, home.y + 24, maxZ + 1.0)
     }
     private val spots = listOf(-1, 1).map { side ->
         FairTarget("mug$side", local(side * (FairTavernModel.MUG_X + .056), FairTavernModel.MUG_Y + .036, .0),
             .259, .228, .19)
     }
-    private val refill = IntArray(2)
+    private val pour = FairTavernPour(at, home, feet, tray, keeper)
     private val held = mutableSetOf<UUID>()
     private var reply: Reply? = null
     // At most one follow-up during a wind-up. A crowd cannot build an endless queue.
@@ -101,6 +112,9 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private val heads = mutableMapOf<UUID, Head>()
     private val brawl = FairTavernBrawl()
     private val warnings = OriginJobDeck(listOf("Эй, мои кружки!", "Посуду побереги!", "Это тебе не тир!"))
+    private val guests = OriginJobDeck(listOf("Мне без пены!", "Мне бы салфетку!", "Ну и тост!"))
+    private val waiters = OriginJobDeck(listOf("Посуду я заберу!", "У меня руки заняты!", "Чаевые так не дают!"))
+    private val voice = "fair-mug:${UUID.randomUUID()}"
     private var now = 0
     private var shout = -100
     private var chaseShout = -1
@@ -111,34 +125,32 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private val floor = mutableMapOf<NpcRouteCell, Boolean>()
 
     init {
-        showTray()
         keeper.show(FairTavernModel.keeper(feet))
     }
 
-    private fun showTray() = tray.show(FairTavernModel.tray(at, refill[0] == 0, refill[1] == 0))
+    private fun inHall(pos: Location) = pos.world == world && pos.y - home.y in -.25..2.35 &&
+        NpcRouteCell(pos.blockX, pos.blockZ) in hall
 
-    private fun inside(p: Player): Boolean {
-        val pos = p.location
-        return pos.world == world && pos.y - home.y in -.25..2.35 && room.allows(NpcRouteCell(pos.blockX, pos.blockZ))
-    }
+    private fun inYard(p: Player) = p.location.let { inHall(it) && room.allows(NpcRouteCell(it.blockX, it.blockZ)) }
 
+    override fun inRange(id: UUID, position: Location) = inHall(position) || super.inRange(id, position)
     override fun owns(id: UUID) = id in held
     override fun freeAim(id: UUID) = owns(id)
 
     override fun targets(player: Player): List<FairTarget> =
-        if (owns(player.uniqueId) || !inside(player)) emptyList()
-        else spots.filterIndexed { i, _ -> refill[i] == 0 }
+        if (owns(player.uniqueId) || !inHall(player.location)) emptyList()
+        else spots.filterIndexed { i, _ -> pour.ready(i) }
 
     override fun click(player: Player, key: String) {
         val id = player.uniqueId
-        if (!inside(player) || player.isInsideVehicle) return leave(id)
+        if (!inHall(player.location) || player.isInsideVehicle) return leave(id)
         if (owns(id)) {
             leave(id)
             launch(player)
             return
         }
         val index = spots.indexOfFirst { it.key == key }
-        if (index < 0 || refill[index] != 0 || !fair.free(player)) return
+        if (index < 0 || !pour.ready(index) || !fair.free(player)) return
         held += id
         try {
             fair.carry(player, FairTavernModel.mug())
@@ -146,10 +158,9 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
             leave(id)
             throw failure
         }
-        refill[index] = now + 24
-        showTray()
+        pour.take(index, now)
         player.playSound(spots[index].center, Sound.BLOCK_DECORATED_POT_INSERT, .42f, 1.36f)
-        player.sendActionBar(waiterText("ЛКМ или ПКМ — брось в бармена  ·  Смени слот, чтобы убрать"))
+        player.sendActionBar(waiterText("ЛКМ или ПКМ — брось кружку  ·  Смени слот, чтобы убрать"))
     }
 
     override fun leave(id: UUID) {
@@ -160,45 +171,72 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         val eye = player.eyeLocation
         val ray = eye.direction
         val origin = eye.toVector()
-        // Clip the length along the sightline. Clamping individual axes turns a diagonal miss sideways.
-        val edge = air.rayTrace(origin, ray, 11.0)?.hitPosition?.distance(origin)
-        val range = if (edge == null) 11.0 else (edge - .04).coerceIn(.0, 11.0)
-        val reach = eye.distance(fairAim(player, range))
+        val edge = air.rayTrace(origin, ray, 22.0)
+        val range = edge?.hitPosition?.distance(origin)?.minus(.04)?.coerceIn(.0, 22.0) ?: 22.0
+        val wall = world.rayTraceBlocks(eye, ray, range, FluidCollisionMode.NEVER, true)
+        val reach = wall?.hitPosition?.distance(origin) ?: range
         val keeperHit = FairTavernModel.hit(keeper.parts, eye, reach)
         val candidates = world.players.filter {
-            it != player && inside(it) && !it.isInsideVehicle && (owns(it.uniqueId) || fair.free(it))
+            it != player && inYard(it) && !it.isInsideVehicle && (owns(it.uniqueId) || fair.free(it))
         }
         val victim = fairVictim(player, candidates, keeperHit ?: reach)
         val playerHit = victim?.boundingBox?.expand(.12)?.rayTrace(origin, ray, keeperHit ?: reach)
-        val distance = playerHit?.hitPosition?.distance(origin) ?: keeperHit ?: reach
-        val end = eye.clone().add(ray.clone().multiply(distance)).jobPoint()
+        var distance = playerHit?.hitPosition?.distance(origin) ?: keeperHit ?: reach
+        val actors = diners(home).filter { it.present(world) && player.canSee(it.actor) }
+        var diner: FairMugDiner? = null
+        for (actor in actors) {
+            val contact = actor.actor.boundingBox.expand(.12).rayTrace(origin, ray, distance) ?: continue
+            distance = contact.hitPosition.distance(origin)
+            diner = actor
+        }
+        val miss = diner == null && victim == null && keeperHit == null
+        val aim = eye.clone().add(ray.clone().multiply(distance)).jobPoint()
+        // A clear sightline ends in a descending arc to the floor, never a burst
+        // against the invisible bounds of the play area.
+        val floor = miss && wall == null
+        val end = if (floor) aim.copy(y = home.y) else aim
+        val face = if (floor) BlockFace.UP else if (miss) wall?.hitBlockFace else null
+        val loft = if (floor) (aim.y - eye.y).coerceIn(.0, 5.0) else .0
         var from = FairTavernModel.release(eye, player.mainHand == MainHand.RIGHT, distance)
         val hand = from.inWorld(world).toVector().subtract(origin)
         if (!air.contains(from.x, from.y, from.z) || hand.lengthSquared() > 1e-8 &&
             world.rayTraceBlocks(eye, hand, hand.length(), FluidCollisionMode.NEVER, true) != null) {
             from = eye.clone().add(ray.multiply(minOf(.45, distance * .5))).jobPoint()
         }
-        toss(player.uniqueId, victim?.uniqueId, FairTavernFlight(from, end), keeperHit != null && victim == null)
+        val flight = FairTavernFlight(from, end, surface = face, loft = loft)
+        toss(player.uniqueId, victim?.uniqueId?.takeIf { diner == null }, flight,
+            keeperHit != null && victim == null && diner == null, actors, diner)
     }
 
-    private fun toss(owner: UUID, victim: UUID?, motion: FairTavernFlight, atKeeper: Boolean = false) {
-        // The eye ray can clear a table even when the lower arc from the palm cannot.
-        for (i in 1 until motion.hitTick) {
-            val a = motion.center(i - 1)
-            val next = motion.center(i)
-            val d = next - a
-            val vector = Vector(d.x, d.y, d.z)
-            if (vector.lengthSquared() < 1e-8) continue
-            val point = a.inWorld(world)
-            val edge = if (air.contains(next.x, next.y, next.z)) null
-                else air.rayTrace(point.toVector(), vector, vector.length())
-            val hit = world.rayTraceBlocks(point, vector, vector.length(), FluidCollisionMode.NEVER, true) ?: edge ?: continue
-            motion.stop(i, hit.hitPosition.toLocation(world).jobPoint())
-            break
-        }
-        tosses += Toss(owner, victim?.takeUnless { motion.blocked }, motion, now, atKeeper && !motion.blocked)
+    private fun toss(owner: UUID, victim: UUID?, motion: FairTavernFlight, atKeeper: Boolean = false,
+                     actors: List<FairMugDiner> = emptyList(), diner: FairMugDiner? = null) {
+        tosses += Toss(owner, victim, motion, now, atKeeper, actors, diner)
         world.playSound(motion.center(0).inWorld(world), Sound.ENTITY_SNOWBALL_THROW, .46f, .73f)
         showTosses()
+    }
+
+    // Trace the actual arc, including the low first segment over a table. A
+    // passing waiter can intercept it without moving the endpoint after release.
+    private fun advance(f: Toss, age: Int) {
+        val a = f.motion.center(age - 1)
+        val d = f.motion.center(age) - a
+        val ray = Vector(d.x, d.y, d.z)
+        if (ray.lengthSquared() < 1e-8) return
+        val start = a.inWorld(world)
+        val origin = start.toVector()
+        var hit = world.rayTraceBlocks(start, ray, ray.length(), FluidCollisionMode.NEVER, true)
+        var nearest = hit?.hitPosition?.distance(origin) ?: ray.length()
+        var diner: FairMugDiner? = null
+        for (candidate in f.diners) {
+            if (!candidate.present(world)) continue
+            val contact = candidate.actor.boundingBox.expand(.12).rayTrace(origin, ray, nearest) ?: continue
+            nearest = contact.hitPosition.distance(origin)
+            hit = contact
+            diner = candidate
+        }
+        val impact = hit ?: return
+        f.diner = diner
+        f.motion.stop(age, impact.hitPosition.toLocation(world).jobPoint(), if (diner == null) impact.hitBlockFace else null)
     }
 
     private fun showTosses() = projectiles.show(buildList {
@@ -207,33 +245,39 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
 
     override fun tick(t: Int, viewers: List<Player>) {
         now = t
-        if (t in refill) {
-            for (i in refill.indices) if (refill[i] == t) refill[i] = 0
-            showTray()
+        val quiet = held.isEmpty() && heads.isEmpty() && tosses.isEmpty() && brawl.target(t) == null && reply == null && idle
+        if (pour.tick(t, quiet && viewers.any { inHall(it.location) }, !idle || reply != null || brawl.broom(t) > .0 || t - shout < 32)) {
+            idle = false
         }
-        if (held.isEmpty() && heads.isEmpty() && tosses.isEmpty() && brawl.target(t) == null && reply == null && idle) return
-        fun guest(id: UUID) = viewers.firstOrNull { it.uniqueId == id && inside(it) &&
+        if (quiet) return
+        fun guest(id: UUID) = viewers.firstOrNull { it.uniqueId == id && inHall(it.location) &&
             !it.isInsideVehicle && (owns(id) || fair.free(it)) }
         held.removeIf { id ->
             val drop = guest(id) == null
             if (drop) fair.drop(id)
             drop
         }
-        brawl.tick(t) { guest(it) != null }
+        brawl.tick(t) { guest(it)?.let(::inYard) == true }
         if (t == chaseShout && brawl.broom(t) > .0) scold(true)
         if (tosses.isNotEmpty()) {
             tosses.removeIf { f ->
                 val age = t - f.start
-                if (age <= f.motion.hitTick && guest(f.owner) == null) return@removeIf true
-                if (age == f.motion.hitTick) smash(f, f.victim?.let(::guest))
+                val owner = if (age <= f.motion.hitTick) guest(f.owner) else null
+                if (age <= f.motion.hitTick && owner == null) f.departed = true
+                if (age in 1 until f.motion.hitTick) advance(f, age)
+                if (age == f.motion.hitTick) smash(f, f.victim?.let(::guest), owner?.let(::inYard) == true)
                 age >= f.motion.hitTick + 10
             }
             showTosses()
         }
         heads.entries.removeIf { (id, head) ->
-            val player = if (t < head.expires) guest(id) else null
+            val player = when {
+                t >= head.expires -> null
+                head.diner != null -> head.diner.takeIf { it.present(world) }?.actor
+                else -> guest(id)
+            }
             if (player == null || player.pose != Pose.STANDING && player.pose != Pose.SNEAKING) {
-                head.prop.remove()
+                clearHead(head)
                 true
             } else {
                 follow(head, player)
@@ -267,10 +311,24 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         }
     }
 
-    private fun smash(f: Toss, victim: Player?) {
+    private fun smash(f: Toss, victim: Player?, inYard: Boolean) {
         val contact = f.motion.impact
+        fun touches(player: Player) = player.boundingBox.expand(.16).contains(contact.x, contact.y, contact.z)
+        val diner = f.diner?.takeIf { it.present(world) && (f.motion.blocked || touches(it.actor)) }
+        val direct = !f.motion.blocked && f.atKeeper && FairTavernModel.touches(keeper.parts, contact)
+        val hitPlayer = !f.motion.blocked && victim != null && touches(victim)
+        if (!direct && !hitPlayer && diner == null && (f.atKeeper || f.victim != null || f.diner != null) &&
+            f.motion.fall(home.y, air)) {
+            f.diner = null
+            advance(f, now - f.start)
+            return
+        }
         world.playSound(contact.inWorld(world), Sound.BLOCK_DECORATED_POT_SHATTER, .63f, 1.26f)
-        if (victim != null && victim.boundingBox.expand(.16).contains(contact.x, contact.y, contact.z)) {
+        // The airborne prop still lands for bystanders after a disconnect. An
+        // abandoned throw cannot recruit a culprit, start a reply or mark anyone.
+        if (f.departed) return
+        if (diner != null) splash(diner, contact)
+        if (hitPlayer) {
             val head = heads.getOrPut(victim.uniqueId) { foam(victim) }
             head.expires = now + 200
             val eye = victim.eyeLocation
@@ -278,7 +336,6 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
             world.playSound(contact.inWorld(world), Sound.ENTITY_PLAYER_SPLASH, .34f, 1.65f)
         }
         if (f.motion.returning) return
-        val direct = f.atKeeper && FairTavernModel.touches(keeper.parts, contact)
         if (direct && reply != null) nextReply = f.owner
         else if (direct) {
             reply = Reply(f.owner, now)
@@ -288,11 +345,31 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
                 fair.say(bubble(), "Лови сдачу!", follow = ::bubble)
             }
         }
-        if (brawl.smash(f.owner, now)) {
+        if (inYard && brawl.smash(f.owner, now)) {
             // Let the first bubble finish before the broom gets its own line.
             if (now - shout < PILLORY_REPLY_TICKS) chaseShout = shout + PILLORY_REPLY_TICKS + 1
             else scold(true)
-        } else if (now - shout >= 52) scold(false)
+        } else if (diner == null && now - shout >= 52) scold(false)
+    }
+
+    private fun splash(diner: FairMugDiner, contact: JobPoint) {
+        val actor = diner.actor
+        // Native animation only. The dining service keeps its seat, route, items and dialogue.
+        actor.playHurtAnimation(npcRouteYaw(actor.x, actor.z, contact.x, contact.z))
+        world.playSound(contact.inWorld(world), Sound.ENTITY_PLAYER_SPLASH, .34f, 1.65f)
+        val head = heads.getOrPut(actor.uniqueId) { foam(actor, diner) }
+        head.expires = now + 60
+        if (OriginNpcHolograms.hasTemporaryBubble(diner.id)) return
+        val line = if (diner.waiter) waiters.draw() else guests.draw()
+        if (!OriginNpcHolograms.showTemporaryBubble(diner.id, listOf(line), PILLORY_REPLY_TICKS, voice)) {
+            fun bubble() = actor.eyeLocation.add(.0, .58, .0)
+            fair.say(bubble(), line, follow = { if (diner.present(world)) bubble() else null })
+        }
+    }
+
+    private fun clearHead(head: Head) {
+        head.prop.remove()
+        head.diner?.let { OriginNpcHolograms.clearTemporaryBubble(it.id, voice) }
     }
 
     private fun scold(chase: Boolean) {
@@ -301,7 +378,7 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
         fair.say(bubble(), if (chase) "А ну, марш отсюда!" else warnings.draw(), follow = ::bubble)
     }
 
-    private fun foam(player: Player): Head {
+    private fun foam(player: Player, diner: FairMugDiner? = null): Head {
         val scale = player.getAttribute(Attribute.SCALE)?.value ?: 1.0
         val parts = FairTavernModel.foam.map { p ->
             OriginWorkshopWorkpiecePiece(OriginWorkshopPoint(p.at.x * scale, p.at.y * scale, p.at.z * scale),
@@ -315,11 +392,11 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
                 d.hideFrom(player.uniqueId)
                 d.displayWidth = 0f
                 d.displayHeight = 0f
-                d.viewRange = 20f / 64f
+                d.viewRange = (if (diner == null) 20f else 24f) / 64f
                 d.brightness = Display.Brightness(15, 15)
                 d.pauseWhenNotObserved = false
             }
-            return Head(prop, scale, now + 200)
+            return Head(prop, scale, now + 200, diner)
         } catch (failure: Exception) {
             pending.forEach(PacketDisplay::remove)
             throw failure
@@ -398,11 +475,11 @@ internal class FairTavern(fair: FairPlay, at: Location) : FairAct(fair, at) {
             held.toList().forEach(::leave)
             reply = null
             nextReply = null
-            heads.values.forEach { it.prop.remove() }
+            heads.values.forEach(::clearHead)
             heads.clear()
             tosses.clear()
         } finally {
-            super.close()
+            try { projectiles.close() } finally { super.close() }
         }
     }
 }

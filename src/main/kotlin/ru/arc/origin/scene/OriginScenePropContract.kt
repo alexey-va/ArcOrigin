@@ -3,6 +3,9 @@ package ru.arc.origin.scene
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -109,6 +112,44 @@ internal data class OriginScenePropSurface(
  * into individual scenes.
  */
 internal object OriginScenePropContract {
+    /** The last authored shape of each live part is the rest pose, never the previous interpolated frame. */
+    fun poseParts(steps: List<OriginSceneStep>, index: Int, prefix: String, context: String): Collection<OriginSceneStep.BlockDisplay> {
+        val parts = linkedMapOf<String, OriginSceneStep.BlockDisplay>()
+        for (i in 0 until index) {
+            when (val step = steps[i]) {
+                is OriginSceneStep.BlockDisplay -> if (step.key.startsWith(prefix)) parts[step.key] = step
+                is OriginSceneStep.RemoveDisplay -> parts.remove(step.key)
+                else -> Unit
+            }
+        }
+        require(parts.isNotEmpty()) { "$context has no visible blocks with prefix $prefix" }
+        val first = parts.values.first()
+        require(parts.values.all { it.followActorId == null && it.anchor == first.anchor && it.surface == first.surface }) {
+            "$context requires one fixed support for all parts of $prefix"
+        }
+        return parts.values
+    }
+
+    /** A jaw tilts along its own length before the actor yaw and the assembly rotation are applied. */
+    fun poseTransform(
+        part: OriginSceneStep.BlockDisplay,
+        pose: OriginSceneStep.PropPose? = null,
+        rotationYDegrees: Float = part.rotationYDegrees,
+    ): Transformation {
+        fun OriginSceneVector.xyz() = Vector3f(x.toFloat(), y.toFloat(), z.toFloat())
+        fun Float.radians() = Math.toRadians(toDouble()).toFloat()
+        val group = Quaternionf()
+        if (pose != null) group.rotateY(pose.yaw.radians()).rotateZ(pose.roll.radians()).rotateX(pose.pitch.radians())
+        val rotation = Quaternionf(group).rotateY(rotationYDegrees.radians()).rotateX(part.rotationXDegrees.radians())
+        val pivot = pose?.pivot?.xyz() ?: Vector3f()
+        val at = part.offset.xyz()
+        val corner = part.scale.xyz().mul(-0.5f)
+        if (part.origin == OriginScenePropOrigin.BOTTOM_CENTER) corner.y = 0f
+        val translation = Vector3f(at).sub(pivot).rotate(group).add(pivot).sub(at).add(corner.rotate(rotation))
+        if (pose != null) translation.add(pose.offset.xyz())
+        return Transformation(translation, rotation, part.scale.xyz(), Quaternionf())
+    }
+
     fun changedFollowActors(
         previous: Map<Int, OriginSceneFollowPose>,
         current: Map<Int, OriginSceneFollowPose>,

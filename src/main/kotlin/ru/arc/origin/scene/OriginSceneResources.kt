@@ -23,6 +23,7 @@ import ru.arc.npc.NpcRouteRotation
 import ru.arc.npc.npcRouteYaw
 import ru.arc.npc.smoothNpcRotation
 import ru.arc.origin.ArcOriginPlugin
+import ru.arc.origin.OriginJobScene
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
@@ -125,8 +126,13 @@ internal class OriginSceneResources(
     private val lookClose = linkedMapOf<Int, Pair<LookClose, Boolean>>()
     private val usingItems = linkedMapOf<Int, LivingEntity>()
 
+    private var kitchen: OriginJobScene? = null
+
+    fun kitchen(world: World, frameTicks: Int): OriginJobScene =
+        kitchen ?: OriginJobScene(renderer, world, frameTicks).also { kitchen = it }
+
     val displayCount: Int
-        get() = displays.size + items.size
+        get() = displays.size + items.size + (kitchen?.parts?.size ?: 0)
 
     /** Equips the scene item while preserving the first observed hand state. */
     fun equip(actor: NPC, material: Material) {
@@ -404,16 +410,27 @@ internal class OriginSceneResources(
         display.interpolationDelay = -1
         display.interpolationDuration = step.interpolationTicks
         display.teleportDuration = step.interpolationTicks.coerceAtMost(59)
-        display.transformation = Transformation(
-            Vector3f(resolved.translationX, resolved.translationY, resolved.translationZ),
-            AxisAngle4f(Math.toRadians(rotationYDegrees.toDouble()).toFloat(), 0f, 1f, 0f),
-            Vector3f(step.scale.x.toFloat(), step.scale.y.toFloat(), step.scale.z.toFloat()),
-            AxisAngle4f(),
-        )
+        display.transformation = if (step.rotationXDegrees != 0f) {
+            OriginScenePropContract.poseTransform(step, rotationYDegrees = rotationYDegrees)
+        } else {
+            Transformation(
+                Vector3f(resolved.translationX, resolved.translationY, resolved.translationZ),
+                AxisAngle4f(Math.toRadians(rotationYDegrees.toDouble()).toFloat(), 0f, 1f, 0f),
+                Vector3f(step.scale.x.toFloat(), step.scale.y.toFloat(), step.scale.z.toFloat()),
+                AxisAngle4f(),
+            )
+        }
         return created
     }
 
     fun hasDisplay(key: String): Boolean = displays[key]?.isValid == true || items[key]?.isValid == true
+
+    fun poseDisplay(part: OriginSceneStep.BlockDisplay, pose: OriginSceneStep.PropPose) {
+        val display = checkNotNull(displays[part.key]?.takeIf { it.isValid }) { "Missing scene part ${part.key}" }
+        display.interpolationDelay = 0
+        display.interpolationDuration = pose.ticks
+        display.transformation = OriginScenePropContract.poseTransform(part, pose)
+    }
 
     /** Removes one owned display; a failed removal remains owned for cleanup. */
     fun removeDisplay(key: String): Boolean {
@@ -444,6 +461,13 @@ internal class OriginSceneResources(
      */
     fun cleanup(): List<OriginSceneCleanupFailure> {
         val failures = mutableListOf<OriginSceneCleanupFailure>()
+
+        try {
+            kitchen?.close()
+            kitchen = null
+        } catch (failure: Exception) {
+            failures += OriginSceneCleanupFailure("display", "kitchen", failure)
+        }
 
         holds.keys.toList().forEach { id ->
             try { releaseHold(id) } catch (failure: Exception) {

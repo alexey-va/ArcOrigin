@@ -79,6 +79,8 @@ internal class OriginCharmsGame(
     private val pay: OriginCharmPay,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
     plugin: org.bukkit.plugin.Plugin? = null,
+    private val iris: OriginIrisScene? = if (layout.iris.enabled && plugin?.server?.pluginManager?.isPluginEnabled("Citizens") == true)
+        OriginIrisScene(layout, world, displays) else null,
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
 ) : Listener, AutoCloseable {
     private class Shift(val player: Player, val scene: OriginJobScene) {
@@ -96,6 +98,8 @@ internal class OriginCharmsGame(
 
     private val station = OriginJobScene(displays, world, layout.frame)
     private val scribeIdle = OriginJobScene(displays, world, layout.frame)
+    private val kaspar = if (plugin?.server?.pluginManager?.isPluginEnabled("Citizens") == true)
+        OriginKasparScene(layout, world, displays) else null
     private val idle = OriginJobScene(displays, world, layout.frame)
     private val shifts = mutableMapOf<UUID, Shift>()
     private val controls = plugin?.let { OriginJobControls(it, displays) { player -> click(player) } }
@@ -110,7 +114,11 @@ internal class OriginCharmsGame(
         idle.show(layout.bench.idle)
         tasks.runTimer(layout.frame.toLong(), layout.frame.toLong()) {
             tick += layout.frame
-            if (shifts.isEmpty()) return@runTimer
+            kaspar?.tick(tick)
+            if (shifts.isEmpty()) {
+                iris?.tick(tick, scribeIdle)
+                return@runTimer
+            }
             for (shift in shifts.values.toList()) {
                 if (!inHall(shift.player)) stop(shift.player)
                 else guarded(shift) { update(shift) }
@@ -211,6 +219,8 @@ internal class OriginCharmsGame(
         val shift = Shift(player, OriginJobScene(displays, world, layout.frame, id))
         shifts[id] = shift
         guarded(shift) {
+            // Both desks belong to one shift. Give Iris back before even the first asynchronous admission.
+            if (shifts.size == 1) iris?.interrupt(tick, scribeIdle)
             player.sendActionBar(layout.line("pending"))
             pay.begin(player, shift.id, ready = {
                 guarded(shift) {
@@ -405,6 +415,8 @@ internal class OriginCharmsGame(
         try {
             shifts.values.toList().forEach { stop(it.player, silent = true) }
         } finally {
+            iris?.close()
+            kaspar?.close()
             scribeIdle.close()
             idle.close()
             station.close()

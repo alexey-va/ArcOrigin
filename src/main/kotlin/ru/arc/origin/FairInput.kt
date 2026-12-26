@@ -39,7 +39,8 @@ internal fun fairAimBox(eye: Location): OriginWorkshopAabb {
 internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : Listener, AutoCloseable {
     private val controls = OriginJobControls(plugin, fair.renderer, ::click)
     private val hints = mutableMapOf<UUID, OriginJobGlint>()
-    private val recent = mutableMapOf<UUID, Int>()
+    private class Gesture(val tick: Int, val mug: Boolean = false)
+    private val recent = mutableMapOf<UUID, Gesture>()
     private val leaving = mutableSetOf<UUID>()
     private val landing = mutableMapOf<UUID, Int>()
     private var now = 0
@@ -52,14 +53,18 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
             (landing.remove(event.entity.uniqueId) ?: return) >= now) event.isCancelled = true
     }
 
-    fun used(id: UUID) = recent[id]?.let { now - it in 0..3 } == true
+    fun used(id: UUID) = recent[id]?.let { now - it.tick in 0..3 } == true
+
+    // INTERACT_AT, INTERACT and the swing can all describe one throw. Keep the
+    // same input owner through the last packet, even after the hand is empty.
+    fun mugInput(id: UUID) = fair.owner(id) is FairTavern || recent[id]?.mug == true && used(id)
 
     fun tick(t: Int, players: List<Player>) {
         now = t
         for (id in leaving.toList()) fair.leave(id)
         if (t % 2 != 0) return
         landing.entries.removeIf { now > it.value }
-        recent.entries.removeIf { now - it.value > 3 }
+        recent.entries.removeIf { now - it.value.tick > 3 }
         val visible = mutableSetOf<UUID>()
         for (player in players) {
             val id = player.uniqueId
@@ -105,7 +110,7 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
             key = ""
         }
         val act = selected ?: owner ?: return false
-        recent[id] = now
+        recent[id] = Gesture(now, act is FairTavern)
         act.click(player, key)
         return true
     }
@@ -128,32 +133,34 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         val id = player.uniqueId
         if (!fair.occupied(id) || fair.hasSeat(id)) return false
         fair.leave(id)
-        recent[id] = now
+        recent[id] = Gesture(now)
         return true
     }
 
-    // Free aim consumes the gesture itself. The projectile, not the input carrier,
-    // handles the first wall on the ray. NPCs and ordinary stations still use Core.
-    private fun aimClick(player: Player, mainHand: Boolean): Boolean {
+    // A mug can be aimed through a private control, at a real diner, or at a
+    // plate's Interaction. In all three cases use the current view ray.
+    private fun aimClick(player: Player, mainHand: Boolean, control: Boolean): Boolean {
         val id = player.uniqueId
-        if (fair.owner(id)?.freeAim(id) != true) return false
+        if (!mugInput(id) && (!control || fair.owner(id)?.freeAim(id) != true)) return false
         if (mainHand) click(player)
         return true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUseAt(event: PlayerInteractAtEntityEvent) {
-        if (controls.owns(event.player, event.rightClicked) && aimClick(event.player, event.hand == EquipmentSlot.HAND)) {
+        if (aimClick(event.player, event.hand == EquipmentSlot.HAND, controls.owns(event.player, event.rightClicked))) {
             event.isCancelled = true
         }
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
-        if (controls.owns(event.player, event.rightClicked)) {
-            if (aimClick(event.player, event.hand == EquipmentSlot.HAND)) event.isCancelled = true
+        val control = controls.owns(event.player, event.rightClicked)
+        if (aimClick(event.player, event.hand == EquipmentSlot.HAND, control)) {
+            event.isCancelled = true
             return
         }
+        if (control) return
         if ((event.rightClicked !is Player || event.rightClicked.hasMetadata("NPC")) && yieldToWorld(event.player)) return
         val id = event.player.uniqueId
         if (!fair.blocksInput(id)) return
@@ -165,10 +172,12 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
-        if (controls.owns(event.player, event.attacked)) {
-            if (aimClick(event.player, true)) event.isCancelled = true
+        val control = controls.owns(event.player, event.attacked)
+        if (aimClick(event.player, true, control)) {
+            event.isCancelled = true
             return
         }
+        if (control) return
         if (event.attacked.hasMetadata("NPC") && yieldToWorld(event.player)) return
         if (fair.blocksInput(event.player.uniqueId)) {
             event.isCancelled = true
@@ -226,7 +235,7 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         if (!fair.occupied(id)) return
         event.isCancelled = true
         if (!fair.hasSeat(id)) fair.leave(id)
-        recent[id] = now
+        recent[id] = Gesture(now)
     }
 
     private fun reset(id: UUID) {

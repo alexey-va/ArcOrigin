@@ -59,6 +59,16 @@ following additions are bounded and lease-scoped:
   failed route stops all members and aborts the step. The barrier advances only
   after every route succeeds.
 
+- `SWING` can defer the hit to `contact-ticks` inside each period. The
+  final contact also gates the following step. `contact-offset` places
+  the sound and particles at the point of impact.
+- `PROP_POSE` moves the matching block displays on one work surface as
+  a single piece, using absolute angles about a common pivot. Local
+  `rotation-x-degrees` sets the pitch of individual parts such as tongs.
+- `PREPARE_SOUP` runs under the regular kitchen lease. The cook must
+  reach the stand beside the smoker and stone worktop. A waiter order
+  cancels the borrowed hand pose, utensils and any remaining sounds.
+
 ## Operator readback
 
 `/arc npccycle status [scene] [cycle]` uses the existing administrator permission
@@ -66,7 +76,8 @@ and never starts or interrupts work. Each bounded `ORIGIN_SCENE_STATUS` line
 contains the phase, authored step, progress, actor IDs, owned display count,
 elapsed milliseconds, remaining cooldown, wait reason and last result.
 
-`/arc npccycle forge master-horseshoe` starts an existing cycle. Runtime overrides
+`/arc npccycle forge horseshoe-quench` runs the short collaborative
+horseshoe sequence. `master-horseshoe` is the longer solo forging cycle. Runtime overrides
 live in the ops repository at `classic/plugins/ARC/modules/origin-scenes.yml`;
 bundled defaults are `src/main/resources/modules/origin-scenes.yml`. Keep both
 schemas compatible. ARC retains the forge and multipart model tools in

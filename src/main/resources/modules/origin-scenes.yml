@@ -33,9 +33,15 @@ scenes:
     anchor: "75.5,70.0,72.5"
     audience-range: 80.0
     retry-seconds: 6
-    max-concurrent-cycles: 7
-    actor-ids: ["349", "350", "351", "354", "355", "358", "362"]
+    max-concurrent-cycles: 6
+    actor-ids: ["349", "350", "351", "352", "354", "355", "358", "360", "362"]
     actors:
+      352:
+        home: "69.485,73.0,77.457,170.074,0"
+        denied-denizen-flags: [rc_origin_forge_service_busy]
+      360:
+        home: "82.335,75.0,73.493,-125.463,0"
+        denied-denizen-flags: [rc_origin_forge_service_busy]
       349:
         home: "76.5,70.0,70.5,0,25"
         denied-denizen-flags: [rc_origin_forge_service_busy]
@@ -58,16 +64,24 @@ scenes:
         home: "80.7,70.0,78.4458,65.1,0"
         denied-denizen-flags: [rc_origin_forge_service_busy]
 
-    anchor-ids: [master-anvil, master-anvil-stand, master-assistant-stand, ledger-desk, stock-stand, stock-chest, apprentice-stand, apprentice-anvil, ore-cart-stand, ore-cart, ore-chest-stand, ore-chest, dummy-stage, dummy, hammer-anvil, furnace-stand, furnace-fire, heat-chain, quench-stand, quench-cauldron, ore-load-stand, ore-load-cart, ore-route-entry, ore-route-turn, ore-passage, ore-park-stand, ore-park-cart, ore-unload-side, ore-return-side, ore-return-grip, ore-return-load, job-haul-cart, job-haul-stock, job-haul-delivery]
+    anchor-ids: [master-anvil, master-anvil-stand, master-assistant-stand, ledger-desk, stock-stand, stock-chest, apprentice-stand, apprentice-anvil, ore-cart-stand, ore-cart, ore-chest-stand, ore-chest, dummy-stage, dummy, hammer-anvil, furnace-stand, furnace-fire, heat-chain, quench-stand, quench-cauldron, ore-load-stand, ore-load-cart, ore-route-entry, ore-route-turn, ore-passage, ore-park-stand, ore-park-cart, ore-unload-side, ore-return-side, ore-return-grip, ore-return-load, job-haul-cart, job-haul-stock, job-haul-delivery, assistant-fire, hammer-stand, stockpile-stand, ore-supply, ore-bin, bin-stand, wolf-perch, cat-perch]
     anchors:
-      master-anvil: "76.5,70.65,69.5"
+      cat-perch: "82.335,75.0,73.493"
+      wolf-perch: "69.485,73.0,77.457"
+      bin-stand: "81.5,70.0625,71.5"
+      ore-bin: "82.5,70.5,71.5"
+      ore-supply: "66.5,70.5,61.5"
+      stockpile-stand: "66.5,70.0,62.5"
+      hammer-stand: "76.5,70.0,79.5"
+      assistant-fire: "80.96,70.58,78.5"
+      master-anvil: "76.5,71.04,71.5"
       master-anvil-stand: "76.5,70.0,70.5"
       master-assistant-stand: "75.5,70.0,70.5"
-      ledger-desk: "70.4,70.75,61.6"
+      ledger-desk: "70.53,71.03,61.88"
       stock-stand: "80.7,70.0625,71.4"
       stock-chest: "82.5,72.5,71.5"
       apprentice-stand: "79.6839,70.0,66.8583"
-      apprentice-anvil: "79.1,70.65,67.8"
+      apprentice-anvil: "78.5,71.04,67.5"
       ore-cart-stand: "69.5,70.0,63.5"
       ore-cart: "64.5,70.5,60.5"
       ore-load-stand: "70.5,70.0,65.5,-90,0"
@@ -88,30 +102,30 @@ scenes:
       ore-chest: "69.5,70.5,77.5"
       dummy-stage: "70.0,70.0,71.4"
       dummy: "71.6355,71.1,72.6105"
-      hammer-anvil: "75.7,70.65,78.4"
-      furnace-stand: "80.5,70.0,79.5"
-      furnace-fire: "81.5,71.0,80.5"
+      hammer-anvil: "75.5,71.01,80.5"
+      furnace-stand: "79.8,70.0,79.5"
+      furnace-fire: "80.96,70.54,79.5"
       # Player work is attached to the real horizontal chain above the lava.
       heat-chain: "83.5,72.5,79.5,0"
       quench-stand: "81.5,70.0,75.5"
-      quench-cauldron: "82.5,70.8,76.5"
+      quench-cauldron: "82.5,70.94,76.5"
 
     # Props resolve against real workstation blocks. If a build moves or loses
     # its anvil, the cycle aborts and cleans up instead of drawing on the floor.
     prop-surface-ids: [apprentice-work-surface, master-work-surface, player-work-surface]
     prop-surfaces:
       apprentice-work-surface:
-        near: "79.1,70.65,67.8"
+        near: "78.5,70.5,67.5"
         material-ids: [ANVIL, CHIPPED_ANVIL, DAMAGED_ANVIL]
-        search-radius: 2
+        search-radius: 0
         top-offset: 1.04
-        look-target-offset-y: -1.15
+        look-target-offset-y: 0.02
       master-work-surface:
-        near: "76.5,70.65,69.5"
+        near: "76.5,70.5,71.5"
         material-ids: [ANVIL, CHIPPED_ANVIL, DAMAGED_ANVIL]
-        search-radius: 2
+        search-radius: 0
         top-offset: 1.04
-        look-target-offset-y: -1.15
+        look-target-offset-y: 0.02
 
       # Exact lower player anvil; never resolve Edgar's separate workbench.
       player-work-surface:
@@ -141,9 +155,9 @@ scenes:
       # Savva's load and empty return both stay north of Bran and the dog chest.
       ore-haul:
         floor-y: 70
-        min-block: "68,62"
+        min-block: "66,62"
         max-block: "81,71"
-        forbidden-areas: ["68,70,75,71", "76,70,77,71", "79,66,80,67", "70,62,71,62"]
+        forbidden-areas: ["66,64,67,71", "68,70,75,71", "76,70,77,71", "79,66,80,67", "70,62,71,62"]
         preferred-areas: ["69,64,75,66", "74,65,75,69", "74,69,81,69"]
         max-visited: 512
         snap-radius: 2
@@ -158,40 +172,248 @@ scenes:
         corner-smoothing-lead: 0.18
         maximum-step-height: 0.125
 
-    cycle-ids: [master-anvil, master-spear, master-shield, master-horseshoe, master-forging-showcase, ledger-orders, apprentice-engraving, apprentice-engraving-jopa, ore-inspection, blade-practice, hammer-rhythm, furnace-check]
+    cycle-ids: [horseshoe-quench, master-anvil, master-spear, master-shield, master-horseshoe, master-forging-showcase, ledger-orders, apprentice-engraving, apprentice-engraving-jopa, ore-inspection, blade-practice, hammer-rhythm, furnace-check, watchdog, loft-cat]
     cycles:
-      # Generated solo silhouettes: scripts/forge_figures.py (ARC).
+      # Solo silhouettes from scripts/forge_figures.py. Keep the impact groups and pickups when regenerating.
+      horseshoe-quench:
+        actor-ids: ['349', '362']
+        initial-delay-seconds: 0
+        cooldown-min-seconds: 64
+        cooldown-max-seconds: 88
+        step-ids: [take-stock, furnace, face-fire, yar-fire, fuel, feed, free-hand, charge, stoke, incandescence, heat, hot, flame, yar-hands, yar-watch, open-tongs, reach-fire, fire-upper, fire-lower, fire-pivot, extend, take-heat, grasp, draw-jaw-a, draw-jaw-b, draw-pivot, draw-hot, lift, bench, square, align, seat-jaw-upper, seat-jaw-lower, seat-jaw-hinge, seat, release, long-jaw-away, short-jaw-away, hinge-away, hammer, set, draw, strip, spread, left-shoulder, left-arm, right-shoulder, right-arm, check-strip, pliers, turn-on-horn, close, fold-crown, fold-left-shoulder, fold-left-arm, fold-right-shoulder, fold-right-arm, fold-hold, bend-crown, bend-left-shoulder, bend-left-arm, bend-right-shoulder, bend-right-arm, bend-hold, punch, seat-punch, pierce-left, punch-left, shift-left, pierce-right, punch-right, shift-right, set-down-punch, clamp-upper, clamp-lower, clamp-hinge, close-clamp, fold-tool-jaw-a, fold-tool-jaw-b, fold-tool-pivot, carry-hot-crown, carry-hot-left-shoulder, carry-hot-left-arm, carry-hot-right-shoulder, carry-hot-right-arm, carry-hot-left-hole, carry-hot-right-hole, hand-set, quench, face-water, aim, rim-tool-jaw-a, rim-tool-jaw-b, rim-tool-pivot, rim-crown, rim-left-shoulder, rim-left-arm, rim-right-shoulder, rim-right-arm, rim-left-hole, rim-right-hole, hover, lower-tool-jaw-a, lower-tool-jaw-b, lower-tool-pivot, touch-water, splash, hiss, steam, dip-tool-jaw-a, dip-tool-jaw-b, dip-tool-pivot, dip, residual-steam, temper, lift-tool-jaw-a, lift-tool-jaw-b, lift-tool-pivot, cool-crown, cool-left-shoulder, cool-left-arm, cool-right-shoulder, cool-right-arm, cool-left-hole, cool-right-hole, rise, drips, drain, return-tool-jaw-a, return-tool-jaw-b, return-tool-pivot, carry-cold-crown, carry-cold-left-shoulder, carry-cold-left-arm, carry-cold-right-shoulder, carry-cold-right-arm, carry-cold-left-hole, carry-cold-right-hole, take-away, return, look, settle, land-upper, land-lower, land-hinge, present-crown, present-left-shoulder, present-left-arm, present-right-shoulder, present-right-arm, present-left-hole, present-right-hole, release-shoe, hold, tilt-tool-upper, tilt-tool-lower, tilt-tool-hinge, tilt, show-tool-upper, show-tool-lower, show-tool-hinge, show, inspect, turn-tool-upper, turn-tool-lower, turn-tool-hinge, turn, remark, hold-shoe, draw-in-tool-upper, draw-in-tool-lower, draw-in-tool-hinge, draw-in, pack-long-jaw-away, pack-short-jaw-away, pack-hinge-away, pack-shoe-right-hole, pack-shoe-left-hole, pack-shoe-right-arm, pack-shoe-right-shoulder, pack-shoe-left-arm, pack-shoe-left-shoulder, pack-shoe-crown, empty, rest]
+        steps:
+          take-stock: {type: EQUIP, actor-id: 349, material: IRON_INGOT}
+          furnace: {type: MOVE, actor-id: 349, anchor: furnace-stand, route-profile: floor, timeout-ticks: 260}
+          face-fire: {type: LOOK_AT_POINT, actor-id: 349, anchor: furnace-fire}
+          yar-fire: {type: LOOK_AT_POINT, actor-id: 362, anchor: assistant-fire}
+          fuel: {type: EQUIP, actor-id: 362, material: COAL}
+          feed: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: furnace-fire, contact-offset: '0,0,0'}
+          free-hand: {type: EQUIP, actor-id: 349, material: AIR}
+          charge: {type: BLOCK_DISPLAY, key: shoe-crown, anchor: furnace-fire, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.045,-0.06,0.03', scale: '0.15,0.13,0.24', interpolation-ticks: 3}
+          stoke: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 12, contact-ticks: 3, feedback-anchor: assistant-fire, contact-offset: '0,0,0', sound: BLOCK_FURNACE_FIRE_CRACKLE, sound-volume: 0.28, sound-pitch: 0.92, particle: SMALL_FLAME, particle-count: 3}
+          incandescence: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 5}
+          heat: {type: WAIT, ticks: 16}
+          hot: {type: BLOCK_DISPLAY, key: shoe-crown, anchor: furnace-fire, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.09,-0.04,0.04', scale: '0.17,0.14,0.26', interpolation-ticks: 5}
+          flame: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 4}
+          yar-hands: {type: EQUIP, actor-id: 362, material: AIR}
+          yar-watch: {type: LOOK_AT_ACTOR, actor-id: 362, target-actor-id: 349}
+          open-tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
+          reach-fire: {type: WAIT, ticks: 7}
+          fire-upper: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: furnace-fire, material: POLISHED_DEEPSLATE, origin: BOTTOM_CENTER, offset: '-0.55,0.423,0.157', scale: '0.037,0.038,1.035', rotation-y-degrees: 111, interpolation-ticks: 4}
+          fire-lower: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: furnace-fire, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.55,0.404,0.157', scale: '0.037,0.038,1.035', rotation-y-degrees: 98, interpolation-ticks: 4}
+          fire-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: furnace-fire, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.55,0.382,0.157', scale: '0.083,0.089,0.083', interpolation-ticks: 4}
+          extend: {type: WAIT, ticks: 4}
+          take-heat: {type: PROP_POSE, prefix: tongs-, ticks: 7, pivot: '-1.04,0.40,0.30', roll: -21}
+          grasp: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: furnace-fire, contact-offset: '0,0,0', sound: BLOCK_CHAIN_HIT, sound-volume: 0.28, sound-pitch: 0.9}
+          draw-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, follow-actor-id: 349, material: POLISHED_DEEPSLATE, origin: CENTER, follow-offset: '-0.1523,0.9835,0.3207', scale: '0.038,0.041,0.5183', rotation-y-degrees: 41.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          draw-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, follow-actor-id: 349, material: IRON_BLOCK, origin: CENTER, follow-offset: '-0.1477,0.9835,0.3143', scale: '0.038,0.041,0.5183', rotation-y-degrees: 66.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          draw-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, follow-actor-id: 349, material: CUT_COPPER, origin: CENTER, follow-offset: '-0.15,0.9835,0.3175', scale: '0.086,0.091,0.086', rotation-y-degrees: 66.61, interpolation-ticks: 3}
+          draw-hot: {type: BLOCK_DISPLAY, key: shoe-crown, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.07,0.987,0.476', scale: '0.16,0.12,0.28', interpolation-ticks: 3, rotation-y-degrees: 55}
+          lift: {type: WAIT, ticks: 10}
+          bench: {type: MOVE, actor-id: 349, anchor: master-anvil-stand, route-profile: floor, timeout-ticks: 260}
+          square: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
+          align: {type: WAIT, ticks: 8}
+          seat-jaw-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1736,-0.036,-0.3733', scale: '0.038,0.041,0.8757', rotation-y-degrees: 17.19, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -11.04}
+          seat-jaw-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1664,-0.036,-0.3767', scale: '0.038,0.041,0.8757', rotation-y-degrees: 31.58, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -11.04}
+          seat-jaw-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.17,-0.036,-0.375', scale: '0.086,0.091,0.086', rotation-y-degrees: 31.58, interpolation-ticks: 6, surface: master-work-surface}
+          seat: {type: BLOCK_DISPLAY, key: shoe-crown, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.01,0', scale: '0.24,0.11,0.16', rotation-y-degrees: 0, interpolation-ticks: 6, surface: master-work-surface}
+          release: {type: WAIT, ticks: 7}
+          long-jaw-away: {type: REMOVE_DISPLAY, key: tongs-upper}
+          short-jaw-away: {type: REMOVE_DISPLAY, key: tongs-lower}
+          hinge-away: {type: REMOVE_DISPLAY, key: tongs-hinge}
+          hammer: {type: EQUIP, actor-id: 349, material: MACE}
+          set: {type: WAIT, ticks: 8}
+          draw: {type: SWING, actor-id: 349, repetitions: 2, period-ticks: 14, contact-ticks: 3, feedback-surface: master-work-surface, contact-offset: '0.04,0.073,0.01', particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 0.86}
+          strip: {type: BLOCK_DISPLAY, key: shoe-crown, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.008,0', scale: '0.262,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
+          spread: {type: WAIT, ticks: 5}
+          left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.194,0.008,0', scale: '0.14,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
+          left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.342,0.008,0', scale: '0.174,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
+          right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.194,0.008,0', scale: '0.14,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
+          right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.342,0.008,0', scale: '0.174,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
+          check-strip: {type: WAIT, ticks: 6}
+          pliers: {type: EQUIP, actor-id: 349, material: SHEARS}
+          turn-on-horn: {type: PROP_POSE, prefix: shoe-, ticks: 9, offset: '0.08,0.015,-0.05', yaw: 24}
+          close: {type: WAIT, ticks: 5}
+          fold-crown: {type: BLOCK_DISPLAY, key: shoe-crown, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.07,0.008,-0.12', scale: '0.26,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 8, surface: master-work-surface}
+          fold-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.1201,0.008,-0.0923', scale: '0.18,0.065,0.095', rotation-y-degrees: 20.25, interpolation-ticks: 8, surface: master-work-surface}
+          fold-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.289,0.008,0.0156', scale: '0.248,0.065,0.095', rotation-y-degrees: 40.5, interpolation-ticks: 8, surface: master-work-surface}
+          fold-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.2601,0.008,-0.0923', scale: '0.18,0.065,0.095', rotation-y-degrees: -20.25, interpolation-ticks: 8, surface: master-work-surface}
+          fold-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.429,0.008,0.0156', scale: '0.248,0.065,0.095', rotation-y-degrees: -40.5, interpolation-ticks: 8, surface: master-work-surface}
+          fold-hold: {type: WAIT, ticks: 9}
+          bend-crown: {type: BLOCK_DISPLAY, key: shoe-crown, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.008,-0.195', scale: '0.26,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 8, surface: master-work-surface}
+          bend-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.1716,0.008,-0.1384', scale: '0.18,0.065,0.095', rotation-y-degrees: 45.0, interpolation-ticks: 8, surface: master-work-surface}
+          bend-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2281,0.008,0.0801', scale: '0.325,0.065,0.095', rotation-y-degrees: 90.0, interpolation-ticks: 8, surface: master-work-surface}
+          bend-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.1716,0.008,-0.1384', scale: '0.18,0.065,0.095', rotation-y-degrees: -45.0, interpolation-ticks: 8, surface: master-work-surface}
+          bend-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.2281,0.008,0.0801', scale: '0.325,0.065,0.095', rotation-y-degrees: -90.0, interpolation-ticks: 8, surface: master-work-surface}
+          bend-hold: {type: WAIT, ticks: 9}
+          punch: {type: EQUIP, actor-id: 349, material: IRON_PICKAXE}
+          seat-punch: {type: WAIT, ticks: 8}
+          pierce-left: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 11, contact-ticks: 3, feedback-surface: master-work-surface, contact-offset: '-0.228,0.073,0.106', particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 1.34}
+          punch-left: {type: BLOCK_DISPLAY, key: shoe-left-hole, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '-0.228,0.001,0.106', scale: '0.045,0.079,0.052', rotation-y-degrees: 0, interpolation-ticks: 3, surface: master-work-surface}
+          shift-left: {type: WAIT, ticks: 12}
+          pierce-right: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 11, contact-ticks: 3, feedback-surface: master-work-surface, contact-offset: '0.228,0.073,0.106', particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 1.48}
+          punch-right: {type: BLOCK_DISPLAY, key: shoe-right-hole, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '0.228,0.001,0.106', scale: '0.045,0.079,0.052', rotation-y-degrees: 0, interpolation-ticks: 3, surface: master-work-surface}
+          shift-right: {type: WAIT, ticks: 12}
+          set-down-punch: {type: EQUIP, actor-id: 349, material: SHEARS}
+          clamp-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1734,-0.036,-0.4704', scale: '0.038,0.041,0.7087', rotation-y-degrees: 22.41, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -13.81}
+          clamp-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1666,-0.036,-0.4746', scale: '0.038,0.041,0.7087', rotation-y-degrees: 40.57, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -13.81}
+          clamp-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.17,-0.036,-0.4725', scale: '0.086,0.091,0.086', rotation-y-degrees: 40.57, interpolation-ticks: 6, surface: master-work-surface}
+          close-clamp: {type: WAIT, ticks: 7}
+          fold-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, follow-actor-id: 349, material: POLISHED_DEEPSLATE, origin: CENTER, follow-offset: '-0.1523,0.9835,0.3207', scale: '0.038,0.041,0.5183', rotation-y-degrees: 41.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          fold-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, follow-actor-id: 349, material: IRON_BLOCK, origin: CENTER, follow-offset: '-0.1477,0.9835,0.3143', scale: '0.038,0.041,0.5183', rotation-y-degrees: 66.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          fold-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, follow-actor-id: 349, material: CUT_COPPER, origin: CENTER, follow-offset: '-0.15,0.9835,0.3175', scale: '0.086,0.091,0.086', rotation-y-degrees: 66.61, interpolation-ticks: 3}
+          carry-hot-crown: {type: BLOCK_DISPLAY, key: shoe-crown, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.04,0.997,0.455', scale: '0.26,0.065,0.095', rotation-y-degrees: 55, interpolation-ticks: 3}
+          carry-hot-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '-0.0121,0.997,0.628', scale: '0.18,0.065,0.095', rotation-y-degrees: 100.0, interpolation-ticks: 3}
+          carry-hot-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.1345,0.997,0.7996', scale: '0.325,0.065,0.095', rotation-y-degrees: 145.0, interpolation-ticks: 3}
+          carry-hot-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.1848,0.997,0.3469', scale: '0.18,0.065,0.095', rotation-y-degrees: 10.0, interpolation-ticks: 3}
+          carry-hot-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.3962,0.997,0.4259', scale: '0.325,0.065,0.095', rotation-y-degrees: -35.0, interpolation-ticks: 3}
+          carry-hot-left-hole: {type: BLOCK_DISPLAY, key: shoe-left-hole, follow-actor-id: 349, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, follow-offset: '0.1558,0.99,0.8144', scale: '0.045,0.079,0.052', rotation-y-degrees: 55, interpolation-ticks: 3}
+          carry-hot-right-hole: {type: BLOCK_DISPLAY, key: shoe-right-hole, follow-actor-id: 349, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, follow-offset: '0.4173,0.99,0.4409', scale: '0.045,0.079,0.052', rotation-y-degrees: 55, interpolation-ticks: 3}
+          hand-set: {type: WAIT, ticks: 9}
+          quench: {type: MOVE, actor-id: 349, anchor: quench-stand, route-profile: floor, timeout-ticks: 260}
+          face-water: {type: LOOK_AT_POINT, actor-id: 349, anchor: quench-cauldron}
+          aim: {type: WAIT, ticks: 8}
+          rim-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.6484,0.084,-0.343', scale: '0.038,0.041,0.9406', rotation-y-degrees: 55.05, interpolation-ticks: 5, rotation-x-degrees: -12.82}
+          rim-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.6446,0.084,-0.35', scale: '0.038,0.041,0.9406', rotation-y-degrees: 68.5, interpolation-ticks: 5, rotation-x-degrees: -12.82}
+          rim-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.6465,0.084,-0.3465', scale: '0.086,0.091,0.086', rotation-y-degrees: 68.5, interpolation-ticks: 5}
+          rim-crown: {type: BLOCK_DISPLAY, key: shoe-crown, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2579,0.163,-0.1379', scale: '0.26,0.065,0.095', rotation-y-degrees: 45, interpolation-ticks: 5}
+          rim-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.3392,0.163,0.0235', scale: '0.18,0.065,0.095', rotation-y-degrees: 90.0, interpolation-ticks: 5}
+          rim-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2247,0.163,0.2179', scale: '0.325,0.065,0.095', rotation-y-degrees: 135.0, interpolation-ticks: 5}
+          rim-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0965,0.163,-0.2192', scale: '0.18,0.065,0.095', rotation-y-degrees: 0.0, interpolation-ticks: 5}
+          rim-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0979,0.163,-0.1047', scale: '0.325,0.065,0.095', rotation-y-degrees: -45.0, interpolation-ticks: 5}
+          rim-left-hole: {type: BLOCK_DISPLAY, key: shoe-left-hole, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '-0.2063,0.156,0.2362', scale: '0.045,0.079,0.052', rotation-y-degrees: 45, interpolation-ticks: 5}
+          rim-right-hole: {type: BLOCK_DISPLAY, key: shoe-right-hole, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '0.1162,0.156,-0.0863', scale: '0.045,0.079,0.052', rotation-y-degrees: 45, interpolation-ticks: 5}
+          hover: {type: WAIT, ticks: 7}
+          lower-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.6354,0.046,-0.3325', scale: '0.038,0.041,0.9591', rotation-y-degrees: 54.9, interpolation-ticks: 6, rotation-x-degrees: -7.79}
+          lower-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.6316,0.046,-0.3395', scale: '0.038,0.041,0.9591', rotation-y-degrees: 67.88, interpolation-ticks: 6, rotation-x-degrees: -7.79}
+          lower-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.6335,0.046,-0.336', scale: '0.086,0.091,0.086', rotation-y-degrees: 67.88, interpolation-ticks: 6}
+          touch-water: {type: PROP_POSE, prefix: shoe-, ticks: 6, offset: '0.025,-0.074,0.02', pivot: '-0.258,0.16,-0.138', pitch: 17, roll: -10}
+          splash: {type: PARTICLE, anchor: quench-cauldron, particle: SPLASH, count: 6}
+          hiss: {type: SOUND, anchor: quench-cauldron, sound: BLOCK_FIRE_EXTINGUISH, volume: 0.48, pitch: 0.88}
+          steam: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 7}
+          dip-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.6305,0.0265,-0.3245', scale: '0.038,0.041,0.971', rotation-y-degrees: 54.45, interpolation-ticks: 6, rotation-x-degrees: -5.31}
+          dip-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.6266,0.0265,-0.3315', scale: '0.038,0.041,0.971', rotation-y-degrees: 67.19, interpolation-ticks: 6, rotation-x-degrees: -5.31}
+          dip-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.6285,0.0265,-0.328', scale: '0.086,0.091,0.086', rotation-y-degrees: 67.19, interpolation-ticks: 6}
+          dip: {type: PROP_POSE, prefix: shoe-, ticks: 6, offset: '0.035,-0.115,0.035', pivot: '-0.258,0.16,-0.138', pitch: 39, roll: -25}
+          residual-steam: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 3}
+          temper: {type: WAIT, ticks: 8}
+          lift-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.6484,0.084,-0.343', scale: '0.038,0.041,0.9406', rotation-y-degrees: 55.05, interpolation-ticks: 10, rotation-x-degrees: -12.82}
+          lift-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.6446,0.084,-0.35', scale: '0.038,0.041,0.9406', rotation-y-degrees: 68.5, interpolation-ticks: 10, rotation-x-degrees: -12.82}
+          lift-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.6465,0.084,-0.3465', scale: '0.086,0.091,0.086', rotation-y-degrees: 68.5, interpolation-ticks: 10}
+          cool-crown: {type: BLOCK_DISPLAY, key: shoe-crown, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2579,0.163,-0.1379', scale: '0.26,0.065,0.095', rotation-y-degrees: 45, interpolation-ticks: 10}
+          cool-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.3392,0.163,0.0235', scale: '0.18,0.065,0.095', rotation-y-degrees: 90.0, interpolation-ticks: 10}
+          cool-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2247,0.163,0.2179', scale: '0.325,0.065,0.095', rotation-y-degrees: 135.0, interpolation-ticks: 10}
+          cool-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0965,0.163,-0.2192', scale: '0.18,0.065,0.095', rotation-y-degrees: 0.0, interpolation-ticks: 10}
+          cool-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0979,0.163,-0.1047', scale: '0.325,0.065,0.095', rotation-y-degrees: -45.0, interpolation-ticks: 10}
+          cool-left-hole: {type: BLOCK_DISPLAY, key: shoe-left-hole, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '-0.2063,0.156,0.2362', scale: '0.045,0.079,0.052', rotation-y-degrees: 45, interpolation-ticks: 10}
+          cool-right-hole: {type: BLOCK_DISPLAY, key: shoe-right-hole, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '0.1162,0.156,-0.0863', scale: '0.045,0.079,0.052', rotation-y-degrees: 45, interpolation-ticks: 10}
+          rise: {type: WAIT, ticks: 10}
+          drips: {type: PARTICLE, anchor: quench-cauldron, particle: FALLING_WATER, count: 3}
+          drain: {type: WAIT, ticks: 11}
+          return-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, follow-actor-id: 349, material: POLISHED_DEEPSLATE, origin: CENTER, follow-offset: '-0.1523,0.9835,0.3207', scale: '0.038,0.041,0.5183', rotation-y-degrees: 41.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          return-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, follow-actor-id: 349, material: IRON_BLOCK, origin: CENTER, follow-offset: '-0.1477,0.9835,0.3143', scale: '0.038,0.041,0.5183', rotation-y-degrees: 66.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          return-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, follow-actor-id: 349, material: CUT_COPPER, origin: CENTER, follow-offset: '-0.15,0.9835,0.3175', scale: '0.086,0.091,0.086', rotation-y-degrees: 66.61, interpolation-ticks: 3}
+          carry-cold-crown: {type: BLOCK_DISPLAY, key: shoe-crown, follow-actor-id: 349, material: IRON_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.04,0.997,0.455', scale: '0.26,0.065,0.095', rotation-y-degrees: 55, interpolation-ticks: 3}
+          carry-cold-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, follow-actor-id: 349, material: IRON_BLOCK, origin: BOTTOM_CENTER, follow-offset: '-0.0121,0.997,0.628', scale: '0.18,0.065,0.095', rotation-y-degrees: 100.0, interpolation-ticks: 3}
+          carry-cold-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, follow-actor-id: 349, material: IRON_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.1345,0.997,0.7996', scale: '0.325,0.065,0.095', rotation-y-degrees: 145.0, interpolation-ticks: 3}
+          carry-cold-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, follow-actor-id: 349, material: IRON_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.1848,0.997,0.3469', scale: '0.18,0.065,0.095', rotation-y-degrees: 10.0, interpolation-ticks: 3}
+          carry-cold-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, follow-actor-id: 349, material: IRON_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.3962,0.997,0.4259', scale: '0.325,0.065,0.095', rotation-y-degrees: -35.0, interpolation-ticks: 3}
+          carry-cold-left-hole: {type: BLOCK_DISPLAY, key: shoe-left-hole, follow-actor-id: 349, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, follow-offset: '0.1558,0.99,0.8144', scale: '0.045,0.079,0.052', rotation-y-degrees: 55, interpolation-ticks: 3}
+          carry-cold-right-hole: {type: BLOCK_DISPLAY, key: shoe-right-hole, follow-actor-id: 349, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, follow-offset: '0.4173,0.99,0.4409', scale: '0.045,0.079,0.052', rotation-y-degrees: 55, interpolation-ticks: 3}
+          take-away: {type: WAIT, ticks: 6}
+          return: {type: MOVE, actor-id: 349, anchor: master-anvil-stand, route-profile: floor, timeout-ticks: 260}
+          look: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
+          settle: {type: WAIT, ticks: 10}
+          land-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1734,-0.036,-0.4704', scale: '0.038,0.041,0.7087', rotation-y-degrees: 22.41, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -13.81}
+          land-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1666,-0.036,-0.4746', scale: '0.038,0.041,0.7087', rotation-y-degrees: 40.57, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -13.81}
+          land-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.17,-0.036,-0.4725', scale: '0.086,0.091,0.086', rotation-y-degrees: 40.57, interpolation-ticks: 6, surface: master-work-surface}
+          present-crown: {type: BLOCK_DISPLAY, key: shoe-crown, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.008,-0.195', scale: '0.26,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 6, surface: master-work-surface}
+          present-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.1716,0.008,-0.1384', scale: '0.18,0.065,0.095', rotation-y-degrees: 45.0, interpolation-ticks: 6, surface: master-work-surface}
+          present-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2281,0.008,0.0801', scale: '0.325,0.065,0.095', rotation-y-degrees: 90.0, interpolation-ticks: 6, surface: master-work-surface}
+          present-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.1716,0.008,-0.1384', scale: '0.18,0.065,0.095', rotation-y-degrees: -45.0, interpolation-ticks: 6, surface: master-work-surface}
+          present-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.2281,0.008,0.0801', scale: '0.325,0.065,0.095', rotation-y-degrees: -90.0, interpolation-ticks: 6, surface: master-work-surface}
+          present-left-hole: {type: BLOCK_DISPLAY, key: shoe-left-hole, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '-0.228,0.001,0.106', scale: '0.045,0.079,0.052', rotation-y-degrees: 0, interpolation-ticks: 6, surface: master-work-surface}
+          present-right-hole: {type: BLOCK_DISPLAY, key: shoe-right-hole, material: POLISHED_BLACKSTONE, origin: BOTTOM_CENTER, offset: '0.228,0.001,0.106', scale: '0.045,0.079,0.052', rotation-y-degrees: 0, interpolation-ticks: 6, surface: master-work-surface}
+          release-shoe: {type: WAIT, ticks: 7}
+          hold: {type: EQUIP, actor-id: 349, material: SHEARS}
+          tilt-tool-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1959,0.0002,-0.5047', scale: '0.038,0.041,0.654', rotation-y-degrees: 20.88, interpolation-ticks: 9, surface: master-work-surface, rotation-x-degrees: -22.07}
+          tilt-tool-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1891,0.0002,-0.5089', scale: '0.038,0.041,0.654', rotation-y-degrees: 41.6, interpolation-ticks: 9, surface: master-work-surface, rotation-x-degrees: -22.07}
+          tilt-tool-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.1925,0.0002,-0.5068', scale: '0.086,0.091,0.086', rotation-y-degrees: 41.6, interpolation-ticks: 9, surface: master-work-surface}
+          tilt: {type: PROP_POSE, prefix: shoe-, ticks: 9, offset: '-0.045,0.07,-0.04', pivot: '0,0,-0.22', pitch: -36}
+          show-tool-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.2159,0.0085,-0.5664', scale: '0.038,0.041,0.5499', rotation-y-degrees: 21.88, interpolation-ticks: 10, surface: master-work-surface, rotation-x-degrees: -28.88}
+          show-tool-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.2093,0.0085,-0.5709', scale: '0.038,0.041,0.5499', rotation-y-degrees: 48.29, interpolation-ticks: 10, surface: master-work-surface, rotation-x-degrees: -28.88}
+          show-tool-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.2126,0.0085,-0.5686', scale: '0.086,0.091,0.086', rotation-y-degrees: 48.29, interpolation-ticks: 10, surface: master-work-surface}
+          show: {type: PROP_POSE, prefix: shoe-, ticks: 10, offset: '-0.08,0.105,-0.13', pivot: '0,0,-0.22', pitch: -84, yaw: 8}
+          inspect: {type: WAIT, ticks: 26}
+          turn-tool-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.2027,0.011,-0.5732', scale: '0.038,0.041,0.5561', rotation-y-degrees: 25.78, interpolation-ticks: 13, surface: master-work-surface, rotation-x-degrees: -29.13}
+          turn-tool-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1965,0.011,-0.5782', scale: '0.038,0.041,0.5561', rotation-y-degrees: 51.94, interpolation-ticks: 13, surface: master-work-surface, rotation-x-degrees: -29.13}
+          turn-tool-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.1996,0.011,-0.5757', scale: '0.086,0.091,0.086', rotation-y-degrees: 51.94, interpolation-ticks: 13, surface: master-work-surface}
+          turn: {type: PROP_POSE, prefix: shoe-, ticks: 13, offset: '-0.07,0.105,-0.15', pivot: '0,0,-0.22', pitch: -76, yaw: -19}
+          remark: {type: SPEECH, actor-id: 349, text: 'Дуга ровная, зацепы готовы. Такая подкова ляжет как надо.'}
+          hold-shoe: {type: WAIT, ticks: 25}
+          draw-in-tool-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.2425,0.0059,-0.6663', scale: '0.038,0.041,0.4004', rotation-y-degrees: 29.09, interpolation-ticks: 11, surface: master-work-surface, rotation-x-degrees: -41.56}
+          draw-in-tool-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.2375,0.0059,-0.6725', scale: '0.038,0.041,0.4004', rotation-y-degrees: 73.18, interpolation-ticks: 11, surface: master-work-surface, rotation-x-degrees: -41.56}
+          draw-in-tool-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.24,0.0059,-0.6694', scale: '0.086,0.091,0.086', rotation-y-degrees: 73.18, interpolation-ticks: 11, surface: master-work-surface}
+          draw-in: {type: PROP_POSE, prefix: shoe-, ticks: 11, offset: '-0.14,0.085,-0.35', pivot: '0,0,-0.22', pitch: -55}
+          pack-long-jaw-away: {type: REMOVE_DISPLAY, key: tongs-upper}
+          pack-short-jaw-away: {type: REMOVE_DISPLAY, key: tongs-lower}
+          pack-hinge-away: {type: REMOVE_DISPLAY, key: tongs-hinge}
+          pack-shoe-right-hole: {type: REMOVE_DISPLAY, key: shoe-right-hole}
+          pack-shoe-left-hole: {type: REMOVE_DISPLAY, key: shoe-left-hole}
+          pack-shoe-right-arm: {type: REMOVE_DISPLAY, key: shoe-right-arm}
+          pack-shoe-right-shoulder: {type: REMOVE_DISPLAY, key: shoe-right-shoulder}
+          pack-shoe-left-arm: {type: REMOVE_DISPLAY, key: shoe-left-arm}
+          pack-shoe-left-shoulder: {type: REMOVE_DISPLAY, key: shoe-left-shoulder}
+          pack-shoe-crown: {type: REMOVE_DISPLAY, key: shoe-crown}
+          empty: {type: EQUIP, actor-id: 349, material: AIR}
+          rest: {type: WAIT, ticks: 9}
       master-anvil:
         actor-ids: ['349']
-        initial-delay-seconds: 1
+        initial-delay-seconds: 12
         cooldown-min-seconds: 1
         cooldown-max-seconds: 2
-        step-ids: [face, billet, place, tool, draw-billet, forge-m, consume-0, part-00, part-02, part-03, part-06, part-09, forge-e, consume-1, part-01, part-04, part-07, part-10, forge-w, consume-2, part-08, part-12, part-14, forge-c, consume-blank, part-05, part-11, part-13, part-15, part-16, part-17, finish, inspect, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, result, remark, handoff]
+        step-ids: [face, billet, weigh, place, seat, tool, set-grip, draw-billet, stretch, draw-back, forge-m, consume-0, part-00, part-02, part-03, part-06, part-09, seat-core, peen-core, change-side, draw-edge, edge-breath, forge-e, consume-1, part-01, part-04, part-07, part-10, seat-rim, peen-rim, check-rim, true-rim, reset-grip, forge-w, consume-2, part-08, part-12, part-14, fit-inlay, forge-c, consume-blank, part-05, part-11, part-13, part-15, part-16, part-17, cool-edge, planish, last-check, finish, rest-hammer, tongs, take-edge, tip-up, show-face, inspect, catch-light, hold-edge, draw-in, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, result, remark, handoff]
         steps:
           face: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
-          billet: {type: EQUIP, actor-id: 349, material: RAW_IRON}
+          billet: {type: EQUIP, actor-id: 349, material: IRON_INGOT}
+          weigh: {type: WAIT, ticks: 9}
           place: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.2200,0.0700,0.2500', interpolation-ticks: 8}
+          seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: LAVA, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96}
+          set-grip: {type: WAIT, ticks: 5}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 3, contact-offset: '0,0.07,0'}
+          stretch: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,-0.09', scale: '0.31,0.048,0.34', interpolation-ticks: 6}
+          draw-back: {type: WAIT, ticks: 8}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 11, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 3, contact-offset: '-0.05,0.06,-0.2'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-axe-part-00, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0225,0.0000,-0.2475', scale: '0.0900,0.0750,0.2700', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-axe-part-02, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1125,0.0000,-0.2475', scale: '0.0900,0.0750,0.1800', interpolation-ticks: 8}
           part-03: {type: BLOCK_DISPLAY, key: edgar-axe-part-03, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,-0.2025', scale: '0.0450,0.0750,0.2700', interpolation-ticks: 8}
           part-06: {type: BLOCK_DISPLAY, key: edgar-axe-part-06, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.2475', scale: '0.0450,0.0750,0.0900', interpolation-ticks: 8}
           part-09: {type: BLOCK_DISPLAY, key: edgar-axe-part-09, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.0900', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08}
+          seat-core: {type: WAIT, ticks: 9}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 3, contact-offset: '-0.08,0.055,-0.24'}
+          change-side: {type: WAIT, ticks: 9}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 3, contact-offset: '0.06,0.055,-0.23'}
+          edge-breath: {type: WAIT, ticks: 11}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 3, contact-offset: '0.16,0.055,-0.21'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-axe-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0675,0.0000,-0.3600', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-04: {type: BLOCK_DISPLAY, key: edgar-axe-part-04, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.1125,0.0000,-0.2025', scale: '0.0900,0.0500,0.2700', interpolation-ticks: 8}
           part-07: {type: BLOCK_DISPLAY, key: edgar-axe-part-07, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,-0.2025', scale: '0.0450,0.0500,0.1800', interpolation-ticks: 8}
           part-10: {type: BLOCK_DISPLAY, key: edgar-axe-part-10, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0675,0.0000,-0.0450', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
-          forge-w: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2}
+          seat-rim: {type: WAIT, ticks: 9}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 3, contact-offset: '-0.17,0.055,-0.09'}
+          check-rim: {type: WAIT, ticks: 12}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 3, contact-offset: '-0.18,0.055,0.13'}
+          reset-grip: {type: WAIT, ticks: 9}
+          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 3, contact-offset: '-0.18,0.055,0.25'}
           consume-2: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0600,0.0400,0.0600', interpolation-ticks: 8}
           part-08: {type: BLOCK_DISPLAY, key: edgar-axe-part-08, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.0900', scale: '0.0450,0.0500,0.2250', interpolation-ticks: 8}
           part-12: {type: BLOCK_DISPLAY, key: edgar-axe-part-12, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.1125', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-14: {type: BLOCK_DISPLAY, key: edgar-axe-part-14, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.2475', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998}
+          fit-inlay: {type: WAIT, ticks: 10}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 3, contact-offset: '-0.18,0.055,0.04'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-axe-blank}
           part-05: {type: BLOCK_DISPLAY, key: edgar-axe-part-05, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.2250,0.0000,-0.2250', scale: '0.0450,0.0500,0.1350', interpolation-ticks: 8}
           part-11: {type: BLOCK_DISPLAY, key: edgar-axe-part-11, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.0450', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -199,8 +421,19 @@ scenes:
           part-15: {type: BLOCK_DISPLAY, key: edgar-axe-part-15, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.3375', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-16: {type: BLOCK_DISPLAY, key: edgar-axe-part-16, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.2250,0.0000,0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-17: {type: BLOCK_DISPLAY, key: edgar-axe-part-17, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1350,0.0000,0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
-          finish: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48}
-          inspect: {type: WAIT, ticks: 60}
+          cool-edge: {type: WAIT, ticks: 12}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 3, contact-offset: '-0.18,0.055,-0.21'}
+          last-check: {type: WAIT, ticks: 12}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 3, contact-offset: '0.13,0.055,-0.21'}
+          rest-hammer: {type: WAIT, ticks: 11}
+          tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
+          take-edge: {type: WAIT, ticks: 6}
+          tip-up: {type: PROP_POSE, prefix: edgar-axe-part-, ticks: 9, offset: '0,0.27,-0.08', pivot: '0,0,0', pitch: 34, yaw: -4}
+          show-face: {type: PROP_POSE, prefix: edgar-axe-part-, ticks: 11, offset: '-0.06,0.43,-0.13', pivot: '0,0,0', pitch: 62, yaw: 9}
+          inspect: {type: WAIT, ticks: 30}
+          catch-light: {type: PROP_POSE, prefix: edgar-axe-part-, ticks: 12, offset: '-0.08,0.42,-0.18', pivot: '0,0,0', pitch: 54, yaw: -16}
+          hold-edge: {type: WAIT, ticks: 19}
+          draw-in: {type: PROP_POSE, prefix: edgar-axe-part-, ticks: 11, offset: '-0.14,0.30,-0.36', pivot: '0,0,0', pitch: 35, yaw: -4}
           collect-0: {type: REMOVE_DISPLAY, key: edgar-axe-part-00}
           collect-1: {type: REMOVE_DISPLAY, key: edgar-axe-part-02}
           collect-2: {type: REMOVE_DISPLAY, key: edgar-axe-part-03}
@@ -221,20 +454,25 @@ scenes:
           collect-17: {type: REMOVE_DISPLAY, key: edgar-axe-part-17}
           result: {type: EQUIP, actor-id: 349, material: IRON_AXE}
           remark: {type: SPEECH, actor-id: 349, text: 'Лезвие вытянуто, борода подрезана. Теперь топор готов.'}
-          handoff: {type: WAIT, ticks: 10}
+          handoff: {type: WAIT, ticks: 18}
       master-spear:
         actor-ids: ['349']
-        initial-delay-seconds: 1
+        initial-delay-seconds: 24
         cooldown-min-seconds: 1
         cooldown-max-seconds: 2
-        step-ids: [face, billet, place, tool, draw-billet, forge-m, consume-0, part-02, part-05, part-06, part-09, part-10, part-16, part-17, forge-e, consume-1, part-00, part-01, part-03, part-04, part-07, part-08, part-11, part-12, part-13, part-14, part-15, forge-w, consume-2, part-19, part-21, part-23, forge-c, consume-blank, part-18, part-20, part-22, part-24, finish, inspect, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, collect-18, collect-19, collect-20, collect-21, collect-22, collect-23, collect-24, result, remark, handoff]
+        step-ids: [face, billet, weigh, place, seat, tool, set-grip, draw-billet, stretch, draw-back, forge-m, consume-0, part-02, part-05, part-06, part-09, part-10, part-16, part-17, seat-core, peen-core, change-side, draw-edge, edge-breath, forge-e, consume-1, part-00, part-01, part-03, part-04, part-07, part-08, part-11, part-12, part-13, part-14, part-15, seat-rim, peen-rim, check-rim, true-rim, reset-grip, forge-w, consume-2, part-19, part-21, part-23, fit-inlay, forge-c, consume-blank, part-18, part-20, part-22, part-24, cool-edge, planish, last-check, finish, rest-hammer, tongs, take-edge, tip-up, show-face, inspect, catch-light, hold-edge, draw-in, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, collect-18, collect-19, collect-20, collect-21, collect-22, collect-23, collect-24, result, remark, handoff]
         steps:
           face: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
-          billet: {type: EQUIP, actor-id: 349, material: RAW_IRON}
+          billet: {type: EQUIP, actor-id: 349, material: IRON_INGOT}
+          weigh: {type: WAIT, ticks: 9}
           place: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.2200,0.0700,0.2500', interpolation-ticks: 8}
+          seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: LAVA, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96}
+          set-grip: {type: WAIT, ticks: 5}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 3, contact-offset: '0,0.07,0'}
+          stretch: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,-0.07', scale: '0.16,0.057,0.51', interpolation-ticks: 6}
+          draw-back: {type: WAIT, ticks: 8}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 11, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 3, contact-offset: '0,0.06,-0.17'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-spear-part-02, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.2025', scale: '0.0450,0.0750,0.3600', interpolation-ticks: 8}
           part-05: {type: BLOCK_DISPLAY, key: edgar-spear-part-05, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.2250', scale: '0.0450,0.0750,0.2250', interpolation-ticks: 8}
@@ -243,7 +481,12 @@ scenes:
           part-10: {type: BLOCK_DISPLAY, key: edgar-spear-part-10, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0900,0.0000,-0.2025', scale: '0.0450,0.0750,0.0900', interpolation-ticks: 8}
           part-16: {type: BLOCK_DISPLAY, key: edgar-spear-part-16, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.0450', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           part-17: {type: BLOCK_DISPLAY, key: edgar-spear-part-17, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,-0.0450', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08}
+          seat-core: {type: WAIT, ticks: 9}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 3, contact-offset: '0,0.055,-0.17'}
+          change-side: {type: WAIT, ticks: 9}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 3, contact-offset: '0.07,0.055,-0.24'}
+          edge-breath: {type: WAIT, ticks: 11}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 3, contact-offset: '-0.05,0.055,-0.27'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-spear-part-00, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.4050', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-spear-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -256,19 +499,36 @@ scenes:
           part-13: {type: BLOCK_DISPLAY, key: edgar-spear-part-13, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0900,0.0000,-0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-14: {type: BLOCK_DISPLAY, key: edgar-spear-part-14, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.0900', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-15: {type: BLOCK_DISPLAY, key: edgar-spear-part-15, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,-0.0900', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
-          forge-w: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2}
+          seat-rim: {type: WAIT, ticks: 9}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 3, contact-offset: '0,0.055,-0.36'}
+          check-rim: {type: WAIT, ticks: 12}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 3, contact-offset: '0,0.055,0.03'}
+          reset-grip: {type: WAIT, ticks: 9}
+          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 3, contact-offset: '0,0.055,0.2'}
           consume-2: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0600,0.0400,0.0600', interpolation-ticks: 8}
           part-19: {type: BLOCK_DISPLAY, key: edgar-spear-part-19, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0675', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-21: {type: BLOCK_DISPLAY, key: edgar-spear-part-21, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.2025', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-23: {type: BLOCK_DISPLAY, key: edgar-spear-part-23, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.3375', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998}
+          fit-inlay: {type: WAIT, ticks: 10}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 3, contact-offset: '0,0.055,0.31'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-spear-blank}
           part-18: {type: BLOCK_DISPLAY, key: edgar-spear-part-18, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1350,0.0500,0.0450', interpolation-ticks: 8}
           part-20: {type: BLOCK_DISPLAY, key: edgar-spear-part-20, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-22: {type: BLOCK_DISPLAY, key: edgar-spear-part-22, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.2700', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-24: {type: BLOCK_DISPLAY, key: edgar-spear-part-24, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.4050', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
-          finish: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48}
-          inspect: {type: WAIT, ticks: 60}
+          cool-edge: {type: WAIT, ticks: 12}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 3, contact-offset: '0.09,0.055,-0.22'}
+          last-check: {type: WAIT, ticks: 12}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 3, contact-offset: '0,0.055,-0.17'}
+          rest-hammer: {type: WAIT, ticks: 11}
+          tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
+          take-edge: {type: WAIT, ticks: 6}
+          tip-up: {type: PROP_POSE, prefix: edgar-spear-part-, ticks: 9, offset: '0,0.27,-0.08', pivot: '0,0,0', pitch: 34, yaw: -4}
+          show-face: {type: PROP_POSE, prefix: edgar-spear-part-, ticks: 11, offset: '-0.06,0.43,-0.13', pivot: '0,0,0', pitch: 62, yaw: 9}
+          inspect: {type: WAIT, ticks: 30}
+          catch-light: {type: PROP_POSE, prefix: edgar-spear-part-, ticks: 12, offset: '-0.08,0.42,-0.18', pivot: '0,0,0', pitch: 54, yaw: -16}
+          hold-edge: {type: WAIT, ticks: 19}
+          draw-in: {type: PROP_POSE, prefix: edgar-spear-part-, ticks: 11, offset: '-0.14,0.30,-0.36', pivot: '0,0,0', pitch: 35, yaw: -4}
           collect-0: {type: REMOVE_DISPLAY, key: edgar-spear-part-02}
           collect-1: {type: REMOVE_DISPLAY, key: edgar-spear-part-05}
           collect-2: {type: REMOVE_DISPLAY, key: edgar-spear-part-06}
@@ -296,25 +556,35 @@ scenes:
           collect-24: {type: REMOVE_DISPLAY, key: edgar-spear-part-24}
           result: {type: EQUIP, actor-id: 349, material: TRIDENT}
           remark: {type: SPEECH, actor-id: 349, text: 'Ровное перо, крепкая втулка. Можно насаживать на древко.'}
-          handoff: {type: WAIT, ticks: 10}
+          handoff: {type: WAIT, ticks: 18}
       master-shield:
         actor-ids: ['349']
-        initial-delay-seconds: 1
+        initial-delay-seconds: 36
         cooldown-min-seconds: 1
         cooldown-max-seconds: 2
-        step-ids: [face, billet, place, tool, draw-billet, forge-m, consume-0, part-08, part-11, part-12, forge-e, consume-1, part-00, part-01, part-03, part-25, part-26, part-27, part-30, part-31, part-32, part-33, part-34, part-35, part-37, part-38, forge-w, consume-2, part-02, part-04, part-06, part-07, part-09, part-10, part-13, part-14, part-17, part-18, part-19, part-20, part-21, part-22, part-24, part-28, part-29, part-36, forge-c, consume-blank, part-05, part-15, part-16, part-23, finish, inspect, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, collect-18, collect-19, collect-20, collect-21, collect-22, collect-23, collect-24, collect-25, collect-26, collect-27, collect-28, collect-29, collect-30, collect-31, collect-32, collect-33, collect-34, collect-35, collect-36, collect-37, collect-38, result, remark, handoff]
+        step-ids: [face, billet, weigh, place, seat, tool, set-grip, draw-billet, stretch, draw-back, forge-m, consume-0, part-08, part-11, part-12, seat-core, peen-core, change-side, draw-edge, edge-breath, forge-e, consume-1, part-00, part-01, part-03, part-25, part-26, part-27, part-30, part-31, part-32, part-33, part-34, part-35, part-37, part-38, seat-rim, peen-rim, check-rim, true-rim, reset-grip, forge-w, consume-2, part-02, part-04, part-06, part-07, part-09, part-10, part-13, part-14, part-17, part-18, part-19, part-20, part-21, part-22, part-24, part-28, part-29, part-36, fit-inlay, forge-c, consume-blank, part-05, part-15, part-16, part-23, cool-edge, planish, last-check, finish, rest-hammer, tongs, take-edge, tip-up, show-face, inspect, catch-light, hold-edge, draw-in, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, collect-18, collect-19, collect-20, collect-21, collect-22, collect-23, collect-24, collect-25, collect-26, collect-27, collect-28, collect-29, collect-30, collect-31, collect-32, collect-33, collect-34, collect-35, collect-36, collect-37, collect-38, result, remark, handoff]
         steps:
           face: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
-          billet: {type: EQUIP, actor-id: 349, material: RAW_IRON}
+          billet: {type: EQUIP, actor-id: 349, material: IRON_INGOT}
+          weigh: {type: WAIT, ticks: 9}
           place: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.2200,0.0700,0.2500', interpolation-ticks: 8}
+          seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: LAVA, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96}
+          set-grip: {type: WAIT, ticks: 5}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 3, contact-offset: '0,0.07,0'}
+          stretch: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,0', scale: '0.40,0.052,0.40', interpolation-ticks: 6}
+          draw-back: {type: WAIT, ticks: 8}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 11, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 3, contact-offset: '0,0.055,-0.09'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-08: {type: BLOCK_DISPLAY, key: edgar-shield-part-08, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.0900', scale: '0.1350,0.0750,0.2250', interpolation-ticks: 8}
           part-11: {type: BLOCK_DISPLAY, key: edgar-shield-part-11, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0900,0.0000,-0.0900', scale: '0.0450,0.0750,0.1350', interpolation-ticks: 8}
           part-12: {type: BLOCK_DISPLAY, key: edgar-shield-part-12, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0900,0.0000,-0.0900', scale: '0.0450,0.0750,0.1350', interpolation-ticks: 8}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08}
+          seat-core: {type: WAIT, ticks: 9}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 3, contact-offset: '-0.08,0.055,-0.06'}
+          change-side: {type: WAIT, ticks: 9}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 3, contact-offset: '0.09,0.055,-0.11'}
+          edge-breath: {type: WAIT, ticks: 11}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 3, contact-offset: '0,0.055,-0.22'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-shield-part-00, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.4050', scale: '0.4950,0.0500,0.0450', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-shield-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2700,0.0000,-0.1575', scale: '0.0450,0.0500,0.4500', interpolation-ticks: 8}
@@ -330,7 +600,12 @@ scenes:
           part-35: {type: BLOCK_DISPLAY, key: edgar-shield-part-35, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-37: {type: BLOCK_DISPLAY, key: edgar-shield-part-37, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-38: {type: BLOCK_DISPLAY, key: edgar-shield-part-38, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
-          forge-w: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2}
+          seat-rim: {type: WAIT, ticks: 9}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 3, contact-offset: '0.27,0.055,-0.11'}
+          check-rim: {type: WAIT, ticks: 12}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 3, contact-offset: '-0.25,0.055,-0.16'}
+          reset-grip: {type: WAIT, ticks: 9}
+          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 3, contact-offset: '0.14,0.055,0.22'}
           consume-2: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0600,0.0400,0.0600', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-shield-part-02, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.3600', scale: '0.4950,0.0500,0.0450', interpolation-ticks: 8}
           part-04: {type: BLOCK_DISPLAY, key: edgar-shield-part-04, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1350,0.0000,-0.2700', scale: '0.2250,0.0500,0.1350', interpolation-ticks: 8}
@@ -350,14 +625,26 @@ scenes:
           part-28: {type: BLOCK_DISPLAY, key: edgar-shield-part-28, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1350,0.0000,0.1800', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-29: {type: BLOCK_DISPLAY, key: edgar-shield-part-29, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.1350,0.0000,0.1800', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-36: {type: BLOCK_DISPLAY, key: edgar-shield-part-36, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998}
+          fit-inlay: {type: WAIT, ticks: 10}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 3, contact-offset: '0,0.055,0.31'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-shield-blank}
           part-05: {type: BLOCK_DISPLAY, key: edgar-shield-part-05, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.2700', scale: '0.0450,0.0500,0.1350', interpolation-ticks: 8}
           part-15: {type: BLOCK_DISPLAY, key: edgar-shield-part-15, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1575,0.0000,-0.0900', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-16: {type: BLOCK_DISPLAY, key: edgar-shield-part-16, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1575,0.0000,-0.0900', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-23: {type: BLOCK_DISPLAY, key: edgar-shield-part-23, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.1575', scale: '0.0450,0.0500,0.2700', interpolation-ticks: 8}
-          finish: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48}
-          inspect: {type: WAIT, ticks: 60}
+          cool-edge: {type: WAIT, ticks: 12}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 3, contact-offset: '0,0.055,-0.28'}
+          last-check: {type: WAIT, ticks: 12}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 3, contact-offset: '0.17,0.055,0.05'}
+          rest-hammer: {type: WAIT, ticks: 11}
+          tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
+          take-edge: {type: WAIT, ticks: 6}
+          tip-up: {type: PROP_POSE, prefix: edgar-shield-part-, ticks: 9, offset: '0,0.27,-0.08', pivot: '0,0,0', pitch: 34, yaw: -4}
+          show-face: {type: PROP_POSE, prefix: edgar-shield-part-, ticks: 11, offset: '-0.06,0.43,-0.13', pivot: '0,0,0', pitch: 62, yaw: 9}
+          inspect: {type: WAIT, ticks: 30}
+          catch-light: {type: PROP_POSE, prefix: edgar-shield-part-, ticks: 12, offset: '-0.08,0.42,-0.18', pivot: '0,0,0', pitch: 54, yaw: -16}
+          hold-edge: {type: WAIT, ticks: 19}
+          draw-in: {type: PROP_POSE, prefix: edgar-shield-part-, ticks: 11, offset: '-0.14,0.30,-0.36', pivot: '0,0,0', pitch: 35, yaw: -4}
           collect-0: {type: REMOVE_DISPLAY, key: edgar-shield-part-08}
           collect-1: {type: REMOVE_DISPLAY, key: edgar-shield-part-11}
           collect-2: {type: REMOVE_DISPLAY, key: edgar-shield-part-12}
@@ -399,20 +686,25 @@ scenes:
           collect-38: {type: REMOVE_DISPLAY, key: edgar-shield-part-23}
           result: {type: EQUIP, actor-id: 349, material: SHIELD}
           remark: {type: SPEECH, actor-id: 349, text: 'Обод замкнут, умбон посажен. Этот щит выдержит удар.'}
-          handoff: {type: WAIT, ticks: 10}
+          handoff: {type: WAIT, ticks: 18}
       master-horseshoe:
         actor-ids: ['349']
         initial-delay-seconds: 1
         cooldown-min-seconds: 1
         cooldown-max-seconds: 2
-        step-ids: [face, billet, place, tool, draw-billet, forge-m, consume-0, part-02, part-05, part-06, part-09, part-10, part-11, part-12, part-15, part-18, part-20, part-21, part-24, part-25, part-30, part-31, forge-e, consume-1, part-00, part-01, part-03, part-04, part-07, part-08, part-13, part-14, part-19, part-26, part-29, part-32, part-33, forge-c, consume-blank, part-16, part-17, part-22, part-23, part-27, part-28, finish, inspect, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, collect-18, collect-19, collect-20, collect-21, collect-22, collect-23, collect-24, collect-25, collect-26, collect-27, collect-28, collect-29, collect-30, collect-31, collect-32, collect-33, result, remark, handoff]
+        step-ids: [face, billet, weigh, place, seat, tool, set-grip, draw-billet, stretch, draw-back, forge-m, consume-0, part-02, part-05, part-06, part-09, part-10, part-11, part-12, part-15, part-18, part-20, part-21, part-24, part-25, part-30, part-31, seat-core, peen-core, change-side, draw-edge, edge-breath, forge-e, consume-1, part-00, part-01, part-03, part-04, part-07, part-08, part-13, part-14, part-19, part-26, part-29, part-32, part-33, seat-rim, peen-rim, check-rim, true-rim, reset-grip, peen-heel, heel-breath, forge-c, consume-blank, part-16, part-17, part-22, part-23, part-27, part-28, cool-edge, planish, last-check, finish, rest-hammer, tongs, take-edge, tip-up, show-face, inspect, catch-light, remark, hold-edge, draw-in, collect-0, collect-1, collect-2, collect-3, collect-4, collect-5, collect-6, collect-7, collect-8, collect-9, collect-10, collect-11, collect-12, collect-13, collect-14, collect-15, collect-16, collect-17, collect-18, collect-19, collect-20, collect-21, collect-22, collect-23, collect-24, collect-25, collect-26, collect-27, collect-28, collect-29, collect-30, collect-31, collect-32, collect-33, result, handoff]
         steps:
           face: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
-          billet: {type: EQUIP, actor-id: 349, material: RAW_IRON}
+          billet: {type: EQUIP, actor-id: 349, material: IRON_INGOT}
+          weigh: {type: WAIT, ticks: 9}
           place: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.2200,0.0700,0.2500', interpolation-ticks: 8}
+          seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: LAVA, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96}
+          set-grip: {type: WAIT, ticks: 5}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 3, contact-offset: '0,0.07,0'}
+          stretch: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,-0.18', scale: '0.49,0.056,0.16', interpolation-ticks: 6}
+          draw-back: {type: WAIT, ticks: 8}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 11, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 3, contact-offset: '0,0.06,-0.18'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-02, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.2925', scale: '0.3150,0.0750,0.0900', interpolation-ticks: 8}
           part-05: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-05, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.2250', scale: '0.0450,0.0750,0.1350', interpolation-ticks: 8}
@@ -429,7 +721,12 @@ scenes:
           part-25: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-25, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,0.0675', scale: '0.0450,0.0750,0.0900', interpolation-ticks: 8}
           part-30: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-30, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.1800', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           part-31: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-31, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,0.1800', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08}
+          seat-core: {type: WAIT, ticks: 9}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 3, contact-offset: '0,0.055,-0.3'}
+          change-side: {type: WAIT, ticks: 9}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 3, contact-offset: '-0.2,0.055,-0.12'}
+          edge-breath: {type: WAIT, ticks: 11}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 3, contact-offset: '0.22,0.055,0.09'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-00, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.3600', scale: '0.3150,0.0500,0.0450', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -444,7 +741,14 @@ scenes:
           part-29: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-29, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.2700,0.0000,0.1800', scale: '0.0450,0.0500,0.1350', interpolation-ticks: 8}
           part-32: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-32, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2025,0.0000,0.2250', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-33: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-33, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.2025,0.0000,0.2250', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2}
+          seat-rim: {type: WAIT, ticks: 9}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 3, contact-offset: '0.22,0.055,-0.18'}
+          check-rim: {type: WAIT, ticks: 12}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 3, contact-offset: '-0.25,0.055,-0.17'}
+          reset-grip: {type: WAIT, ticks: 9}
+          peen-heel: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.22, contact-ticks: 3, contact-offset: '0.26,0.055,0.17'}
+          heel-breath: {type: WAIT, ticks: 12}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 3, contact-offset: '-0.18,0.055,0.13'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-horseshoe-blank}
           part-16: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-16, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-17: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-17, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,-0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -452,8 +756,20 @@ scenes:
           part-23: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-23, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,0.0000', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-27: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-27, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-28: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-28, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
-          finish: {type: SWING, actor-id: 349, repetitions: 20, period-ticks: 16, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48}
-          inspect: {type: WAIT, ticks: 60}
+          cool-edge: {type: WAIT, ticks: 12}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 3, contact-offset: '0.18,0.055,0'}
+          last-check: {type: WAIT, ticks: 12}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 3, contact-offset: '-0.18,0.055,-0.14'}
+          rest-hammer: {type: WAIT, ticks: 11}
+          tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
+          take-edge: {type: WAIT, ticks: 6}
+          tip-up: {type: PROP_POSE, prefix: edgar-horseshoe-part-, ticks: 9, offset: '0,0.04,0', pivot: '0,0,-0.34', pitch: -34, yaw: -4}
+          show-face: {type: PROP_POSE, prefix: edgar-horseshoe-part-, ticks: 11, offset: '-0.045,0.085,-0.035', pivot: '0,0,-0.34', pitch: -84, yaw: 9}
+          inspect: {type: WAIT, ticks: 30}
+          catch-light: {type: PROP_POSE, prefix: edgar-horseshoe-part-, ticks: 12, offset: '-0.035,0.10,-0.06', pivot: '0,0,-0.34', pitch: -75, yaw: -16}
+          remark: {type: SPEECH, actor-id: 349, text: 'Дуга ровная, зацепы готовы. Такая подкова ляжет как надо.'}
+          hold-edge: {type: WAIT, ticks: 19}
+          draw-in: {type: PROP_POSE, prefix: edgar-horseshoe-part-, ticks: 11, offset: '-0.12,0.08,-0.18', pivot: '0,0,-0.34', pitch: -54, yaw: -4}
           collect-0: {type: REMOVE_DISPLAY, key: edgar-horseshoe-part-02}
           collect-1: {type: REMOVE_DISPLAY, key: edgar-horseshoe-part-05}
           collect-2: {type: REMOVE_DISPLAY, key: edgar-horseshoe-part-06}
@@ -488,115 +804,250 @@ scenes:
           collect-31: {type: REMOVE_DISPLAY, key: edgar-horseshoe-part-23}
           collect-32: {type: REMOVE_DISPLAY, key: edgar-horseshoe-part-27}
           collect-33: {type: REMOVE_DISPLAY, key: edgar-horseshoe-part-28}
-          result: {type: EQUIP, actor-id: 349, material: IRON_NUGGET}
-          remark: {type: SPEECH, actor-id: 349, text: 'Дуга ровная, зацепы готовы. Такая подкова ляжет как надо.'}
-          handoff: {type: WAIT, ticks: 10}
+          result: {type: EQUIP, actor-id: 349, material: AIR}
+          handoff: {type: WAIT, ticks: 18}
       master-forging-showcase:
-        actor-ids: ["349", "358"]
-        initial-delay-seconds: 42
+        actor-ids: ['349', '358', '362']
+        initial-delay-seconds: 8
         cooldown-min-seconds: 72
         cooldown-max-seconds: 104
-        step-ids: [call, stock, face-stock, open-stock, take-stock, close-stock, furnace, face-fire, heat, flame, hot, call-doran, doran-stage, edgar-stage, face-work, doran-face-work, clear-hand, place-hot, doran-tool, rough, rough-shape, edgar-tool, fine, blade-shape, forge-guard, guard, forge-grip, grip, pommel, doran-finish, bloom, ring, inspect, collect-blade, collect-guard, collect-grip, collect-pommel, carry-hot, quench, face-water, steam, splash, hiss, result, return, present, verdict]
+        step-ids: [call, stock, face-stock, open-stock, reach, handful, take-stock, weigh, close-stock, furnace, face-fire, yar-fire, fuel, feed, free-hand, charge, stoke, incandescence, heat, hot, flame, yar-hands, yar-watch, open-tongs, reach-fire, fire-upper, fire-lower, fire-pivot, extend, take-heat, grasp, draw-jaw-a, draw-jaw-b, draw-pivot, draw-hot, lift, call-doran, to-anvil, face-work, doran-face-work, align, seat-jaw-upper, seat-jaw-lower, seat-jaw-hinge, place-hot, release, long-jaw-away, short-jaw-away, hinge-away, doran-tool, rough, rough-shape, hold-blank, edgar-tool, fine, blade-shape, let-settle, pass-guard, carry-hot, clamp-upper, clamp-lower, clamp-hinge, close-clamp, fold-tool-jaw-a, fold-tool-jaw-b, fold-tool-pivot, pick-up, check-tongs, quench, face-water, aim, place-tool-jaw-a, place-tool-jaw-b, place-tool-pivot, rim, hover, submerge-tool-jaw-a, submerge-tool-jaw-b, submerge-tool-pivot, dip, splash, hiss, steam, temper, residual-steam, stop-hissing, raise-tool-jaw-a, raise-tool-jaw-b, raise-tool-pivot, lift-blade, drain, drips, drip-pause, return-tool-jaw-a, return-tool-jaw-b, return-tool-pivot, carry-cold, return, square, settle, land-upper, land-lower, land-hinge, reseat, place-cold, quench-long-jaw-away, quench-short-jaw-away, quench-hinge-away, refit-tool, forge-guard, guard, guard-seat, doran-refit, forge-grip, grip, seat-grip, pommel, align-cap, doran-finish, bloom, ring, lay-hammer, cool, raise-sword, show-sword, inspect, collect-blade, collect-guard, collect-grip, collect-pommel, result, present, verdict, salute]
         steps:
           call: {type: SPEECH, actor-id: 349, text: "Доран, большую заготовку. Покажем, как держится настоящий ритм."}
           stock: {type: MOVE, actor-id: 349, anchor: stock-stand, route-profile: floor, timeout-ticks: 260}
-          face-stock: {type: LOOK_AT_ANCHOR, actor-id: 349, anchor: stock-chest}
+          face-stock: {type: LOOK_AT_POINT, actor-id: 349, anchor: stock-chest}
           open-stock: {type: CONTAINER_LID, actor-id: 349, anchor: stock-chest, state: OPEN}
+          reach: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: stock-chest, contact-offset: '0,0,0'}
+          handful: {type: WAIT, ticks: 6}
           take-stock: {type: EQUIP, actor-id: 349, material: RAW_IRON}
+          weigh: {type: WAIT, ticks: 8}
           close-stock: {type: CONTAINER_LID, actor-id: 349, anchor: stock-chest, state: CLOSE}
           furnace: {type: MOVE, actor-id: 349, anchor: furnace-stand, route-profile: floor, timeout-ticks: 260}
-          face-fire: {type: LOOK_AT_ANCHOR, actor-id: 349, anchor: furnace-fire}
-          heat: {type: WAIT, ticks: 38}
-          flame: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 18}
-          hot: {type: EQUIP, actor-id: 349, material: MAGMA_BLOCK}
+          face-fire: {type: LOOK_AT_POINT, actor-id: 349, anchor: furnace-fire}
+          yar-fire: {type: LOOK_AT_POINT, actor-id: 362, anchor: assistant-fire}
+          fuel: {type: EQUIP, actor-id: 362, material: COAL}
+          feed: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: furnace-fire, contact-offset: '0,0,0'}
+          free-hand: {type: EQUIP, actor-id: 349, material: AIR}
+          charge: {type: BLOCK_DISPLAY, key: edgar-blade, anchor: furnace-fire, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.045,-0.06,0.03', scale: '0.15,0.13,0.24', interpolation-ticks: 3}
+          stoke: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 12, contact-ticks: 3, feedback-anchor: assistant-fire, contact-offset: '0,0,0', sound: BLOCK_FURNACE_FIRE_CRACKLE, sound-volume: 0.28, sound-pitch: 0.92, particle: SMALL_FLAME, particle-count: 3}
+          incandescence: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 5}
+          heat: {type: WAIT, ticks: 16}
+          hot: {type: BLOCK_DISPLAY, key: edgar-blade, anchor: furnace-fire, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.09,-0.04,0.04', scale: '0.17,0.14,0.26', interpolation-ticks: 5}
+          flame: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 4}
+          yar-hands: {type: EQUIP, actor-id: 362, material: AIR}
+          yar-watch: {type: LOOK_AT_ACTOR, actor-id: 362, target-actor-id: 349}
+          open-tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
+          reach-fire: {type: WAIT, ticks: 7}
+          fire-upper: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: furnace-fire, material: POLISHED_DEEPSLATE, origin: BOTTOM_CENTER, offset: '-0.55,0.423,0.157', scale: '0.037,0.038,1.035', rotation-y-degrees: 111, interpolation-ticks: 4}
+          fire-lower: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: furnace-fire, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.55,0.404,0.157', scale: '0.037,0.038,1.035', rotation-y-degrees: 98, interpolation-ticks: 4}
+          fire-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: furnace-fire, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.55,0.382,0.157', scale: '0.083,0.089,0.083', interpolation-ticks: 4}
+          extend: {type: WAIT, ticks: 4}
+          take-heat: {type: PROP_POSE, prefix: tongs-, ticks: 7, pivot: '-1.04,0.40,0.30', roll: -21}
+          grasp: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: furnace-fire, contact-offset: '0,0,0', sound: BLOCK_CHAIN_HIT, sound-volume: 0.28, sound-pitch: 0.9}
+          draw-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, follow-actor-id: 349, material: POLISHED_DEEPSLATE, origin: CENTER, follow-offset: '-0.1523,0.9835,0.3207', scale: '0.038,0.041,0.5183', rotation-y-degrees: 41.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          draw-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, follow-actor-id: 349, material: IRON_BLOCK, origin: CENTER, follow-offset: '-0.1477,0.9835,0.3143', scale: '0.038,0.041,0.5183', rotation-y-degrees: 66.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          draw-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, follow-actor-id: 349, material: CUT_COPPER, origin: CENTER, follow-offset: '-0.15,0.9835,0.3175', scale: '0.086,0.091,0.086', rotation-y-degrees: 66.61, interpolation-ticks: 3}
+          draw-hot: {type: BLOCK_DISPLAY, key: edgar-blade, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.07,0.987,0.476', scale: '0.16,0.12,0.28', interpolation-ticks: 3, rotation-y-degrees: 55}
+          lift: {type: WAIT, ticks: 10}
           call-doran: {type: SPEECH, actor-id: 358, text: "Молот готов. Веди металл, мастер."}
-          doran-stage: {type: MOVE, actor-id: 358, anchor: master-assistant-stand, route-profile: floor, timeout-ticks: 300}
-          edgar-stage: {type: MOVE, actor-id: 349, anchor: master-anvil-stand, route-profile: floor, timeout-ticks: 260}
+          to-anvil: {type: MOVE_GROUP, actor-ids: ['349', '358'], anchors: [master-anvil-stand, master-assistant-stand], route-profile: floor, timeout-ticks: 300}
           face-work: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
           doran-face-work: {type: LOOK_AT_SURFACE, actor-id: 358, surface: master-work-surface}
-          clear-hand: {type: EQUIP, actor-id: 349, material: AIR}
-          place-hot: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, scale: "0.22,0.15,0.32"}
+          align: {type: WAIT, ticks: 10}
+          seat-jaw-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1736,-0.036,-0.3733', scale: '0.038,0.041,0.8757', rotation-y-degrees: 17.19, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -11.04}
+          seat-jaw-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1664,-0.036,-0.3767', scale: '0.038,0.041,0.8757', rotation-y-degrees: 31.58, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -11.04}
+          seat-jaw-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.17,-0.036,-0.375', scale: '0.086,0.091,0.086', rotation-y-degrees: 31.58, interpolation-ticks: 6, surface: master-work-surface}
+          place-hot: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, scale: '0.22,0.15,0.32', interpolation-ticks: 6}
+          release: {type: WAIT, ticks: 6}
+          long-jaw-away: {type: REMOVE_DISPLAY, key: tongs-upper}
+          short-jaw-away: {type: REMOVE_DISPLAY, key: tongs-lower}
+          hinge-away: {type: REMOVE_DISPLAY, key: tongs-hinge}
           doran-tool: {type: EQUIP, actor-id: 358, material: MACE}
-          rough: {type: SWING, actor-id: 358, repetitions: 6, period-ticks: 12, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.34, sound-pitch: 0.82}
+          rough: {type: SWING, actor-id: 358, repetitions: 6, period-ticks: 12, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.34, sound-pitch: 0.82, contact-ticks: 3, contact-offset: '-0.05,0.12,0.03'}
           rough-shape: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: "0.01,0,-0.04", scale: "0.17,0.09,0.58", rotation-y-degrees: -12, interpolation-ticks: 8}
+          hold-blank: {type: WAIT, ticks: 9}
           edgar-tool: {type: EQUIP, actor-id: 349, material: MACE}
-          fine: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 9, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.38, sound-pitch: 1.26}
-          blade-shape: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.017,0.01,-0.08", scale: "0.12,0.055,0.72", rotation-y-degrees: -12, interpolation-ticks: 10}
-          forge-guard: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 9, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 1, sound-volume: 0.36, sound-pitch: 1.38}
+          fine: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 9, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.38, sound-pitch: 1.26, contact-ticks: 3, contact-offset: '0.045,0.09,-0.16'}
+          blade-shape: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.017,0.01,-0.08', scale: '0.12,0.055,0.72', rotation-y-degrees: -12, interpolation-ticks: 10}
+          let-settle: {type: WAIT, ticks: 12}
+          pass-guard: {type: EQUIP, actor-id: 358, material: COPPER_INGOT}
+          carry-hot: {type: EQUIP, actor-id: 349, material: SHEARS}
+          clamp-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1733,-0.036,-0.5027', scale: '0.038,0.041,0.6567', rotation-y-degrees: 24.86, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -14.98}
+          clamp-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1667,-0.036,-0.5073', scale: '0.038,0.041,0.6567', rotation-y-degrees: 44.65, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -14.98}
+          clamp-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.17,-0.036,-0.505', scale: '0.086,0.091,0.086', rotation-y-degrees: 44.65, interpolation-ticks: 6, surface: master-work-surface}
+          close-clamp: {type: WAIT, ticks: 7}
+          fold-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, follow-actor-id: 349, material: POLISHED_DEEPSLATE, origin: CENTER, follow-offset: '-0.1523,0.9835,0.3207', scale: '0.038,0.041,0.5183', rotation-y-degrees: 41.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          fold-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, follow-actor-id: 349, material: IRON_BLOCK, origin: CENTER, follow-offset: '-0.1477,0.9835,0.3143', scale: '0.038,0.041,0.5183', rotation-y-degrees: 66.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          fold-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, follow-actor-id: 349, material: CUT_COPPER, origin: CENTER, follow-offset: '-0.15,0.9835,0.3175', scale: '0.086,0.091,0.086', rotation-y-degrees: 66.61, interpolation-ticks: 3}
+          pick-up: {type: BLOCK_DISPLAY, key: edgar-blade, follow-actor-id: 349, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.286,0.998,0.627', scale: '0.12,0.055,0.72', interpolation-ticks: 3, rotation-y-degrees: 55}
+          check-tongs: {type: WAIT, ticks: 8}
+          quench: {type: MOVE, actor-id: 349, anchor: quench-stand, route-profile: floor, timeout-ticks: 260}
+          face-water: {type: LOOK_AT_POINT, actor-id: 349, anchor: quench-cauldron}
+          aim: {type: WAIT, ticks: 8}
+          place-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.7116,0.0885,-0.4068', scale: '0.038,0.041,0.7792', rotation-y-degrees: 57.71, interpolation-ticks: 5, rotation-x-degrees: -16.36}
+          place-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.7084,0.0885,-0.4142', scale: '0.038,0.041,0.7792', rotation-y-degrees: 74.35, interpolation-ticks: 5, rotation-x-degrees: -16.36}
+          place-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.71,0.0885,-0.4105', scale: '0.086,0.091,0.086', rotation-y-degrees: 74.35, interpolation-ticks: 5}
+          rim: {type: BLOCK_DISPLAY, key: edgar-blade, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.16,0.18,-0.04', scale: '0.12,0.055,0.72', rotation-y-degrees: 45, interpolation-ticks: 5}
+          hover: {type: WAIT, ticks: 7}
+          submerge-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.681,0.109,-0.4088', scale: '0.038,0.041,0.843', rotation-y-degrees: 60.42, interpolation-ticks: 8, rotation-x-degrees: -18.06}
+          submerge-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.678,0.109,-0.4162', scale: '0.038,0.041,0.843', rotation-y-degrees: 75.89, interpolation-ticks: 8, rotation-x-degrees: -18.06}
+          submerge-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.6795,0.109,-0.4125', scale: '0.086,0.091,0.086', rotation-y-degrees: 75.89, interpolation-ticks: 8}
+          dip: {type: PROP_POSE, prefix: edgar-blade, ticks: 8, offset: '-0.045,-0.20,-0.05', pivot: '-0.16,0.18,-0.04', pitch: 50, roll: -27}
+          splash: {type: PARTICLE, anchor: quench-cauldron, particle: SPLASH, count: 6}
+          hiss: {type: SOUND, anchor: quench-cauldron, sound: BLOCK_FIRE_EXTINGUISH, volume: 0.48, pitch: 0.88}
+          steam: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 7}
+          temper: {type: WAIT, ticks: 9}
+          residual-steam: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 3}
+          stop-hissing: {type: WAIT, ticks: 6}
+          raise-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, anchor: quench-cauldron, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.7116,0.109,-0.4068', scale: '0.038,0.041,0.7918', rotation-y-degrees: 57.71, interpolation-ticks: 10, rotation-x-degrees: -19.32}
+          raise-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, anchor: quench-cauldron, material: IRON_BLOCK, origin: CENTER, offset: '-0.7084,0.109,-0.4142', scale: '0.038,0.041,0.7918', rotation-y-degrees: 74.35, interpolation-ticks: 10, rotation-x-degrees: -19.32}
+          raise-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.71,0.109,-0.4105', scale: '0.086,0.091,0.086', rotation-y-degrees: 74.35, interpolation-ticks: 10}
+          lift-blade: {type: PROP_POSE, prefix: edgar-blade, ticks: 10, offset: '0,0.045,0', pivot: '-0.16,0.18,-0.04', pitch: 13, roll: -9}
+          drain: {type: BLOCK_DISPLAY, key: edgar-blade, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.16,0.21,-0.04', scale: '0.12,0.055,0.72', rotation-y-degrees: 45, interpolation-ticks: 5}
+          drips: {type: PARTICLE, anchor: quench-cauldron, particle: FALLING_WATER, count: 3}
+          drip-pause: {type: WAIT, ticks: 10}
+          return-tool-jaw-a: {type: BLOCK_DISPLAY, key: tongs-upper, follow-actor-id: 349, material: POLISHED_DEEPSLATE, origin: CENTER, follow-offset: '-0.1523,0.9835,0.3207', scale: '0.038,0.041,0.5183', rotation-y-degrees: 41.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          return-tool-jaw-b: {type: BLOCK_DISPLAY, key: tongs-lower, follow-actor-id: 349, material: IRON_BLOCK, origin: CENTER, follow-offset: '-0.1477,0.9835,0.3143', scale: '0.038,0.041,0.5183', rotation-y-degrees: 66.61, interpolation-ticks: 3, rotation-x-degrees: -10.26}
+          return-tool-pivot: {type: BLOCK_DISPLAY, key: tongs-hinge, follow-actor-id: 349, material: CUT_COPPER, origin: CENTER, follow-offset: '-0.15,0.9835,0.3175', scale: '0.086,0.091,0.086', rotation-y-degrees: 66.61, interpolation-ticks: 3}
+          carry-cold: {type: BLOCK_DISPLAY, key: edgar-blade, follow-actor-id: 349, material: IRON_BLOCK, origin: BOTTOM_CENTER, follow-offset: '0.286,0.998,0.627', scale: '0.12,0.055,0.72', interpolation-ticks: 3, rotation-y-degrees: 55}
+          return: {type: MOVE, actor-id: 349, anchor: master-anvil-stand, route-profile: floor, timeout-ticks: 260}
+          square: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
+          settle: {type: WAIT, ticks: 8}
+          land-upper: {type: BLOCK_DISPLAY, key: tongs-upper, material: POLISHED_DEEPSLATE, origin: CENTER, offset: '-0.1733,-0.036,-0.5027', scale: '0.038,0.041,0.6567', rotation-y-degrees: 24.86, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -14.98}
+          land-lower: {type: BLOCK_DISPLAY, key: tongs-lower, material: IRON_BLOCK, origin: CENTER, offset: '-0.1667,-0.036,-0.5073', scale: '0.038,0.041,0.6567', rotation-y-degrees: 44.65, interpolation-ticks: 6, surface: master-work-surface, rotation-x-degrees: -14.98}
+          land-hinge: {type: BLOCK_DISPLAY, key: tongs-hinge, material: CUT_COPPER, origin: CENTER, offset: '-0.17,-0.036,-0.505', scale: '0.086,0.091,0.086', rotation-y-degrees: 44.65, interpolation-ticks: 6, surface: master-work-surface}
+          reseat: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.017,0.01,-0.08', scale: '0.12,0.055,0.72', rotation-y-degrees: -12, interpolation-ticks: 10}
+          place-cold: {type: WAIT, ticks: 10}
+          quench-long-jaw-away: {type: REMOVE_DISPLAY, key: tongs-upper}
+          quench-short-jaw-away: {type: REMOVE_DISPLAY, key: tongs-lower}
+          quench-hinge-away: {type: REMOVE_DISPLAY, key: tongs-hinge}
+          refit-tool: {type: EQUIP, actor-id: 349, material: MACE}
+          forge-guard: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 9, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 1, sound-volume: 0.36, sound-pitch: 1.38, contact-ticks: 3, contact-offset: '-0.055,0.06,0.25'}
           guard: {type: BLOCK_DISPLAY, key: edgar-guard, surface: master-work-surface, material: COPPER_BLOCK, origin: BOTTOM_CENTER, offset: "-0.052,0.012,0.25", scale: "0.36,0.065,0.065", rotation-y-degrees: -12, interpolation-ticks: 6}
-          forge-grip: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 10, feedback-surface: master-work-surface, particle: CRIT, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.32, sound-pitch: 1.12}
+          guard-seat: {type: WAIT, ticks: 8}
+          doran-refit: {type: EQUIP, actor-id: 358, material: MACE}
+          forge-grip: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 10, feedback-surface: master-work-surface, particle: CRIT, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.32, sound-pitch: 1.12, contact-ticks: 3, contact-offset: '-0.08,0.06,0.35'}
           grip: {type: BLOCK_DISPLAY, key: edgar-grip, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: "-0.079,0.012,0.38", scale: "0.075,0.07,0.22", rotation-y-degrees: -12, interpolation-ticks: 6}
+          seat-grip: {type: WAIT, ticks: 8}
           pommel: {type: BLOCK_DISPLAY, key: edgar-pommel, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.108,0.012,0.52", scale: "0.14,0.08,0.075", rotation-y-degrees: -12, interpolation-ticks: 6}
-          doran-finish: {type: SWING, actor-id: 358, repetitions: 4, period-ticks: 14, feedback-surface: master-work-surface, particle: CRIT, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.44, sound-pitch: 0.92}
-          bloom: {type: PARTICLE, anchor: master-anvil, particle: ELECTRIC_SPARK, count: 24}
-          ring: {type: SOUND, anchor: master-anvil, sound: BLOCK_ANVIL_USE, volume: 0.62, pitch: 1.42}
+          align-cap: {type: WAIT, ticks: 8}
+          doran-finish: {type: SWING, actor-id: 358, repetitions: 4, period-ticks: 14, feedback-surface: master-work-surface, particle: CRIT, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.44, sound-pitch: 0.92, contact-ticks: 3, contact-offset: '-0.10,0.075,0.49'}
+          bloom: {type: PARTICLE, anchor: master-anvil, particle: ELECTRIC_SPARK, count: 6}
+          ring: {type: SOUND, anchor: master-anvil, sound: BLOCK_ANVIL_USE, volume: 0.32, pitch: 1.42}
+          lay-hammer: {type: EQUIP, actor-id: 349, material: AIR}
+          cool: {type: WAIT, ticks: 12}
+          raise-sword: {type: PROP_POSE, prefix: edgar-, ticks: 9, offset: '-0.06,0.25,-0.15', pitch: 26}
+          show-sword: {type: PROP_POSE, prefix: edgar-, ticks: 10, offset: '-0.09,0.54,-0.29', pitch: 62, yaw: -8}
           inspect: {type: WAIT, ticks: 28}
           collect-blade: {type: REMOVE_DISPLAY, key: edgar-blade}
           collect-guard: {type: REMOVE_DISPLAY, key: edgar-guard}
           collect-grip: {type: REMOVE_DISPLAY, key: edgar-grip}
           collect-pommel: {type: REMOVE_DISPLAY, key: edgar-pommel}
-          carry-hot: {type: EQUIP, actor-id: 349, material: IRON_SWORD}
-          quench: {type: MOVE, actor-id: 349, anchor: quench-stand, route-profile: floor, timeout-ticks: 260}
-          face-water: {type: LOOK_AT_ANCHOR, actor-id: 349, anchor: quench-cauldron}
-          steam: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 28}
-          splash: {type: PARTICLE, anchor: quench-cauldron, particle: SPLASH, count: 18}
-          hiss: {type: SOUND, anchor: quench-cauldron, sound: BLOCK_FIRE_EXTINGUISH, volume: 0.68, pitch: 0.88}
           result: {type: EQUIP, actor-id: 349, material: IRON_SWORD}
-          return: {type: MOVE, actor-id: 349, anchor: master-anvil-stand, route-profile: floor, timeout-ticks: 260}
           present: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 12}
           verdict: {type: SPEECH, actor-id: 349, text: "Вот теперь клинок переживёт хозяина. Запомни этот звон."}
+          salute: {type: WAIT, ticks: 24}
       ledger-orders:
         actor-ids: ["350"]
         initial-delay-seconds: 12
         cooldown-min-seconds: 40
         cooldown-max-seconds: 65
-        step-ids: [desk, paper, write, page, line, rest]
+        step-ids: [desk, paper, take-book, hold, board, pages, parchment, spine, cover, thumb, page, unfold, lay-open, pen, find-line, write, order, dip-pen, sign, signature, dry, stamp, raise-stamp, seal, wax, check-order, free-pen, close, shut, clap, read-back, pack-cover, pack-wax, pack-order, pack-signature, pack-page, pack-pages, pack-board, pack-spine, file, call-savva, line, rest]
         steps:
-          desk: {type: LOOK_AT_ANCHOR, actor-id: 350, anchor: ledger-desk}
-          paper: {type: EQUIP, actor-id: 350, material: PAPER}
-          write: {type: SWING, actor-id: 350, repetitions: 3, period-ticks: 13}
+          desk: {type: LOOK_AT_POINT, actor-id: 350, anchor: ledger-desk}
+          paper: {type: EQUIP, actor-id: 350, material: BOOK}
+          take-book: {type: WAIT, ticks: 10}
+          hold: {type: EQUIP, actor-id: 350, material: AIR}
+          board: {type: BLOCK_DISPLAY, key: mila-board, anchor: ledger-desk, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.154,0,0', scale: '0.317,0.036,0.41', interpolation-ticks: 4}
+          pages: {type: BLOCK_DISPLAY, key: mila-pages, anchor: ledger-desk, material: BIRCH_PLANKS, origin: BOTTOM_CENTER, offset: '0.154,0.036,0', scale: '0.303,0.04,0.394', interpolation-ticks: 4}
+          parchment: {type: BLOCK_DISPLAY, key: mila-page, anchor: ledger-desk, material: SMOOTH_QUARTZ, origin: BOTTOM_CENTER, offset: '0.154,0.076,0', scale: '0.30,0.009,0.39', interpolation-ticks: 4}
+          spine: {type: BLOCK_DISPLAY, key: mila-spine, anchor: ledger-desk, material: BROWN_TERRACOTTA, origin: BOTTOM_CENTER, offset: '-0.008,0,0', scale: '0.034,0.11,0.415', interpolation-ticks: 4}
+          cover: {type: BLOCK_DISPLAY, key: mila-cover, anchor: ledger-desk, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.154,0.096,0', scale: '0.317,0.026,0.41', interpolation-ticks: 4}
+          thumb: {type: WAIT, ticks: 7}
           page: {type: SOUND, anchor: ledger-desk, sound: ITEM_BOOK_PAGE_TURN, volume: 0.34, pitch: 1.08}
+          unfold: {type: PROP_POSE, prefix: mila-cover, ticks: 7, pivot: '0,0.096,0', roll: 74}
+          lay-open: {type: PROP_POSE, prefix: mila-cover, ticks: 9, pivot: '0,0.096,0', roll: 168}
+          pen: {type: EQUIP, actor-id: 350, material: FEATHER}
+          find-line: {type: WAIT, ticks: 12}
+          write: {type: SWING, actor-id: 350, repetitions: 2, period-ticks: 9, contact-ticks: 3, feedback-anchor: ledger-desk, contact-offset: '0.16,0.085,-0.11', sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.28, sound-pitch: 1.55}
+          order: {type: BLOCK_DISPLAY, key: mila-order, anchor: ledger-desk, material: BLACK_TERRACOTTA, origin: BOTTOM_CENTER, offset: '0.155,0.085,-0.11', scale: '0.22,0.005,0.016', interpolation-ticks: 4}
+          dip-pen: {type: WAIT, ticks: 9}
+          sign: {type: SWING, actor-id: 350, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: ledger-desk, contact-offset: '0.12,0.085,-0.026', sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.28, sound-pitch: 1.36}
+          signature: {type: BLOCK_DISPLAY, key: mila-signature, anchor: ledger-desk, material: BLACK_TERRACOTTA, origin: BOTTOM_CENTER, offset: '0.119,0.085,-0.026', scale: '0.15,0.005,0.015', interpolation-ticks: 4}
+          dry: {type: WAIT, ticks: 12}
+          stamp: {type: EQUIP, actor-id: 350, material: BRICK}
+          raise-stamp: {type: WAIT, ticks: 8}
+          seal: {type: SWING, actor-id: 350, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: ledger-desk, contact-offset: '0.21,0.09,0.10', sound: BLOCK_WOOD_HIT, sound-volume: 0.28, sound-pitch: 0.88}
+          wax: {type: BLOCK_DISPLAY, key: mila-wax, anchor: ledger-desk, material: RED_CONCRETE, origin: BOTTOM_CENTER, offset: '0.21,0.085,0.10', scale: '0.069,0.009,0.069', interpolation-ticks: 4}
+          check-order: {type: WAIT, ticks: 18}
+          free-pen: {type: EQUIP, actor-id: 350, material: AIR}
+          close: {type: PROP_POSE, prefix: mila-cover, ticks: 9, pivot: '0,0.096,0', roll: 78}
+          shut: {type: PROP_POSE, prefix: mila-cover, ticks: 7}
+          clap: {type: SOUND, anchor: ledger-desk, sound: ITEM_BOOK_PAGE_TURN, volume: 0.27, pitch: 0.72}
+          read-back: {type: WAIT, ticks: 9}
+          pack-cover: {type: REMOVE_DISPLAY, key: mila-cover}
+          pack-wax: {type: REMOVE_DISPLAY, key: mila-wax}
+          pack-order: {type: REMOVE_DISPLAY, key: mila-order}
+          pack-signature: {type: REMOVE_DISPLAY, key: mila-signature}
+          pack-page: {type: REMOVE_DISPLAY, key: mila-page}
+          pack-pages: {type: REMOVE_DISPLAY, key: mila-pages}
+          pack-board: {type: REMOVE_DISPLAY, key: mila-board}
+          pack-spine: {type: REMOVE_DISPLAY, key: mila-spine}
+          file: {type: EQUIP, actor-id: 350, material: WRITTEN_BOOK}
+          call-savva: {type: LOOK_AT_ACTOR, actor-id: 350, target-actor-id: 351}
           line: {type: SPEECH, actor-id: 350, text: "Заказ записан. Савва, следующую партию — к Яру."}
-          rest: {type: WAIT, ticks: 28}
+          rest: {type: WAIT, ticks: 30}
       apprentice-engraving:
         actor-ids: ["354"]
         initial-delay-seconds: 5
         cooldown-min-seconds: 12
         cooldown-max-seconds: 20
-        step-ids: [stock, face-stock, open-stock, reach-stock, take, close-stock, bench, face-anvil, stencil, press-stencil, blank, place-blank, clear-hand, flatten, shape-blank, carve-x, consume-x, x-left, x-right, carve-u, consume-u, u-left, u-right, carve-short-i, consume-short-i, short-i-left, short-i-right, short-i-diagonal, short-i-breve, sparks, ring, inspect, collect-x-left, collect-x-right, collect-u-left, collect-u-right, collect-short-i-left, collect-short-i-right, collect-short-i-diagonal, collect-short-i-breve, result, result-stock, face-result-stock, open-result-stock, store, clear, close-result-stock, line]
+        step-ids: [stock, face-stock, open-stock, reach-stock, take, close-stock, bench, face-anvil, stencil, press-stencil, blank, place-blank, clear-hand, tool, flatten, shape-blank, scribe, align-x, carve-x, consume-x, x-left, x-right, align-u, carve-u, consume-u, u-left, u-right, align-short-i, carve-short-i, consume-short-i, short-i-left, short-i-right, short-i-diagonal, short-i-breve, sparks, ring, clear-tool, settle, lift-letters, read-letters, inspect, turn-letters, read-back, pack-letters, collect-x-left, collect-x-right, collect-u-left, collect-u-right, collect-short-i-left, collect-short-i-right, collect-short-i-diagonal, collect-short-i-breve, result, result-stock, face-result-stock, open-result-stock, store, clear, close-result-stock, line]
         steps:
           stock: {type: MOVE, actor-id: 354, anchor: stock-stand, route-profile: floor, timeout-ticks: 220}
-          face-stock: {type: LOOK_AT_ANCHOR, actor-id: 354, anchor: stock-chest}
+          face-stock: {type: LOOK_AT_POINT, actor-id: 354, anchor: stock-chest}
           open-stock: {type: CONTAINER_LID, actor-id: 354, anchor: stock-chest, state: OPEN}
-          reach-stock: {type: SWING, actor-id: 354, repetitions: 2, period-ticks: 8}
+          reach-stock: {type: SWING, actor-id: 354, repetitions: 2, period-ticks: 8, feedback-anchor: stock-chest, contact-ticks: 3}
           take: {type: EQUIP, actor-id: 354, material: IRON_INGOT}
           close-stock: {type: CONTAINER_LID, actor-id: 354, anchor: stock-chest, state: CLOSE}
           bench: {type: MOVE, actor-id: 354, anchor: apprentice-stand, route-profile: floor, timeout-ticks: 220}
           face-anvil: {type: LOOK_AT_SURFACE, actor-id: 354, surface: apprentice-work-surface}
           stencil: {type: EQUIP, actor-id: 354, material: PAPER}
-          press-stencil: {type: SWING, actor-id: 354, repetitions: 2, period-ticks: 10}
+          press-stencil: {type: SWING, actor-id: 354, repetitions: 2, period-ticks: 10, feedback-anchor: apprentice-anvil, contact-ticks: 3}
           blank: {type: EQUIP, actor-id: 354, material: IRON_INGOT}
           place-blank: {type: BLOCK_DISPLAY, key: luka-blank, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, scale: "0.46,0.11,0.30"}
           clear-hand: {type: EQUIP, actor-id: 354, material: AIR}
-          flatten: {type: SWING, actor-id: 354, repetitions: 6, period-ticks: 10, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.22, sound-pitch: 1.42}
+          tool: {type: EQUIP, actor-id: 354, material: MACE}
+          flatten: {type: SWING, actor-id: 354, repetitions: 6, period-ticks: 10, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.22, sound-pitch: 1.42, contact-ticks: 3, contact-offset: '0,0.07,0'}
           shape-blank: {type: BLOCK_DISPLAY, key: luka-blank, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, scale: "0.64,0.06,0.40", interpolation-ticks: 8}
-          carve-x: {type: SWING, actor-id: 354, repetitions: 5, period-ticks: 8, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.24, sound-pitch: 1.54}
+          scribe: {type: EQUIP, actor-id: 354, material: IRON_PICKAXE}
+          align-x: {type: WAIT, ticks: 8}
+          carve-x: {type: SWING, actor-id: 354, repetitions: 5, period-ticks: 9, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.24, sound-pitch: 1.54, contact-ticks: 3, contact-offset: '-0.235,0.058,0'}
           consume-x: {type: BLOCK_DISPLAY, key: luka-blank, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.10,0,0", scale: "0.43,0.045,0.36", interpolation-ticks: 5}
           x-left: {type: BLOCK_DISPLAY, key: luka-letter-x-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.235,0.012,0", scale: "0.035,0.055,0.245", rotation-y-degrees: 38, interpolation-ticks: 4}
           x-right: {type: BLOCK_DISPLAY, key: luka-letter-x-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.235,0.012,0", scale: "0.035,0.055,0.245", rotation-y-degrees: -38, interpolation-ticks: 4}
-          carve-u: {type: SWING, actor-id: 354, repetitions: 5, period-ticks: 8, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.24, sound-pitch: 1.60}
+          align-u: {type: WAIT, ticks: 6}
+          carve-u: {type: SWING, actor-id: 354, repetitions: 5, period-ticks: 8, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.24, sound-pitch: 1.6, contact-ticks: 3, contact-offset: '-0.02,0.058,0'}
           consume-u: {type: BLOCK_DISPLAY, key: luka-blank, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.22,0,0", scale: "0.20,0.035,0.34", interpolation-ticks: 5}
           u-left: {type: BLOCK_DISPLAY, key: luka-letter-u-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.060,0.012,-0.070", scale: "0.032,0.055,0.185", rotation-y-degrees: 41, interpolation-ticks: 4}
           u-right: {type: BLOCK_DISPLAY, key: luka-letter-u-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.000,0.012,0.020", scale: "0.034,0.055,0.380", rotation-y-degrees: -32, interpolation-ticks: 4}
-          carve-short-i: {type: SWING, actor-id: 354, repetitions: 6, period-ticks: 8, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.25, sound-pitch: 1.66}
+          align-short-i: {type: WAIT, ticks: 6}
+          carve-short-i: {type: SWING, actor-id: 354, repetitions: 6, period-ticks: 9, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.25, sound-pitch: 1.66, contact-ticks: 3, contact-offset: '0.23,0.058,0'}
           consume-short-i: {type: REMOVE_DISPLAY, key: luka-blank}
           short-i-left: {type: BLOCK_DISPLAY, key: luka-letter-short-i-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.165,0.012,0.015", scale: "0.032,0.055,0.235", interpolation-ticks: 4}
           short-i-right: {type: BLOCK_DISPLAY, key: luka-letter-short-i-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.295,0.012,0.015", scale: "0.032,0.055,0.235", interpolation-ticks: 4}
           short-i-diagonal: {type: BLOCK_DISPLAY, key: luka-letter-short-i-diagonal, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.230,0.012,0.015", scale: "0.032,0.055,0.245", rotation-y-degrees: -29, interpolation-ticks: 4}
           short-i-breve: {type: BLOCK_DISPLAY, key: luka-letter-short-i-breve, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.230,0.012,-0.145", scale: "0.105,0.055,0.026", interpolation-ticks: 4}
-          sparks: {type: PARTICLE, anchor: apprentice-anvil, particle: ELECTRIC_SPARK, count: 14}
+          sparks: {type: PARTICLE, anchor: apprentice-anvil, particle: ELECTRIC_SPARK, count: 5}
           ring: {type: SOUND, anchor: apprentice-anvil, sound: BLOCK_ANVIL_USE, volume: 0.34, pitch: 1.35}
-          inspect: {type: WAIT, ticks: 24}
+          clear-tool: {type: EQUIP, actor-id: 354, material: AIR}
+          settle: {type: WAIT, ticks: 10}
+          lift-letters: {type: PROP_POSE, prefix: luka-letter-, ticks: 8, offset: '0.08,0.15,-0.05', pitch: 30, yaw: -9}
+          read-letters: {type: PROP_POSE, prefix: luka-letter-, ticks: 9, offset: '0.20,0.29,-0.10', pitch: 67, yaw: -18}
+          inspect: {type: WAIT, ticks: 38}
+          turn-letters: {type: PROP_POSE, prefix: luka-letter-, ticks: 10, offset: '0.27,0.24,-0.13', pitch: 52, yaw: 2}
+          read-back: {type: WAIT, ticks: 14}
+          pack-letters: {type: PROP_POSE, prefix: luka-letter-, ticks: 8, offset: '0.36,0.13,-0.15', pitch: 22, yaw: -10}
           collect-x-left: {type: REMOVE_DISPLAY, key: luka-letter-x-left}
           collect-x-right: {type: REMOVE_DISPLAY, key: luka-letter-x-right}
           collect-u-left: {type: REMOVE_DISPLAY, key: luka-letter-u-left}
@@ -607,9 +1058,9 @@ scenes:
           collect-short-i-breve: {type: REMOVE_DISPLAY, key: luka-letter-short-i-breve}
           result: {type: EQUIP, actor-id: 354, material: IRON_INGOT}
           result-stock: {type: MOVE, actor-id: 354, anchor: stock-stand, route-profile: floor, timeout-ticks: 220}
-          face-result-stock: {type: LOOK_AT_ANCHOR, actor-id: 354, anchor: stock-chest}
+          face-result-stock: {type: LOOK_AT_POINT, actor-id: 354, anchor: stock-chest}
           open-result-stock: {type: CONTAINER_LID, actor-id: 354, anchor: stock-chest, state: OPEN}
-          store: {type: SWING, actor-id: 354, repetitions: 1, period-ticks: 8}
+          store: {type: SWING, actor-id: 354, repetitions: 1, period-ticks: 8, feedback-anchor: stock-chest, contact-ticks: 3}
           clear: {type: EQUIP, actor-id: 354, material: AIR}
           close-result-stock: {type: CONTAINER_LID, actor-id: 354, anchor: stock-chest, state: CLOSE}
           line: {type: SPEECH, actor-id: 354, text: "Гравировка готова. Буквы ровные — всё как заказывали."}
@@ -618,37 +1069,49 @@ scenes:
         initial-delay-seconds: 34
         cooldown-min-seconds: 26
         cooldown-max-seconds: 44
-        step-ids: [face, blank, clear-hand, tool, flatten, plate, carve-zh, consume-zh, zh-left, zh-mid, zh-right, carve-o, consume-o, o-left, o-right, o-top, o-bottom, carve-p, consume-p, p-left, p-right, p-top, carve-a, consume-a, a-left, a-right, a-bar, finish, inspect, clear-zh-left, clear-zh-mid, clear-zh-right, clear-o-left, clear-o-right, clear-o-top, clear-o-bottom, clear-p-left, clear-p-right, clear-p-top, clear-a-left, clear-a-right, clear-a-bar, result, line]
+        step-ids: [face, blank, clear-hand, tool, flatten, plate, scribe, align-zh, carve-zh, consume-zh, zh-left, zh-mid, zh-right, align-o, carve-o, consume-o, o-left, o-right, o-top, o-bottom, align-p, carve-p, consume-p, p-left, p-right, p-top, align-a, carve-a, consume-a, a-left, a-right, a-bar, finish, clear-tool, settle, lift-letters, read-letters, inspect, turn-letters, read-back, pack-letters, clear-zh-left, clear-zh-mid, clear-zh-right, clear-o-left, clear-o-right, clear-o-top, clear-o-bottom, clear-p-left, clear-p-right, clear-p-top, clear-a-left, clear-a-right, clear-a-bar, result, line]
         steps:
           face: {type: LOOK_AT_SURFACE, actor-id: 354, surface: apprentice-work-surface}
           blank: {type: BLOCK_DISPLAY, key: luka-jopa-plate, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, scale: "0.88,0.085,0.38"}
           clear-hand: {type: EQUIP, actor-id: 354, material: AIR}
           tool: {type: EQUIP, actor-id: 354, material: MACE}
-          flatten: {type: SWING, actor-id: 354, repetitions: 7, period-ticks: 9, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.25, sound-pitch: 1.48}
+          flatten: {type: SWING, actor-id: 354, repetitions: 7, period-ticks: 9, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 3, sound: BLOCK_ANVIL_LAND, sound-every: 2, sound-volume: 0.25, sound-pitch: 1.48, contact-ticks: 3, contact-offset: '0,0.07,0'}
           plate: {type: BLOCK_DISPLAY, key: luka-jopa-plate, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, scale: "0.82,0.035,0.32", interpolation-ticks: 8}
-          carve-zh: {type: SWING, actor-id: 354, repetitions: 4, period-ticks: 7, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.27, sound-pitch: 1.62}
+          scribe: {type: EQUIP, actor-id: 354, material: IRON_PICKAXE}
+          align-zh: {type: WAIT, ticks: 8}
+          carve-zh: {type: SWING, actor-id: 354, repetitions: 4, period-ticks: 9, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.27, sound-pitch: 1.62, contact-ticks: 3, contact-offset: '-0.31,0.058,0'}
           consume-zh: {type: BLOCK_DISPLAY, key: luka-jopa-plate, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.10,0,0", scale: "0.62,0.032,0.30", interpolation-ticks: 6}
           zh-left: {type: BLOCK_DISPLAY, key: luka-jopa-zh-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.315,0.012,0", scale: "0.026,0.055,0.245", rotation-y-degrees: 38, interpolation-ticks: 4}
           zh-mid: {type: BLOCK_DISPLAY, key: luka-jopa-zh-mid, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.315,0.012,0", scale: "0.026,0.055,0.245", interpolation-ticks: 4}
           zh-right: {type: BLOCK_DISPLAY, key: luka-jopa-zh-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.315,0.012,0", scale: "0.026,0.055,0.245", rotation-y-degrees: -38, interpolation-ticks: 4}
-          carve-o: {type: SWING, actor-id: 354, repetitions: 4, period-ticks: 7, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.27, sound-pitch: 1.66}
+          align-o: {type: WAIT, ticks: 6}
+          carve-o: {type: SWING, actor-id: 354, repetitions: 4, period-ticks: 8, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.27, sound-pitch: 1.66, contact-ticks: 3, contact-offset: '-0.09,0.058,0'}
           consume-o: {type: BLOCK_DISPLAY, key: luka-jopa-plate, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.20,0,0", scale: "0.43,0.030,0.28", interpolation-ticks: 6}
           o-left: {type: BLOCK_DISPLAY, key: luka-jopa-o-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.145,0.012,0", scale: "0.025,0.055,0.235", interpolation-ticks: 4}
           o-right: {type: BLOCK_DISPLAY, key: luka-jopa-o-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.035,0.012,0", scale: "0.025,0.055,0.235", interpolation-ticks: 4}
           o-top: {type: BLOCK_DISPLAY, key: luka-jopa-o-top, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.090,0.012,-0.105", scale: "0.135,0.055,0.025", interpolation-ticks: 4}
           o-bottom: {type: BLOCK_DISPLAY, key: luka-jopa-o-bottom, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.090,0.012,0.105", scale: "0.135,0.055,0.025", interpolation-ticks: 4}
-          carve-p: {type: SWING, actor-id: 354, repetitions: 4, period-ticks: 7, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.27, sound-pitch: 1.70}
+          align-p: {type: WAIT, ticks: 6}
+          carve-p: {type: SWING, actor-id: 354, repetitions: 4, period-ticks: 9, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.27, sound-pitch: 1.7, contact-ticks: 3, contact-offset: '0.11,0.058,0'}
           consume-p: {type: BLOCK_DISPLAY, key: luka-jopa-plate, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.31,0,0", scale: "0.21,0.028,0.27", interpolation-ticks: 6}
           p-left: {type: BLOCK_DISPLAY, key: luka-jopa-p-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.055,0.012,0", scale: "0.025,0.055,0.235", interpolation-ticks: 4}
           p-right: {type: BLOCK_DISPLAY, key: luka-jopa-p-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.165,0.012,0", scale: "0.025,0.055,0.235", interpolation-ticks: 4}
           p-top: {type: BLOCK_DISPLAY, key: luka-jopa-p-top, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.110,0.012,-0.105", scale: "0.135,0.055,0.025", interpolation-ticks: 4}
-          carve-a: {type: SWING, actor-id: 354, repetitions: 5, period-ticks: 7, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 5, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.29, sound-pitch: 1.74}
+          align-a: {type: WAIT, ticks: 6}
+          carve-a: {type: SWING, actor-id: 354, repetitions: 5, period-ticks: 8, feedback-surface: apprentice-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.29, sound-pitch: 1.74, contact-ticks: 3, contact-offset: '0.32,0.058,0'}
           consume-a: {type: REMOVE_DISPLAY, key: luka-jopa-plate}
           a-left: {type: BLOCK_DISPLAY, key: luka-jopa-a-left, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.285,0.012,0", scale: "0.027,0.055,0.255", rotation-y-degrees: -17, interpolation-ticks: 4}
           a-right: {type: BLOCK_DISPLAY, key: luka-jopa-a-right, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.355,0.012,0", scale: "0.027,0.055,0.255", rotation-y-degrees: 17, interpolation-ticks: 4}
           a-bar: {type: BLOCK_DISPLAY, key: luka-jopa-a-bar, surface: apprentice-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0.320,0.012,0.025", scale: "0.105,0.055,0.024", interpolation-ticks: 4}
           finish: {type: SOUND, anchor: apprentice-anvil, sound: BLOCK_ANVIL_USE, volume: 0.42, pitch: 1.46}
-          inspect: {type: WAIT, ticks: 30}
+          clear-tool: {type: EQUIP, actor-id: 354, material: AIR}
+          settle: {type: WAIT, ticks: 10}
+          lift-letters: {type: PROP_POSE, prefix: luka-jopa-, ticks: 8, offset: '0.08,0.15,-0.05', pitch: 30, yaw: -9}
+          read-letters: {type: PROP_POSE, prefix: luka-jopa-, ticks: 9, offset: '0.20,0.29,-0.10', pitch: 67, yaw: -18}
+          inspect: {type: WAIT, ticks: 38}
+          turn-letters: {type: PROP_POSE, prefix: luka-jopa-, ticks: 10, offset: '0.27,0.24,-0.13', pitch: 52, yaw: 2}
+          read-back: {type: WAIT, ticks: 14}
+          pack-letters: {type: PROP_POSE, prefix: luka-jopa-, ticks: 8, offset: '0.36,0.13,-0.15', pitch: 22, yaw: -10}
           clear-zh-left: {type: REMOVE_DISPLAY, key: luka-jopa-zh-left}
           clear-zh-mid: {type: REMOVE_DISPLAY, key: luka-jopa-zh-mid}
           clear-zh-right: {type: REMOVE_DISPLAY, key: luka-jopa-zh-right}
@@ -669,21 +1132,28 @@ scenes:
         initial-delay-seconds: 14
         cooldown-min-seconds: 52
         cooldown-max-seconds: 78
-        step-ids: ["waiting-cart", "source", "face-source", "open-source", "take-source", "ore-in-hand", "lift-source", "close-source", "load", "face-load", "load-ore", "loaded-cart", "grip", "take-handles", "push-cart", "push-ore", "outbound-entry", "outbound-turn", "outbound-passage", "park", "park-cart", "park-ore", "park-pause", "unload-side", "face-load-at-stock", "lift-ore", "carry-ore", "carry-load", "stock", "face-stock", "open-stock", "store", "store-pause", "stored-ore", "empty-hand", "close-stock", "clink", "around-cart", "return-grip", "face-return-cart", "turn-cart", "return-cart", "return-passage", "return-turn", "return-entry", "return-load", "rest-cart", "release-handles", "leave-cart", "home"]
+        step-ids: [waiting-cart, source, approach-supply, face-source, open-source, take-source, ore-in-hand, lift-source, close-source, load, face-load, load-ore, grip, over-rail, aim-load, over-cart, pass-rail, loaded-cart, seat-load, wood-knock, take-handles, push-cart, push-ore, outbound-entry, outbound-turn, outbound-passage, park, park-cart, park-ore, park-pause, unload-side, face-load-at-stock, lift-ore, lift-clear, above-rim, carry-load, balance-load, stock, face-stock, open-stock, store, at-bin, align-bin, into-bin, store-pause, stored-ore, empty-hand, close-stock, clink, around-cart, return-grip, face-return-cart, turn-cart, return-cart, return-passage, return-turn, return-entry, return-load, rest-cart, release-handles, leave-cart, home]
         steps:
           waiting-cart: {"type": "ITEM_DISPLAY", "key": "savva-cart", "item-id": "elitecreatures:medieval_market_decoration_v1_cart_2", "context": "GROUND", "scale": "3,3,3", "interpolation-ticks": 3, "anchor": "ore-load-cart"}
           source: {"type": "MOVE", "actor-id": 351, "anchor": "ore-cart-stand", "route-profile": "ore-haul", "timeout-ticks": 240}
-          face-source: {"type": "LOOK_AT_ANCHOR", "actor-id": 351, "anchor": "ore-cart"}
-          open-source: {"type": "CONTAINER_LID", "actor-id": 351, "anchor": "ore-cart", "state": "OPEN"}
-          take-source: {"type": "SWING", "actor-id": 351, "repetitions": 2, "period-ticks": 10}
+          approach-supply: {type: MOVE, actor-id: 351, anchor: stockpile-stand, route-profile: ore-haul, timeout-ticks: 240}
+          face-source: {type: LOOK_AT_POINT, actor-id: 351, anchor: ore-supply}
+          open-source: {type: CONTAINER_LID, actor-id: 351, anchor: ore-supply, state: OPEN}
+          take-source: {type: SWING, actor-id: 351, repetitions: 2, period-ticks: 12, contact-ticks: 3, feedback-anchor: ore-supply, contact-offset: '0,0.36,0'}
           ore-in-hand: {"type": "EQUIP", "actor-id": 351, "material": "RAW_IRON"}
           lift-source: {"type": "WAIT", "ticks": 20}
-          close-source: {"type": "CONTAINER_LID", "actor-id": 351, "anchor": "ore-cart", "state": "CLOSE"}
+          close-source: {type: CONTAINER_LID, actor-id: 351, anchor: ore-supply, state: CLOSE}
           load: {"type": "MOVE", "actor-id": 351, "anchor": "ore-load-stand", "route-profile": "ore-haul", "timeout-ticks": 240}
-          face-load: {"type": "LOOK_AT_ANCHOR", "actor-id": 351, "anchor": "ore-load-cart"}
-          load-ore: {"type": "SWING", "actor-id": 351, "repetitions": 2, "period-ticks": 10}
-          loaded-cart: {"type": "BLOCK_DISPLAY", "key": "savva-ore", "material": "RAW_IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.46,0.28,0.42", "interpolation-ticks": 3, "anchor": "ore-load-cart", "offset": "0,0.0875,0"}
+          face-load: {type: LOOK_AT_POINT, actor-id: 351, anchor: ore-load-cart}
+          load-ore: {type: SWING, actor-id: 351, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: ore-load-cart, contact-offset: '0,0.34,0'}
           grip: {"type": "EQUIP", "actor-id": 351, "material": "AIR"}
+          over-rail: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.35,0.26,0.34', interpolation-ticks: 5, anchor: ore-load-cart, offset: '-0.33,0.44,0'}
+          aim-load: {type: WAIT, ticks: 6}
+          over-cart: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.46,0.28,0.42', interpolation-ticks: 5, anchor: ore-load-cart, offset: '0,0.46,0'}
+          pass-rail: {type: WAIT, ticks: 5}
+          loaded-cart: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.46,0.28,0.42', interpolation-ticks: 6, anchor: ore-load-cart, offset: '0,0.0875,0'}
+          seat-load: {type: WAIT, ticks: 6}
+          wood-knock: {type: SOUND, anchor: ore-load-cart, sound: BLOCK_WOOD_HIT, volume: 0.25, pitch: 0.78}
           take-handles: {"type": "WAIT", "ticks": 20}
           push-cart: {"type": "ITEM_DISPLAY", "key": "savva-cart", "item-id": "elitecreatures:medieval_market_decoration_v1_cart_2", "context": "GROUND", "scale": "3,3,3", "interpolation-ticks": 3, "follow-actor-id": 351, "follow-offset": "0,0.5625,1.0", "yaw-offset-degrees": 180}
           push-ore: {"type": "BLOCK_DISPLAY", "key": "savva-ore", "material": "RAW_IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.46,0.28,0.42", "interpolation-ticks": 3, "follow-actor-id": 351, "follow-offset": "0,0.65,1.0"}
@@ -695,19 +1165,24 @@ scenes:
           park-ore: {"type": "BLOCK_DISPLAY", "key": "savva-ore", "material": "RAW_IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.46,0.28,0.42", "interpolation-ticks": 3, "anchor": "ore-park-cart", "offset": "0,0.0875,0"}
           park-pause: {"type": "WAIT", "ticks": 20}
           unload-side: {"type": "MOVE", "actor-id": 351, "anchor": "ore-unload-side", "route-profile": "ore-haul", "timeout-ticks": 240}
-          face-load-at-stock: {"type": "LOOK_AT_ANCHOR", "actor-id": 351, "anchor": "ore-park-cart"}
-          lift-ore: {"type": "SWING", "actor-id": 351, "repetitions": 2, "period-ticks": 10}
-          carry-ore: {"type": "EQUIP", "actor-id": 351, "material": "RAW_IRON"}
-          carry-load: {"type": "BLOCK_DISPLAY", "key": "savva-ore", "material": "RAW_IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.46,0.28,0.42", "interpolation-ticks": 3, "follow-actor-id": 351, "follow-offset": "0,0.80,0.42"}
-          stock: {"type": "MOVE", "actor-id": 351, "anchor": "stock-stand", "route-profile": "ore-haul", "timeout-ticks": 240}
-          face-stock: {"type": "LOOK_AT_ANCHOR", "actor-id": 351, "anchor": "stock-chest"}
-          open-stock: {"type": "CONTAINER_LID", "actor-id": 351, "anchor": "stock-chest", "state": "OPEN"}
-          store: {"type": "SWING", "actor-id": 351, "repetitions": 2, "period-ticks": 10}
-          store-pause: {"type": "WAIT", "ticks": 20}
+          face-load-at-stock: {type: LOOK_AT_POINT, actor-id: 351, anchor: ore-park-cart}
+          lift-ore: {type: SWING, actor-id: 351, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: ore-park-cart, contact-offset: '0,0.3,0'}
+          lift-clear: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.46,0.28,0.42', interpolation-ticks: 7, anchor: ore-park-cart, offset: '0,0.48,0'}
+          above-rim: {type: WAIT, ticks: 8}
+          carry-load: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.46,0.28,0.42', interpolation-ticks: 5, follow-actor-id: 351, follow-offset: '-0.11,0.92,0.48'}
+          balance-load: {type: WAIT, ticks: 9}
+          stock: {type: MOVE, actor-id: 351, anchor: bin-stand, route-profile: ore-haul, timeout-ticks: 240}
+          face-stock: {type: LOOK_AT_POINT, actor-id: 351, anchor: ore-bin}
+          open-stock: {type: CONTAINER_LID, actor-id: 351, anchor: ore-bin, state: OPEN}
+          store: {type: SWING, actor-id: 351, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: ore-bin, contact-offset: '-0.42,0.10,0'}
+          at-bin: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.35,0.26,0.34', interpolation-ticks: 6, anchor: ore-bin, offset: '-0.54,0.03,0'}
+          align-bin: {type: WAIT, ticks: 6}
+          into-bin: {type: BLOCK_DISPLAY, key: savva-ore, material: RAW_IRON_BLOCK, origin: BOTTOM_CENTER, scale: '0.46,0.28,0.42', interpolation-ticks: 7, anchor: ore-bin, offset: '-0.12,-0.06,0'}
+          store-pause: {type: WAIT, ticks: 8}
           stored-ore: {"type": "REMOVE_DISPLAY", "key": "savva-ore"}
           empty-hand: {"type": "EQUIP", "actor-id": 351, "material": "AIR"}
-          close-stock: {"type": "CONTAINER_LID", "actor-id": 351, "anchor": "stock-chest", "state": "CLOSE"}
-          clink: {"type": "SOUND", "anchor": "stock-chest", "sound": "BLOCK_IRON_PLACE", "volume": 0.38, "pitch": 0.92}
+          close-stock: {type: CONTAINER_LID, actor-id: 351, anchor: ore-bin, state: CLOSE}
+          clink: {type: SOUND, anchor: ore-bin, sound: BLOCK_IRON_PLACE, volume: 0.38, pitch: 0.92}
           around-cart: {"type": "MOVE", "actor-id": 351, "anchor": "ore-return-side", "route-profile": "ore-haul", "timeout-ticks": 240}
           return-grip: {"type": "MOVE", "actor-id": 351, "anchor": "ore-return-grip", "route-profile": "ore-haul", "timeout-ticks": 240}
           face-return-cart: {"type": "LOOK_AT_ANCHOR", "actor-id": 351, "anchor": "ore-park-cart"}
@@ -728,88 +1203,169 @@ scenes:
         cooldown-max-seconds: 86
         yield-anchor: dummy
         yield-range: 2.0
-        step-ids: [stage, face, blade, warmup, settle, combo, breathe, finish, line]
+        step-ids: [stage, face, blade, measure, warmup, reset, backhand, settle, combo, high-guard, shoulder, turn-wrist, return-cut, guard, breathe, redraw, line-up, finish, lower-blade, sheathe, line]
         steps:
           stage: {type: MOVE, actor-id: 355, anchor: dummy-stage, route-profile: floor, timeout-ticks: 220}
-          face: {type: LOOK_AT_ANCHOR, actor-id: 355, anchor: dummy}
+          face: {type: LOOK_AT_POINT, actor-id: 355, anchor: dummy}
           blade: {type: EQUIP, actor-id: 355, material: IRON_SWORD}
-          warmup: {type: SWING, actor-id: 355, repetitions: 8, period-ticks: 13, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.30, sound-pitch: 0.96}
+          measure: {type: WAIT, ticks: 13}
+          warmup: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 15, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.3, sound-pitch: 0.93, contact-ticks: 3, contact-offset: '-0.17,0.23,-0.16'}
+          reset: {type: WAIT, ticks: 12}
+          backhand: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 12, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.3, sound-pitch: 1.04, contact-ticks: 3, contact-offset: '0.13,0.18,-0.21'}
           settle: {type: WAIT, ticks: 24}
-          combo: {type: SWING, actor-id: 355, repetitions: 12, period-ticks: 9, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.08}
+          combo: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 9, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.13, contact-ticks: 3, contact-offset: '0.13,-0.29,-0.16'}
+          high-guard: {type: WAIT, ticks: 10}
+          shoulder: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 11, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.0, contact-ticks: 3, contact-offset: '-0.19,0.28,-0.09'}
+          turn-wrist: {type: WAIT, ticks: 8}
+          return-cut: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 8, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.21, contact-ticks: 3, contact-offset: '-0.1,-0.18,-0.22'}
+          guard: {type: EQUIP, actor-id: 355, material: SHIELD}
           breathe: {type: WAIT, ticks: 18}
-          finish: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 15, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: CRIT, particle-count: 4, particle-every: 1, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.42, sound-pitch: 0.88}
+          redraw: {type: EQUIP, actor-id: 355, material: IRON_SWORD}
+          line-up: {type: WAIT, ticks: 10}
+          finish: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 16, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: CRIT, particle-count: 4, particle-every: 1, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.42, sound-pitch: 0.84, contact-ticks: 3, contact-offset: '-0.07,0.05,-0.18'}
+          lower-blade: {type: WAIT, ticks: 12}
+          sheathe: {type: EQUIP, actor-id: 355, material: AIR}
           line: {type: SPEECH, actor-id: 355, text: "Двадцать четыре. Теперь ещё раз — без лишнего замаха."}
       hammer-rhythm:
         actor-ids: ["358"]
         initial-delay-seconds: 7
         cooldown-min-seconds: 16
         cooldown-max-seconds: 28
-        step-ids: [face, tool, strike, ring, sparks, pause]
+        step-ids: [face, stock, weigh, free, bed, band, bend, tool, set, strike, first-bend, withdraw, straighten, seat, pin, aim-pin, rivet, head, pause, rest-hammer, test, inspect, return, let-go, collect-pin, collect-band, collect-foot, result, pack]
         steps:
-          face: {type: LOOK_AT_ANCHOR, actor-id: 358, anchor: hammer-anvil}
+          face: {type: LOOK_AT_POINT, actor-id: 358, anchor: hammer-anvil}
+          stock: {type: EQUIP, actor-id: 358, material: IRON_INGOT}
+          weigh: {type: WAIT, ticks: 9}
+          free: {type: EQUIP, actor-id: 358, material: AIR}
+          bed: {type: BLOCK_DISPLAY, key: doran-foot, anchor: hammer-anvil, material: POLISHED_DEEPSLATE, origin: BOTTOM_CENTER, offset: '0,0,0', scale: '0.56,0.06,0.28', rotation-y-degrees: 0, interpolation-ticks: 5}
+          band: {type: BLOCK_DISPLAY, key: doran-strap, anchor: hammer-anvil, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.06,0', scale: '0.50,0.05,0.19', rotation-y-degrees: 0, interpolation-ticks: 5}
+          bend: {type: PROP_POSE, prefix: doran-strap, ticks: 9, pivot: '-0.22,0.06,0', roll: 34}
           tool: {type: EQUIP, actor-id: 358, material: MACE}
-          strike: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 12}
-          ring: {type: SOUND, anchor: hammer-anvil, sound: BLOCK_ANVIL_LAND, volume: 0.32, pitch: 0.84}
-          sparks: {type: PARTICLE, anchor: hammer-anvil, particle: ELECTRIC_SPARK, count: 5}
-          pause: {type: WAIT, ticks: 18}
+          set: {type: WAIT, ticks: 9}
+          strike: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 18, contact-ticks: 4, feedback-anchor: hammer-anvil, contact-offset: '0.12,0.33,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 0.74, particle: ELECTRIC_SPARK, particle-count: 3}
+          first-bend: {type: PROP_POSE, prefix: doran-strap, ticks: 4, pivot: '-0.22,0.06,0', roll: 15}
+          withdraw: {type: WAIT, ticks: 10}
+          straighten: {type: SWING, actor-id: 358, repetitions: 2, period-ticks: 16, contact-ticks: 4, feedback-anchor: hammer-anvil, contact-offset: '0.20,0.18,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 0.81, particle: ELECTRIC_SPARK, particle-count: 3}
+          seat: {type: PROP_POSE, prefix: doran-strap, ticks: 4}
+          pin: {type: BLOCK_DISPLAY, key: doran-pin, anchor: hammer-anvil, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.16,0.11,0', scale: '0.066,0.12,0.066', rotation-y-degrees: 0, interpolation-ticks: 5}
+          aim-pin: {type: WAIT, ticks: 16}
+          rivet: {type: SWING, actor-id: 358, repetitions: 2, period-ticks: 14, contact-ticks: 4, feedback-anchor: hammer-anvil, contact-offset: '0.16,0.21,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 1.14, particle: ELECTRIC_SPARK, particle-count: 3}
+          head: {type: BLOCK_DISPLAY, key: doran-pin, anchor: hammer-anvil, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.16,0.11,0', scale: '0.12,0.035,0.12', rotation-y-degrees: 0, interpolation-ticks: 5}
+          pause: {type: WAIT, ticks: 17}
+          rest-hammer: {type: EQUIP, actor-id: 358, material: AIR}
+          test: {type: PROP_POSE, prefix: doran-, ticks: 10, offset: '0.14,0.18,-0.22', pitch: 21, yaw: -17}
+          inspect: {type: WAIT, ticks: 27}
+          return: {type: PROP_POSE, prefix: doran-, ticks: 10}
+          let-go: {type: WAIT, ticks: 9}
+          collect-pin: {type: REMOVE_DISPLAY, key: doran-pin}
+          collect-band: {type: REMOVE_DISPLAY, key: doran-strap}
+          collect-foot: {type: REMOVE_DISPLAY, key: doran-foot}
+          result: {type: EQUIP, actor-id: 358, material: HEAVY_WEIGHTED_PRESSURE_PLATE}
+          pack: {type: WAIT, ticks: 12}
       furnace-check:
         actor-ids: ["362"]
         initial-delay-seconds: 22
         cooldown-min-seconds: 24
         cooldown-max-seconds: 38
-        step-ids: [stock, face-stock, open-stock, reach-stock, ore, close-stock, furnace, face-fire, feed, flame, crackle, heat, hot-billet, draw, casting, face-mould, clear-hand, mould, crucible, molten-cap, raise-crucible, pour, stream-a, fill-start, stream-b, fill-grow, stream-c, fill-full, pour-sound, pour-pause, clear-stream-a, clear-stream-b, clear-stream-c, clear-molten-cap, clear-crucible, cool-smoke, cool-hiss, cool-wait, cooled-casting, break-mould, clear-mould, inspect, collect-casting, cooled-ingot, result-stock, face-result-stock, open-result-stock, store, clear, close-result-stock, line]
+        step-ids: [stock, face-stock, open-stock, reach-stock, ore, close-stock, furnace, face-fire, feed, flame, crackle, heat, hot-billet, draw, casting, face-mould, clear-hand, mould, crucible, molten-cap, handle, raise-crucible, pour, tilt, tip, stream-a, fall-a, stream-b, fall-b, stream-c, pour-sound, fill-start, spread, fill-grow, pool, fill-full, pour-pause, clear-stream-a, last-drop-a, clear-stream-b, last-drop-b, clear-stream-c, right-pot, rest-pot, put-handle-away, clear-molten-cap, clear-crucible, cool-smoke, cool-hiss, cool-wait, cooled-casting, let-cool, extract, break-mould, clear-mould, inspect, collect-casting, cooled-ingot, result-stock, face-result-stock, open-result-stock, store, clear, close-result-stock, line]
         steps:
           stock: {type: MOVE, actor-id: 362, anchor: stock-stand, route-profile: floor, timeout-ticks: 220}
-          face-stock: {type: LOOK_AT_ANCHOR, actor-id: 362, anchor: stock-chest}
+          face-stock: {type: LOOK_AT_POINT, actor-id: 362, anchor: stock-chest}
           open-stock: {type: CONTAINER_LID, actor-id: 362, anchor: stock-chest, state: OPEN}
-          reach-stock: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 10}
+          reach-stock: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 10, feedback-anchor: stock-chest, contact-ticks: 3}
           ore: {type: EQUIP, actor-id: 362, material: RAW_IRON}
           close-stock: {type: CONTAINER_LID, actor-id: 362, anchor: stock-chest, state: CLOSE}
           furnace: {type: MOVE, actor-id: 362, anchor: furnace-stand, route-profile: floor, timeout-ticks: 220}
-          face-fire: {type: LOOK_AT_ANCHOR, actor-id: 362, anchor: furnace-fire}
-          feed: {type: SWING, actor-id: 362, repetitions: 6, period-ticks: 10}
-          flame: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 12}
+          face-fire: {type: LOOK_AT_POINT, actor-id: 362, anchor: furnace-fire}
+          feed: {type: SWING, actor-id: 362, repetitions: 3, period-ticks: 12, feedback-anchor: furnace-fire, contact-ticks: 3, particle: SMALL_FLAME, particle-count: 2}
+          flame: {type: PARTICLE, anchor: furnace-fire, particle: SMALL_FLAME, count: 5}
           crackle: {type: SOUND, anchor: furnace-fire, sound: BLOCK_FURNACE_FIRE_CRACKLE, volume: 0.38, pitch: 0.88}
           heat: {type: WAIT, ticks: 50}
           hot-billet: {type: EQUIP, actor-id: 362, material: MAGMA_BLOCK}
-          draw: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 10}
+          draw: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 10, feedback-anchor: furnace-fire, contact-ticks: 3}
           casting: {type: MOVE, actor-id: 362, anchor: quench-stand, route-profile: floor, timeout-ticks: 180}
-          face-mould: {type: LOOK_AT_ANCHOR, actor-id: 362, anchor: quench-cauldron}
+          face-mould: {type: LOOK_AT_POINT, actor-id: 362, anchor: quench-cauldron}
           clear-hand: {type: EQUIP, actor-id: 362, material: AIR}
-          mould: {type: BLOCK_DISPLAY, key: yar-mould, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: CENTER, offset: "0,0.26,0", scale: "0.52,0.13,0.34", rotation-y-degrees: 8, interpolation-ticks: 6}
-          crucible: {type: BLOCK_DISPLAY, key: yar-crucible, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: CENTER, offset: "-0.44,0.82,-0.03", scale: "0.40,0.24,0.40", rotation-y-degrees: -16, interpolation-ticks: 8}
-          molten-cap: {type: BLOCK_DISPLAY, key: yar-molten-cap, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: "-0.44,0.95,-0.03", scale: "0.31,0.035,0.31", rotation-y-degrees: -16, interpolation-ticks: 6}
-          raise-crucible: {type: WAIT, ticks: 18}
-          pour: {type: SWING, actor-id: 362, repetitions: 3, period-ticks: 9}
-          stream-a: {type: BLOCK_DISPLAY, key: yar-stream-a, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: "-0.25,0.64,-0.01", scale: "0.075,0.32,0.075", rotation-y-degrees: -18, interpolation-ticks: 4}
-          fill-start: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: "0,0.34,0", scale: "0.10,0.055,0.15", rotation-y-degrees: 8, interpolation-ticks: 5}
-          stream-b: {type: BLOCK_DISPLAY, key: yar-stream-b, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: "-0.13,0.51,0", scale: "0.07,0.28,0.07", rotation-y-degrees: -8, interpolation-ticks: 4}
-          fill-grow: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: "0,0.34,0", scale: "0.25,0.06,0.16", rotation-y-degrees: 8, interpolation-ticks: 6}
-          stream-c: {type: BLOCK_DISPLAY, key: yar-stream-c, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: "-0.04,0.43,0.01", scale: "0.065,0.22,0.065", rotation-y-degrees: 5, interpolation-ticks: 4}
-          fill-full: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: "0,0.34,0", scale: "0.40,0.065,0.18", rotation-y-degrees: 8, interpolation-ticks: 7}
+          mould: {type: BLOCK_DISPLAY, key: yar-mould, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: CENTER, offset: '0,0.131,0', scale: '0.80,0.13,0.32', rotation-y-degrees: 0, interpolation-ticks: 6}
+          crucible: {type: BLOCK_DISPLAY, key: yar-crucible, anchor: quench-cauldron, material: POLISHED_BLACKSTONE, origin: CENTER, offset: '-0.27,0.61,0', scale: '0.36,0.24,0.36', rotation-y-degrees: 0, interpolation-ticks: 8}
+          molten-cap: {type: BLOCK_DISPLAY, key: yar-crucible-cap, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: '-0.27,0.737,0', scale: '0.30,0.027,0.30', rotation-y-degrees: 0, interpolation-ticks: 6}
+          handle: {type: BLOCK_DISPLAY, key: yar-crucible-handle, anchor: quench-cauldron, material: CUT_COPPER, origin: CENTER, offset: '-0.52,0.65,-0.11', scale: '0.26,0.06,0.07', rotation-y-degrees: -24, interpolation-ticks: 5}
+          raise-crucible: {type: WAIT, ticks: 12}
+          pour: {type: SWING, actor-id: 362, repetitions: 1, period-ticks: 12, contact-ticks: 3, feedback-anchor: quench-cauldron, contact-offset: '-0.12,0.58,0'}
+          tilt: {type: PROP_POSE, prefix: yar-crucible, ticks: 9, offset: '0.09,0.015,0', pivot: '-0.09,0.73,0', roll: -24}
+          tip: {type: PROP_POSE, prefix: yar-crucible, ticks: 9, offset: '0.09,-0.08,0', pivot: '-0.09,0.73,0', roll: -54}
+          stream-a: {type: BLOCK_DISPLAY, key: yar-stream-a, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: '0,0.573,0', scale: '0.057,0.178,0.057', rotation-y-degrees: 0, interpolation-ticks: 4}
+          fall-a: {type: WAIT, ticks: 2}
+          stream-b: {type: BLOCK_DISPLAY, key: yar-stream-b, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: '0,0.425,0', scale: '0.055,0.164,0.055', rotation-y-degrees: 0, interpolation-ticks: 4}
+          fall-b: {type: WAIT, ticks: 2}
+          stream-c: {type: BLOCK_DISPLAY, key: yar-stream-c, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: CENTER, offset: '0,0.284,0', scale: '0.053,0.16,0.053', rotation-y-degrees: 0, interpolation-ticks: 4}
           pour-sound: {type: SOUND, anchor: quench-cauldron, sound: BLOCK_LAVA_POP, volume: 0.56, pitch: 0.78}
-          pour-pause: {type: WAIT, ticks: 22}
+          fill-start: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.198,0', scale: '0.10,0.055,0.15', rotation-y-degrees: 0, interpolation-ticks: 5}
+          spread: {type: WAIT, ticks: 8}
+          fill-grow: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.198,0', scale: '0.25,0.06,0.16', rotation-y-degrees: 0, interpolation-ticks: 6}
+          pool: {type: WAIT, ticks: 9}
+          fill-full: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.198,0', scale: '0.40,0.065,0.18', rotation-y-degrees: 0, interpolation-ticks: 7}
+          pour-pause: {type: WAIT, ticks: 14}
           clear-stream-a: {type: REMOVE_DISPLAY, key: yar-stream-a}
+          last-drop-a: {type: WAIT, ticks: 2}
           clear-stream-b: {type: REMOVE_DISPLAY, key: yar-stream-b}
+          last-drop-b: {type: WAIT, ticks: 2}
           clear-stream-c: {type: REMOVE_DISPLAY, key: yar-stream-c}
-          clear-molten-cap: {type: REMOVE_DISPLAY, key: yar-molten-cap}
+          right-pot: {type: PROP_POSE, prefix: yar-crucible, ticks: 12, offset: '-0.11,-0.07,-0.12'}
+          rest-pot: {type: WAIT, ticks: 7}
+          put-handle-away: {type: REMOVE_DISPLAY, key: yar-crucible-handle}
+          clear-molten-cap: {type: REMOVE_DISPLAY, key: yar-crucible-cap}
           clear-crucible: {type: REMOVE_DISPLAY, key: yar-crucible}
-          cool-smoke: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 24}
+          cool-smoke: {type: PARTICLE, anchor: quench-cauldron, particle: CLOUD, count: 5}
           cool-hiss: {type: SOUND, anchor: quench-cauldron, sound: BLOCK_FIRE_EXTINGUISH, volume: 0.58, pitch: 0.92}
           cool-wait: {type: WAIT, ticks: 34}
-          cooled-casting: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "0,0.34,0", scale: "0.40,0.065,0.18", rotation-y-degrees: 8, interpolation-ticks: 10}
+          cooled-casting: {type: BLOCK_DISPLAY, key: yar-casting, anchor: quench-cauldron, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.198,0', scale: '0.40,0.065,0.18', rotation-y-degrees: 0, interpolation-ticks: 10}
+          let-cool: {type: WAIT, ticks: 14}
+          extract: {type: PROP_POSE, prefix: yar-casting, ticks: 10, offset: '-0.10,0.14,-0.15', pitch: 9, roll: -5}
           break-mould: {type: SOUND, anchor: quench-cauldron, sound: BLOCK_DEEPSLATE_TILES_BREAK, volume: 0.48, pitch: 0.84}
           clear-mould: {type: REMOVE_DISPLAY, key: yar-mould}
-          cooled-ingot: {type: EQUIP, actor-id: 362, material: IRON_INGOT}
-          inspect: {type: WAIT, ticks: 30}
+          inspect: {type: WAIT, ticks: 24}
           collect-casting: {type: REMOVE_DISPLAY, key: yar-casting}
+          cooled-ingot: {type: EQUIP, actor-id: 362, material: IRON_INGOT}
           result-stock: {type: MOVE, actor-id: 362, anchor: stock-stand, route-profile: floor, timeout-ticks: 220}
-          face-result-stock: {type: LOOK_AT_ANCHOR, actor-id: 362, anchor: stock-chest}
+          face-result-stock: {type: LOOK_AT_POINT, actor-id: 362, anchor: stock-chest}
           open-result-stock: {type: CONTAINER_LID, actor-id: 362, anchor: stock-chest, state: OPEN}
-          store: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 10}
+          store: {type: SWING, actor-id: 362, repetitions: 2, period-ticks: 10, feedback-anchor: stock-chest, contact-ticks: 3}
           clear: {type: EQUIP, actor-id: 362, material: AIR}
           close-result-stock: {type: CONTAINER_LID, actor-id: 362, anchor: stock-chest, state: CLOSE}
           line: {type: SPEECH, actor-id: 362, text: "Остыл ровно. Готовый металл — обратно в запас."}
+      watchdog:
+        actor-ids: ['352']
+        initial-delay-seconds: 19
+        cooldown-min-seconds: 57
+        cooldown-max-seconds: 92
+        yield-anchor: wolf-perch
+        yield-range: 2.8
+        step-ids: [hear-cart, listen, track-savva, follow, watch-dummy, pant, settle]
+        steps:
+          hear-cart: {type: LOOK_AT_POINT, actor-id: 352, anchor: ore-route-turn}
+          listen: {type: WAIT, ticks: 15}
+          track-savva: {type: LOOK_AT_ACTOR, actor-id: 352, target-actor-id: 351}
+          follow: {type: WAIT, ticks: 16}
+          watch-dummy: {type: LOOK_AT_POINT, actor-id: 352, anchor: dummy}
+          pant: {type: SOUND, actor-id: 352, sound: ENTITY_WOLF_PANT, volume: 0.19, pitch: 0.96}
+          settle: {type: WAIT, ticks: 32}
+      loft-cat:
+        actor-ids: ['360']
+        initial-delay-seconds: 32
+        cooldown-min-seconds: 71
+        cooldown-max-seconds: 113
+        yield-anchor: cat-perch
+        yield-range: 2.7
+        step-ids: [watch-drops, wait-for-splash, glance, pause, watch-shelf, purr, blink]
+        steps:
+          watch-drops: {type: LOOK_AT_POINT, actor-id: 360, anchor: quench-cauldron}
+          wait-for-splash: {type: WAIT, ticks: 24}
+          glance: {type: LOOK_AT_POINT, actor-id: 360, anchor: master-anvil}
+          pause: {type: WAIT, ticks: 16}
+          watch-shelf: {type: LOOK_AT_POINT, actor-id: 360, anchor: stock-chest}
+          purr: {type: SOUND, actor-id: 360, sound: ENTITY_CAT_PURR, volume: 0.2, pitch: 1.13}
+          blink: {type: WAIT, ticks: 31}
 
   mount-yard:
     anchor: "60.0,70.0,-128.0"
@@ -1364,24 +1920,31 @@ scenes:
       water-trough: {"near": "57.5,70,-121.5", "material-ids": ["WATER_CAULDRON"], "search-radius": 0, "top-offset": 0.9, "look-target-offset-y": -1.15}
 
 
-  # Jasper has one ambient owner. Dining service and conversations no longer
-  # assign NPC 411; permanent room furniture belongs to origin_brewery_kitchen.
+  # The waiter game can preempt this lease. Both counters are native blocks in origin_brewery_kitchen.
   brewery-kitchen:
-    anchor: "-1.5,70.0,60.5"
-    audience-range: 24.0
+    anchor: "-3.0,71.0,63.3"
+    audience-range: 12.0
     retry-seconds: 8
     max-concurrent-cycles: 1
     actor-ids: ["411"]
     actors:
       411: {home: "-3.5,70.0,62.0,0,20"}
-    anchor-ids: [cooking-pot, ingredient-board]
+    anchor-ids: [cook-stand, cooking-pot, ingredient-board]
     anchors:
-      cooking-pot: "-3.5,71.03,63.5,0"
-      ingredient-board: "-2.5,71.03,63.5,0"
-    prop-surface-ids: [stove]
-    prop-surfaces:
-      stove: {near: "-3.5,70.5,63.5", material-ids: [SMOKER], search-radius: 0, top-offset: 1.03, look-target-offset-y: 0.0}
-    route-profile-ids: []
+      cook-stand: "-2.5,70.0,62.5,-1,22"
+      # Board lip meets the inside edge of the cauldron. Y is the real counter top.
+      cooking-pot: "-3.28,71.0,63.345"
+      ingredient-board: "-2.60,71.0,63.345"
+    route-profile-ids: [counter]
+    route-profiles:
+      counter:
+        floor-y: 70
+        min-block: "-4,61"
+        max-block: "-3,62"
+        snap-radius: 1
+        distance-margin: 0.1
+        path-distance-margin: 0.1
+        speed-modifier: 0.48
     cycle-ids: [tend-pot]
     cycles:
       tend-pot:
@@ -1389,14 +1952,19 @@ scenes:
         initial-delay-seconds: 7
         cooldown-min-seconds: 24
         cooldown-max-seconds: 38
-        step-ids: [look-board, ingredient, prepare, look-pot, add, bowl, stir, simmer, empty-hand]
+        step-ids: [approach, settle, prepare-soup]
         steps:
-          look-board: {type: LOOK_AT_ANCHOR, actor-id: 411, anchor: ingredient-board}
-          ingredient: {type: EQUIP, actor-id: 411, material: CARROT}
-          prepare: {type: SWING, actor-id: 411, repetitions: 3, period-ticks: 18, feedback-anchor: ingredient-board}
-          look-pot: {type: LOOK_AT_SURFACE, actor-id: 411, surface: stove}
-          add: {type: SWING, actor-id: 411, repetitions: 1, period-ticks: 10, feedback-anchor: cooking-pot}
-          bowl: {type: EQUIP, actor-id: 411, material: BOWL}
-          stir: {type: SWING, actor-id: 411, repetitions: 6, period-ticks: 22, feedback-anchor: cooking-pot, particle: CLOUD, particle-count: 1, particle-every: 2}
-          simmer: {type: WAIT, ticks: 40}
-          empty-hand: {type: EQUIP, actor-id: 411, material: AIR}
+          approach: {type: MOVE, actor-id: 411, anchor: cook-stand, route-profile: counter, timeout-ticks: 100}
+          settle: {type: WAIT, ticks: 8}
+          prepare-soup:
+            type: PREPARE_SOUP
+            actor-id: 411
+            uuid: "f4484211-2f1f-4f93-84cc-02b496f518f7"
+            stand: cook-stand
+            board: ingredient-board
+            pot: cooking-pot
+            chop-ticks: 16
+            scrape-ticks: 30
+            change-ticks: 30
+            stir-ticks: 72
+            taste-ticks: 56

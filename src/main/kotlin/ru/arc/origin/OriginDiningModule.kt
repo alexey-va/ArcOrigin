@@ -169,6 +169,7 @@ object OriginDiningModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onBlockInteract(event: PlayerInteractEvent) {
         if (event.hand != EquipmentSlot.HAND || event.action == Action.PHYSICAL) return
+        if (OriginPilloryModule.mugInput(event.player.uniqueId)) return
         if (service?.interactWorkstation(event.player) == true) {
             event.isCancelled = true
             return
@@ -184,6 +185,7 @@ object OriginDiningModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onWorkPlateAttack(event: PrePlayerAttackEntityEvent) {
+        if (OriginPilloryModule.mugInput(event.player.uniqueId)) return
         // An Interaction can be targeted even when Paper reports no native attack.
         if (event.willAttack() && event.isCancelled) return
         if (service?.interactWorkPlate(event.player, event.attacked) == true) event.isCancelled = true
@@ -753,6 +755,13 @@ internal object OriginDiningLayout {
         }
 
     val waiterIds: Set<Int> get() = seats.map(OriginDiningSeat::waiterId).toSet()
+
+    // Include the guests without a meal and honour the current automatic seating plan.
+    fun guestIds(venue: NpcRouteProfile): List<Int> = OriginDiningAmbientLayout.guestSeats.mapNotNull { guest ->
+        val seat = guest.seat
+        guest.npcId.takeIf { venue.floorY == floor(seat.y).toInt() &&
+            NpcRouteCell(floor(seat.x).toInt(), floor(seat.z).toInt()) in venue.bounds }
+    }
 
     fun waitersFor(menu: BreweryTableDialogs.Menu): Set<Int> =
         seats.asSequence()
@@ -1635,6 +1644,7 @@ private class OriginDiningService : AutoCloseable {
     }
 
     fun interact(player: Player, entity: Entity, source: String): Boolean {
+        if (OriginPilloryModule.mugInput(player.uniqueId)) return false
         val managedInteraction = entity is Interaction && (entity.uniqueId in mealEntity || entity.uniqueId in guestMealEntity || entity.uniqueId in waiterHitboxEntity)
         if (managedInteraction) {
             info(
@@ -1970,9 +1980,10 @@ private class OriginDiningService : AutoCloseable {
     }
 
     fun interactNpc(player: Player, npcId: Int, source: String = "citizens-event"): Boolean =
-        waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
+        OriginPilloryModule.mugInput(player.uniqueId) || waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
 
-    fun interactWorkNpc(player: Player, npcId: Int): Boolean = waiterGame.interactWorkNpc(player, npcId)
+    fun interactWorkNpc(player: Player, npcId: Int): Boolean =
+        OriginPilloryModule.mugInput(player.uniqueId) || waiterGame.interactWorkNpc(player, npcId)
 
     fun interactWorkPlate(player: Player, entity: Entity): Boolean =
         guestMealEntity[entity.uniqueId]?.let { waiterGame.interactMeal(player, it.table.id) } == true
@@ -2026,7 +2037,7 @@ private class OriginDiningService : AutoCloseable {
 
     fun interactMountedWaiter(player: Player, entityId: Int) {
         tasks.runLater(0L) {
-            if (!player.isOnline) return@runLater
+            if (!player.isOnline || OriginPilloryModule.mugInput(player.uniqueId)) return@runLater
             val waiterId = OriginDiningLayout.waiterIds.firstOrNull { waiter(it)?.takeIf { npc -> npc.isSpawned }?.entity?.entityId == entityId } ?: return@runLater
             interactWaiter(player, waiterId, "packet-events:mounted")
         }

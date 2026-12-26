@@ -311,9 +311,11 @@ class FairTavernTest : StringSpec({
                         }
                         if (outcome == "miss") {
                             val eye = culprit.eyeLocation
-                            val expected = eye.clone().add(eye.direction.multiply((53.0 - eye.z) / eye.direction.z - .04))
                             verify(exactly = 1) {
-                                world.playSound(match<Location> { it.distanceSquared(expected) < 1e-8 },
+                                world.playSound(match<Location> {
+                                    abs(it.y - 70.17) < 1e-8 && it.z > eye.z &&
+                                        abs((it.x - eye.x) * eye.direction.z - (it.z - eye.z) * eye.direction.x) < 1e-8
+                                },
                                     Sound.BLOCK_DECORATED_POT_SHATTER, any(), any())
                             }
                         }
@@ -327,12 +329,12 @@ class FairTavernTest : StringSpec({
     }
 })
 
-private fun tavernRenderer() = mockk<PaperPacketDisplays> {
+internal fun tavernRenderer() = mockk<PaperPacketDisplays>(relaxUnitFun = true) {
     every { createDetailGroup(any(), any(), any(), null, any()) } returns mockk(relaxed = true)
     every { createAudienceGroup(any()) } returns mockk(relaxed = true)
 }
 
-private fun tavernGuest(id: UUID, pos: Location) = mockk<Player>(relaxed = true) {
+internal fun tavernGuest(id: UUID, pos: Location) = mockk<Player>(relaxed = true) {
     every { uniqueId } returns id
     every { getWorld() } returns pos.world!!
     every { location } answers { pos.clone() }

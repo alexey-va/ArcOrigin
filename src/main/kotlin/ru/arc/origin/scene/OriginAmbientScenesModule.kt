@@ -410,7 +410,9 @@ private class OriginSceneService(
             override fun execute(stepIndex: Int) = executeStep(running, stepIndex)
             override fun cleanup(keepMounted: Boolean) = cleanup(running, keepMounted)
             override fun returnHome(reason: String, immediate: Boolean) {
-                if (immediate) restoreHomePoses(running, keepMounted = false)
+                if (running.cycle.observesOnly) {
+                    if (!immediate) running.execution.completeReturn(reason)
+                } else if (immediate) restoreHomePoses(running, keepMounted = false)
                 else returnHome(running, reason, keepMounted = reason == "complete")
             }
             override fun release(reason: String) = release(running, reason)
@@ -450,6 +452,10 @@ private class OriginSceneService(
 
     private fun available(npc: NPC, scene: OriginSceneDefinition): Boolean {
         if (!npc.isSpawned || npc.entity.world.name != plan.world || routeController.isNavigating(npc)) return false
+        // Check before the approach route, while the registered cook is still at home.
+        if (scene.id == "brewery-kitchen" && scene.cycles.any { cycle ->
+                cycle.steps.any { it is OriginKitchenStep && it.actorId == npc.id && it.uuid != npc.uniqueId }
+            }) return false
         val flags = scene.actors.getValue(npc.id).deniedDenizenFlags
         return flags.none { hasDenizenFlag(npc, it) }
     }
@@ -473,12 +479,17 @@ private class OriginSceneService(
         }
 
         when (val step = running.cycle.steps[index]) {
+            is OriginKitchenStep -> step.play(npc(step.actorId), running.scene, running.resources, running.execution, index) {
+                hasAudience(running.scene)
+            }
             is OriginSceneStep.Move -> move(running, index, step)
             is OriginSceneStep.MoveGroup -> moveGroup(running, index, step)
             is OriginSceneStep.Wait -> later(running, step.ticks) { runStep(running, index + 1) }
             is OriginSceneStep.LookAtAnchor -> {
                 npc(step.actorId)?.takeIf(NPC::isSpawned)?.let { actor ->
-                    running.resources.faceHorizontal(actor, running.scene.anchors.getValue(step.anchor).inWorld(actor.entity.world))
+                    val target = running.scene.anchors.getValue(step.anchor).inWorld(actor.entity.world)
+                    if (step.trackHeight) running.resources.facePoint(actor, target)
+                    else running.resources.faceHorizontal(actor, target)
                 }
                 runStep(running, index + 1)
             }
@@ -504,6 +515,11 @@ private class OriginSceneService(
                 runStep(running, index + 1)
             }
             is OriginSceneStep.Swing -> swing(running, index, step, 0)
+            is OriginSceneStep.PropPose -> {
+                val parts = OriginScenePropContract.poseParts(running.cycle.steps, index, step.prefix, running.cycle.id)
+                for (part in parts) running.resources.poseDisplay(part, step)
+                later(running, step.ticks.toLong()) { runStep(running, index + 1) }
+            }
             is OriginSceneStep.Display -> if (setSceneDisplay(running, step)) runStep(running, index + 1)
             else finish(running, if (step.followActorId != null) "follow-actor-unavailable" else "prop-apply-failed")
             is OriginSceneStep.RemoveDisplay -> {
@@ -735,28 +751,41 @@ private class OriginSceneService(
             step.feedbackSurface != null -> resolveSurfaceLocation(running, step.feedbackSurface)
             else -> stepLocation(running, step.actorId, step.feedbackAnchor)
         }
-        val lookLocation = when {
-            step.feedbackSurface != null -> resolveSurfaceLookLocation(running, step.feedbackSurface)
-            else -> feedbackLocation
+        if (step.feedbackSurface != null && feedbackLocation == null) {
+            finish(running, "strike-surface-missing")
+            return
         }
+        val offset = step.contactOffset
+        feedbackLocation?.add(offset.x, offset.y, offset.z)
+        val lookLocation = if (step.feedbackSurface != null) {
+            feedbackLocation?.clone()?.add(0.0, running.scene.propSurfaces.getValue(step.feedbackSurface).lookTargetOffsetY, 0.0)
+        } else feedbackLocation
         // Citizens or a nearby player may alter the head pose between strikes. The
         // strike target owns the work pose, so reacquire it for every animation beat.
         if (lookLocation != null && (step.feedbackAnchor != null || step.feedbackSurface != null)) {
             actor?.let { running.resources.facePoint(it, lookLocation) }
         }
         (actor?.entity as? LivingEntity)?.swingMainHand()
-        if (step.damageTargetNpcId != null && step.damageAmount > 0.0) {
-            damageNpc(running, actor, step.damageTargetNpcId, step.damageAmount)
+        fun contact() {
+            if (step.contactTicks > 0 && (actor?.isSpawned != true || hasDeniedFlag(running) ||
+                    playerOccupiesYieldZone(running.scene, running.cycle))) {
+                finish(running, "contact-preempted")
+                return
+            }
+            if (step.damageTargetNpcId != null && step.damageAmount > 0.0) {
+                damageNpc(running, actor, step.damageTargetNpcId, step.damageAmount)
+            }
+            val strike = repetition + 1
+            if (step.particle != null && strike % step.particleEvery == 0) {
+                spawnParticle(feedbackLocation, step.particle, step.particleCount, if (step.feedbackAnchor == null && step.feedbackSurface == null) 1.0 else 0.15)
+            }
+            if (step.sound != null && strike % step.soundEvery == 0) {
+                playSound(feedbackLocation, step.sound, step.soundVolume, step.soundPitch)
+            }
+            if (strike >= step.repetitions) runStep(running, index + 1)
+            else later(running, step.periodTicks - step.contactTicks) { swing(running, index, step, strike) }
         }
-        val strike = repetition + 1
-        if (step.particle != null && strike % step.particleEvery == 0) {
-            spawnParticle(feedbackLocation, step.particle, step.particleCount, if (step.feedbackAnchor == null && step.feedbackSurface == null) 1.0 else 0.15)
-        }
-        if (step.sound != null && strike % step.soundEvery == 0) {
-            playSound(feedbackLocation, step.sound, step.soundVolume, step.soundPitch)
-        }
-        if (repetition + 1 >= step.repetitions) runStep(running, index + 1)
-        else later(running, step.periodTicks) { swing(running, index, step, repetition + 1) }
+        if (step.contactTicks == 0L) contact() else later(running, step.contactTicks) { contact() }
     }
 
     private fun resolveSurfaceLocation(running: ActiveOriginSceneCycle, surfaceId: String): Location? {
@@ -1058,6 +1087,7 @@ private class OriginSceneService(
         running.followingDisplayPoses.clear()
         running.followingDisplayRefreshScheduled = false
         running.cycle.actorIds.mapNotNull(::npc).forEach { actor ->
+            if (running.cycle.observesOnly) return@forEach
             try { routeController.stop(actor) } catch (failure: Exception) { failures += failure }
             if (!keepMounted && actor.isSpawned) {
                 try { actor.entity.leaveVehicle() } catch (failure: Exception) { failures += failure }

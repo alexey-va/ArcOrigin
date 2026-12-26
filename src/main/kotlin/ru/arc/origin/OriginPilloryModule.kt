@@ -46,6 +46,7 @@ internal object OriginPilloryModule : PluginModule {
     private var game: OriginPillory? = null
 
     fun flightStatus() = game?.flightStatus() ?: "pillory=inactive"
+    fun mugInput(id: UUID) = game?.fair?.mugInput(id) == true
 
     override fun init() {
         val plugin = ArcOriginPlugin.instance

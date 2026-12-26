@@ -84,7 +84,7 @@ internal sealed interface OriginSceneStep {
         override val actorId: Int? = null
     }
 
-    data class LookAtAnchor(override val actorId: Int, val anchor: String) : OriginSceneStep
+    data class LookAtAnchor(override val actorId: Int, val anchor: String, val trackHeight: Boolean = false) : OriginSceneStep
 
     data class LookAtSurface(override val actorId: Int, val surface: String) : OriginSceneStep
 
@@ -107,7 +107,22 @@ internal sealed interface OriginSceneStep {
         val soundEvery: Int = 1,
         val soundVolume: Float = 0.35f,
         val soundPitch: Float = 1.0f,
+        val contactTicks: Long = 0,
+        val contactOffset: OriginSceneVector = OriginSceneVector.ZERO,
     ) : OriginSceneStep
+
+    /** A rigid, absolute keyframe of the already visible pieces on one work surface. */
+    data class PropPose(
+        val prefix: String,
+        val ticks: Int,
+        val offset: OriginSceneVector,
+        val pivot: OriginSceneVector,
+        val pitch: Float,
+        val roll: Float,
+        val yaw: Float,
+    ) : OriginSceneStep {
+        override val actorId: Int? get() = null
+    }
 
     data class BlockDisplay(
         override val key: String,
@@ -121,6 +136,7 @@ internal sealed interface OriginSceneStep {
         val interpolationTicks: Int,
         override val followActorId: Int? = null,
         val followOffset: OriginSceneVector = OriginSceneVector.ZERO,
+        val rotationXDegrees: Float = 0f,
     ) : Display
 
     data class ItemDisplay(
@@ -180,16 +196,24 @@ internal data class OriginSceneCycle(
     val steps: List<OriginSceneStep>,
     val stepIds: List<String> = steps.indices.map { "step-$it" },
     val maxDurationTicks: Long = defaultMaxDurationTicks(steps),
-)
+) {
+    // Perched observers borrow only the gaze. Even the abort path must leave their seat alone.
+    val observesOnly = steps.all {
+        it is OriginSceneStep.LookAtAnchor || it is OriginSceneStep.LookAtActor ||
+            it is OriginSceneStep.LookAtSurface || it is OriginSceneStep.Sound || it is OriginSceneStep.Wait
+    }
+}
 
 private const val MAX_CYCLE_DURATION_TICKS = 1_728_000L // 24 hours at 20 TPS.
 private const val RETURN_AND_SAFETY_MARGIN_TICKS = 1_200L
 
 private fun authoredAsyncDurationTicks(step: OriginSceneStep): Long = when (step) {
+    is OriginKitchenStep -> step.ticks
     is OriginSceneStep.Move -> step.timeoutTicks
     is OriginSceneStep.MoveGroup -> step.timeoutTicks
     is OriginSceneStep.Wait -> step.ticks
-    is OriginSceneStep.Swing -> (step.repetitions - 1L) * step.periodTicks
+    is OriginSceneStep.Swing -> (step.repetitions - 1L) * step.periodTicks + step.contactTicks
+    is OriginSceneStep.PropPose -> step.ticks.toLong()
     else -> 0L
 }
 
@@ -292,6 +316,7 @@ internal data class OriginSceneDefinition(
                             "$stepContext timeout-ticks must be within 20..1200"
                         }
                     }
+                    is OriginKitchenStep -> step.validate(this)
                     is OriginSceneStep.Wait -> require(step.ticks in 1L..1_200L) {
                         "$stepContext ticks must be within 1..1200"
                     }
@@ -316,6 +341,10 @@ internal data class OriginSceneDefinition(
                     is OriginSceneStep.Swing -> {
                         require(step.repetitions in 1..20) { "$stepContext repetitions must be within 1..20" }
                         require(step.periodTicks in 1L..100L) { "$stepContext period-ticks must be within 1..100" }
+                        require(step.contactTicks in 0L until step.periodTicks) {
+                            "$stepContext contact-ticks must precede the next swing"
+                        }
+                        step.contactOffset.requireBounded("$stepContext contact-offset", 2.0)
                         require(step.feedbackAnchor == null || step.feedbackAnchor in anchors) {
                             "$stepContext references anchor ${step.feedbackAnchor}"
                         }
@@ -354,7 +383,17 @@ internal data class OriginSceneDefinition(
                             require(SoundUtils.getSound(sound) != null) { "$stepContext has unknown sound $sound" }
                         }
                     }
+                    is OriginSceneStep.PropPose -> {
+                        require(step.prefix.isNotBlank() && step.ticks in 1..59) { "$stepContext invalid prop pose" }
+                        step.offset.requireBounded("$stepContext offset", 3.0)
+                        step.pivot.requireBounded("$stepContext pivot", 3.0)
+                        require(listOf(step.pitch, step.roll, step.yaw).all { it in -180f..180f }) {
+                            "$stepContext pose angles must be within -180..180"
+                        }
+                        OriginScenePropContract.poseParts(cycle.steps, index, step.prefix, stepContext)
+                    }
                     is OriginSceneStep.BlockDisplay -> {
+                        require(step.rotationXDegrees in -180f..180f) { "$stepContext invalid local pitch" }
                         require(listOf(step.surface, step.anchor, step.followActorId).count { it != null } == 1) {
                             "$stepContext prop ${step.key} must reference exactly one surface, anchor or follow actor"
                         }
@@ -585,6 +624,7 @@ internal data class OriginScenePlan(
         }
 
         private fun parseStep(source: Config, root: String): OriginSceneStep = when (source.string("$root.type").uppercase(Locale.ROOT)) {
+            "PREPARE_SOUP" -> OriginKitchenStep.parse(source, root)
             "MOVE" -> OriginSceneStep.Move(
                 actorId = source.integer("$root.actor-id"),
                 anchor = source.string("$root.anchor"),
@@ -610,6 +650,7 @@ internal data class OriginScenePlan(
             }
             "WAIT" -> OriginSceneStep.Wait(boundedInteger(source, "$root.ticks", 20, 1..1_200).toLong())
             "LOOK_AT_ANCHOR" -> OriginSceneStep.LookAtAnchor(source.integer("$root.actor-id"), source.string("$root.anchor"))
+            "LOOK_AT_POINT" -> OriginSceneStep.LookAtAnchor(source.integer("$root.actor-id"), source.string("$root.anchor"), trackHeight = true)
             "LOOK_AT_SURFACE" -> OriginSceneStep.LookAtSurface(source.integer("$root.actor-id"), source.string("$root.surface"))
             "LOOK_AT_ACTOR" -> OriginSceneStep.LookAtActor(source.integer("$root.actor-id"), source.integer("$root.target-actor-id"))
             "EQUIP" -> OriginSceneStep.Equip(source.integer("$root.actor-id"), source.string("$root.material"))
@@ -628,6 +669,17 @@ internal data class OriginScenePlan(
                 soundEvery = boundedInteger(source, "$root.sound-every", 1, 1..20),
                 soundVolume = boundedReal(source, "$root.sound-volume", 0.35, 0.0..4.0).toFloat(),
                 soundPitch = boundedReal(source, "$root.sound-pitch", 1.0, 0.5..2.0).toFloat(),
+                contactTicks = boundedInteger(source, "$root.contact-ticks", 0, 0..20).toLong(),
+                contactOffset = vector(source.string("$root.contact-offset", "0,0,0"), "$root.contact-offset"),
+            )
+            "PROP_POSE" -> OriginSceneStep.PropPose(
+                prefix = source.string("$root.prefix"),
+                ticks = boundedInteger(source, "$root.ticks", 6, 1..59),
+                offset = vector(source.string("$root.offset", "0,0,0"), "$root.offset"),
+                pivot = vector(source.string("$root.pivot", "0,0,0"), "$root.pivot"),
+                pitch = boundedReal(source, "$root.pitch", 0.0, -180.0..180.0).toFloat(),
+                roll = boundedReal(source, "$root.roll", 0.0, -180.0..180.0).toFloat(),
+                yaw = boundedReal(source, "$root.yaw", 0.0, -180.0..180.0).toFloat(),
             )
             "BLOCK_DISPLAY" -> {
                 val scale = vector(source.string("$root.scale", "0.5,0.1,0.3"), "$root.scale")
@@ -641,6 +693,7 @@ internal data class OriginScenePlan(
                     offset = vector(source.string("$root.offset", "0,0,0"), "$root.offset"),
                     scale = scale.requirePositive("$root.scale"),
                     rotationYDegrees = boundedReal(source, "$root.rotation-y-degrees", 0.0, -360.0..360.0).toFloat(),
+                    rotationXDegrees = boundedReal(source, "$root.rotation-x-degrees", 0.0, -180.0..180.0).toFloat(),
                     interpolationTicks = boundedInteger(source, "$root.interpolation-ticks", 0, 0..59),
                     followActorId = optionalActorInteger(source, "$root.follow-actor-id", -1),
                     followOffset = vector(source.string("$root.follow-offset", "0,0,0"), "$root.follow-offset"),

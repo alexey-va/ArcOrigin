@@ -20,6 +20,8 @@ internal class OriginCharmsLayout(source: Config) {
     private val min = point(source.string("hall.min"))
     private val max = point(source.string("hall.max"))
     val table = point(source.string("hall.table"))
+    val iris = IrisSettings(source, table)
+    val kaspar = KasparSettings(source, table)
     val bench = OriginCharmsBench(table)
     val scribe = OriginScribeDesk(table)
     val reach = source.real("hall.reach", 3.75).coerceIn(2.0, 4.5)

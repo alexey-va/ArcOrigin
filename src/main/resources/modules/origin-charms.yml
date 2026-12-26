@@ -7,11 +7,38 @@ hall:
   max: '51.25,72.85,-26.02'
   table: '46.85,71.00,-38.18'
   reach: 4.0
+# Upper landing. The edge is the join between two south-facing lecterns.
+kaspar:
+  enabled: true
+  actor: 399
+  uuid: '62049fcc-626d-4551-83c4-e81d824f5822'
+  home: '46,78,-37.42'
+  yaw: -38
+  lectern-edge: '46,78,-38'
+  ledge-y: 1.43
+  pad-z: 0.255
+  duration-ticks: 400
+  arrival-ticks: 24
+  cooldown-ticks: 800
+  range: 10
 timing:
   frame-ticks: 2
   transfer-ticks: 20
   result-ticks: 24
   click-gap-ticks: 4
+# Desk offsets in blocks from hall.table. Iris gives up the lectern on shift admission.
+iris:
+  enabled: true
+  viewer-radius: 10.0
+  duration-ticks: 320
+  cooldown-ticks: 600
+  home-x: -2.95
+  home-z: 0.29
+  home-yaw: -23.0
+  aisle-x: -3.48
+  aisle-z: 1.77
+  stand-x: -4.13
+  stand-z: 1.085
 text:
   hall: '<yellow>Вернись в Палату чар к Ирис'
   busy: '<yellow>Сначала закончи другую смену'
