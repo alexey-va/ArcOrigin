@@ -98,6 +98,8 @@ dependencies {
     testRuntimeOnly("com.mojang:authlib:10.0.77") { isTransitive = false }
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
+    // Paper 26.3 supplies Log4j API 2.26.0 in the test runtime.
+    testRuntimeOnly("org.apache.logging.log4j:log4j-core:2.26.0")
 
     "integrationTestImplementation"(sourceSets.test.get().output)
     "integrationTestImplementation"("ru.ruscrafting.arc:arc-core-integration-testing:2.7.110")
