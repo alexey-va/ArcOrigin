@@ -1,9 +1,12 @@
 package ru.arc.origin.scene
 
 import org.bukkit.Material
+import ru.arc.origin.ArtisanFrame
 import ru.arc.origin.JobPart
 import ru.arc.origin.JobPoint
+import ru.arc.origin.ScribePose
 import ru.arc.origin.offset
+import ru.arc.origin.scribeRestHand
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -51,6 +54,26 @@ internal class OriginKitchenMotion(
         val dz = board.z - feet.z
         val side = grip(.0, pitch).x - feet.x
         return atan2(-dx, dz) + asin(side / hypot(dx, dz))
+    }
+
+    /** The right wrist follows the utensil. Brace the board with the other hand, then cup the spoon
+     * on the way up. Keep fingers on the near corner, clear of the knife while it sweeps the slices. */
+    fun cook(tick: Int, frame: KitchenFrame = frame(tick)): ArtisanFrame {
+        fun ease(a: Int, b: Int) = ((tick - a).toDouble() / (b - a)).coerceIn(.0, 1.0).let { it * it * (3 - 2 * it) }
+        fun mix(a: JobPoint, b: JobPoint, w: Double) = a - (a - b) * w
+        val brace = ease(0, chop) - ease(push, swept)
+        val tasteLift = ease(scoop, sip - 4) - ease(sip + 4, end)
+        val changeHands = ease(swept + change / 2, pickedUp)
+        val blade = frame.parts.first { it.key == "edge" }.at
+        val spoon = frame.parts.first { it.key == "spoon" }.at
+        val focus = mix(blade, spoon, changeHands)
+        val angle = Math.toRadians(frame.yaw)
+        val horizon = feet.offset(-sin(angle), 1.56, cos(angle))
+        val pose = ScribePose(feet, frame.yaw * .64, mix(focus, horizon, tasteLift),
+            right = frame.grip, lean = .08 * brace + .055 * (changeHands - tasteLift),
+            crouch = .037 * brace + .042 * tasteLift)
+        val hand = mix(scribeRestHand(pose, false), board.offset(.32, .276, -.225), brace)
+        return ArtisanFrame(pose.copy(left = mix(hand, spoon.offset(.155, -.139, .069), tasteLift)), frame.parts)
     }
 
     fun frame(tick: Int): KitchenFrame {

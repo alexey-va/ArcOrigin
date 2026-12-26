@@ -23,6 +23,9 @@ import ru.arc.npc.NpcRouteRotation
 import ru.arc.npc.npcRouteYaw
 import ru.arc.npc.smoothNpcRotation
 import ru.arc.origin.ArcOriginPlugin
+import ru.arc.origin.Artisan
+import ru.arc.origin.OriginArtisan
+import ru.arc.origin.jobPoint
 import ru.arc.origin.OriginJobScene
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
@@ -128,12 +131,29 @@ internal class OriginSceneResources(
     private val usingItems = linkedMapOf<Int, LivingEntity>()
 
     private var kitchen: OriginJobScene? = null
+    private var artisan: OriginArtisan? = null
+
+    fun borrow(actor: NPC, role: Artisan): OriginArtisan? {
+        check(artisan == null)
+        if (actor.id != role.id || actor.uniqueId != role.uuid || !actor.isSpawned) return null
+        val at = actor.entity.location
+        val model = OriginArtisan(actor.entity.world, renderer, role, at.jobPoint())
+        artisan = model
+        if (model.start()) return model
+        releaseArtisan()
+        return null
+    }
+
+    fun releaseArtisan() {
+        artisan?.close()
+        artisan = null
+    }
 
     fun kitchen(world: World, frameTicks: Int): OriginJobScene =
         kitchen ?: OriginJobScene(renderer, world, frameTicks).also { kitchen = it }
 
     val displayCount: Int
-        get() = displays.size + items.size + (kitchen?.parts?.size ?: 0)
+        get() = displays.size + items.size + (kitchen?.parts?.size ?: 0) + (artisan?.displayCount ?: 0)
 
     /** Equips the scene item while preserving the first observed hand state. */
     fun equip(actor: NPC, material: Material) {
@@ -507,6 +527,11 @@ internal class OriginSceneResources(
     private fun cleanup(restoreFacing: Boolean, returning: Boolean): List<OriginSceneCleanupFailure> {
         val failures = mutableListOf<OriginSceneCleanupFailure>()
 
+        try {
+            releaseArtisan()
+        } catch (failure: Exception) {
+            failures += OriginSceneCleanupFailure("display", "artisan", failure)
+        }
         try {
             kitchen?.close()
             kitchen = null

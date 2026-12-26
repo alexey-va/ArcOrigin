@@ -172,7 +172,7 @@ scenes:
         corner-smoothing-lead: 0.18
         maximum-step-height: 0.125
 
-    cycle-ids: [horseshoe-quench, master-anvil, master-spear, master-shield, master-horseshoe, master-forging-showcase, ledger-orders, apprentice-engraving, apprentice-engraving-jopa, ore-inspection, blade-practice, hammer-rhythm, furnace-check, watchdog, loft-cat]
+    cycle-ids: [horseshoe-quench, master-rivet, master-anvil, master-spear, master-shield, master-horseshoe, master-forging-showcase, ledger-orders, apprentice-engraving, apprentice-engraving-jopa, ore-inspection, blade-practice, hammer-rhythm, furnace-check, watchdog, loft-cat]
     cycles:
       # Solo silhouettes from scripts/forge_figures.py. Keep the impact groups and pickups when regenerating.
       horseshoe-quench:
@@ -1238,14 +1238,25 @@ scenes:
           lower-blade: {type: WAIT, ticks: 12}
           sheathe: {type: EQUIP, actor-id: 355, material: AIR}
           line: {type: SPEECH, actor-id: 355, text: "Двадцать четыре. Теперь ещё раз — без лишнего замаха."}
+      master-rivet:
+        actor-ids: ["349"]
+        initial-delay-seconds: 4
+        cooldown-min-seconds: 35
+        cooldown-max-seconds: 52
+        step-ids: [face, rivet]
+        steps:
+          face: {type: LOOK_AT_SURFACE, actor-id: 349, surface: master-work-surface}
+          rivet: {type: ARTISAN, actor-id: 349, bench: master-work-surface, through: rivet, range: 18}
       hammer-rhythm:
         actor-ids: ["358"]
         initial-delay-seconds: 7
         cooldown-min-seconds: 16
         cooldown-max-seconds: 28
-        step-ids: [face, stock, weigh, free, bed, band, bend, tool, set, strike, first-bend, withdraw, straighten, seat, pin, aim-pin, rivet, head, pause, rest-hammer, test, inspect, return, let-go, collect-pin, collect-band, collect-foot, result, pack]
+        step-ids: [face, handwork, stock, weigh, free, bed, band, bend, tool, set, strike, first-bend, withdraw, straighten, seat, pin, aim-pin, rivet, head, pause, rest-hammer, test, inspect, return, let-go, collect-pin, collect-band, collect-foot, result, pack]
         steps:
           face: {type: LOOK_AT_POINT, actor-id: 358, anchor: hammer-anvil}
+          # The native sequence below is used only when the close-up cannot start.
+          handwork: {type: ARTISAN, actor-id: 358, bench: hammer-anvil, through: pack, range: 18}
           stock: {type: EQUIP, actor-id: 358, material: IRON_INGOT}
           weigh: {type: WAIT, ticks: 9}
           free: {type: EQUIP, actor-id: 358, material: AIR}
@@ -1393,7 +1404,7 @@ scenes:
       415: {"home": "73.5,68,-104.5,-90,0", "denied-denizen-flags": []}
       422: {"home": "48.5,70.0,-135.5,-90,0", "denied-denizen-flags": []}
       423: {"home": "72.5,70.0,-134.5,-180,0", "denied-denizen-flags": []}
-      369: {"home": "54.6336,70,-119.518,176.14,12.49", "denied-denizen-flags": []}
+      369: {"home": "54.6336,70,-119.518,172.25,24.90", "denied-denizen-flags": []}
       440: {"home": "58.271554682646666,70.0,-134.4177784196765,40.942657,5.549939", "denied-denizen-flags": []}
       461: {"home": "67.5,70,-120.5,180,0", "denied-denizen-flags": []}
       441: {"home": "66.5,70,-141.5,-90,0", "denied-denizen-flags": []}
@@ -1415,7 +1426,7 @@ scenes:
       iney-turn: "51.5,69.0,-100.5"
       bay-turn: "59.5,70,-116.5,0,0"
       yard-center: "58.5,70.0,-130.5"
-      saddler-stand: "54.6336,70,-119.518,176.14,12.49"
+      saddler-stand: "54.6336,70,-119.518,172.25,24.90"
       saddle-rack-stand: "52.5,70,-121.5,180,-2.86"
       helper-hay: "57.5,70,-123.5,90,0"
       helper-barrels: "56.5,70,-134.5,90,0"
@@ -1497,7 +1508,7 @@ scenes:
       caravan-animal-mid: "61.5,70,-134.5,0,0"
       caravan-person-front: "59.5,70,-123.5,0,0"
       caravan-animal-front: "61.5,70,-123.5,0,0"
-      home-369: "54.6336,70,-119.518,176.14,12.49"
+      home-369: "54.6336,70,-119.518,172.25,24.90"
       home-440: "58.271554682646666,70.0,-134.4177784196765,40.942657,5.549939"
       home-441: "66.5,70,-141.5,-90,0"
       home-442: "48.5,70,-142.0,-90,0"
@@ -1666,11 +1677,12 @@ scenes:
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
         cooldown-max-seconds: 9
-        step-ids: ["bench", "tool", "face", "start", "cut-seat", "cut-work", "shape-front", "shape-back", "shape-skirt-left", "shape-skirt-right", "shape-work", "stitch-stitch-left", "stitch-stitch-right", "stitch-horn", "stitch-horn-cap", "stitch-work", "stitch-line", "fit-strap-left", "fit-strap-right", "fit-buckle-left", "fit-buckle-right", "fit-stirrup-l-front", "fit-stirrup-l-back", "fit-stirrup-l-base", "fit-stirrup-r-front", "fit-stirrup-r-back", "fit-stirrup-r-base", "fit-work", "ready", "show", "empty-hand", "carry-seat", "carry-front", "carry-back", "carry-skirt-left", "carry-skirt-right", "carry-stitch-left", "carry-stitch-right", "carry-horn", "carry-horn-cap", "carry-strap-left", "carry-strap-right", "carry-buckle-left", "carry-buckle-right", "carry-stirrup-l-front", "carry-stirrup-l-back", "carry-stirrup-l-base", "carry-stirrup-r-front", "carry-stirrup-r-back", "carry-stirrup-r-base", "rack", "rack-look", "hang-seat", "hang-front", "hang-back", "hang-skirt-left", "hang-skirt-right", "hang-stitch-left", "hang-stitch-right", "hang-horn", "hang-horn-cap", "hang-strap-left", "hang-strap-right", "hang-buckle-left", "hang-buckle-right", "hang-stirrup-l-front", "hang-stirrup-l-back", "hang-stirrup-l-base", "hang-stirrup-r-front", "hang-stirrup-r-back", "hang-stirrup-r-base", "put", "back", "rack-display", "done-seat", "done-front", "done-back", "done-skirt-left", "done-skirt-right", "done-stitch-left", "done-stitch-right", "done-horn", "done-horn-cap", "done-strap-left", "done-strap-right", "done-buckle-left", "done-buckle-right", "done-stirrup-l-front", "done-stirrup-l-back", "done-stirrup-l-base", "done-stirrup-r-front", "done-stirrup-r-back", "done-stirrup-r-base"]
+        step-ids: ["bench", "face", "leatherwork", "tool", "start", "cut-seat", "cut-work", "shape-front", "shape-back", "shape-skirt-left", "shape-skirt-right", "shape-work", "stitch-stitch-left", "stitch-stitch-right", "stitch-horn", "stitch-horn-cap", "stitch-work", "stitch-line", "fit-strap-left", "fit-strap-right", "fit-buckle-left", "fit-buckle-right", "fit-stirrup-l-front", "fit-stirrup-l-back", "fit-stirrup-l-base", "fit-stirrup-r-front", "fit-stirrup-r-back", "fit-stirrup-r-base", "fit-work", "ready", "show", "empty-hand", "carry-seat", "carry-front", "carry-back", "carry-skirt-left", "carry-skirt-right", "carry-stitch-left", "carry-stitch-right", "carry-horn", "carry-horn-cap", "carry-strap-left", "carry-strap-right", "carry-buckle-left", "carry-buckle-right", "carry-stirrup-l-front", "carry-stirrup-l-back", "carry-stirrup-l-base", "carry-stirrup-r-front", "carry-stirrup-r-back", "carry-stirrup-r-base", "rack", "rack-look", "hang-seat", "hang-front", "hang-back", "hang-skirt-left", "hang-skirt-right", "hang-stitch-left", "hang-stitch-right", "hang-horn", "hang-horn-cap", "hang-strap-left", "hang-strap-right", "hang-buckle-left", "hang-buckle-right", "hang-stirrup-l-front", "hang-stirrup-l-back", "hang-stirrup-l-base", "hang-stirrup-r-front", "hang-stirrup-r-back", "hang-stirrup-r-base", "put", "back", "rack-display", "done-seat", "done-front", "done-back", "done-skirt-left", "done-skirt-right", "done-stitch-left", "done-stitch-right", "done-horn", "done-horn-cap", "done-strap-left", "done-strap-right", "done-buckle-left", "done-buckle-right", "done-stirrup-l-front", "done-stirrup-l-back", "done-stirrup-l-base", "done-stirrup-r-front", "done-stirrup-r-back", "done-stirrup-r-base"]
         steps:
           bench: {"type": "MOVE", "actor-id": 369, "anchor": "saddler-stand", "route-profile": "yard", "timeout-ticks": 500}
-          tool: {"type": "EQUIP", "actor-id": 369, "material": "SHEARS"}
           face: {"type": "LOOK_AT_SURFACE", "actor-id": 369, "surface": "saddler-bench"}
+          leatherwork: {type: ARTISAN, actor-id: 369, bench: saddler-bench, through: empty-hand, range: 18}
+          tool: {"type": "EQUIP", "actor-id": 369, "material": "SHEARS"}
           start: {"type": "SPEECH", "actor-id": 369, "text": "Сначала кожа и основа. Хорошее седло не должно натирать."}
           cut-seat: {"type": "BLOCK_DISPLAY", "key": "saddle-seat", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "offset": "0.0000,0.1000,0.0000", "scale": "0.5200,0.1200,0.6400", "interpolation-ticks": 5, "surface": "saddler-bench"}
           cut-work: {"type": "SWING", "actor-id": 369, "repetitions": 12, "period-ticks": 15, "feedback-surface": "saddler-bench", "sound": "BLOCK_WOOL_PLACE", "sound-every": 3, "sound-volume": 0.25, "sound-pitch": 1.1, "particle": "WAX_OFF", "particle-count": 2, "particle-every": 4}
@@ -1699,25 +1711,25 @@ scenes:
           ready: {"type": "SPEECH", "actor-id": 369, "text": "Мягкая посадка, крепкие ремни. Вот теперь можно в дорогу."}
           show: {"type": "WAIT", "ticks": 100}
           empty-hand: {"type": "EQUIP", "actor-id": 369, "material": "AIR"}
-          carry-seat: {"type": "BLOCK_DISPLAY", "key": "saddle-seat", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.4160,0.0960,0.5120", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,0.8800,0.6000"}
-          carry-front: {"type": "BLOCK_DISPLAY", "key": "saddle-front", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.4480,0.1440,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,0.9600,0.3600"}
-          carry-back: {"type": "BLOCK_DISPLAY", "key": "saddle-back", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.4640,0.1760,0.1120", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,0.9600,0.8400"}
-          carry-skirt-left: {"type": "BLOCK_DISPLAY", "key": "saddle-skirt-left", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.1280,0.0720,0.6080", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.2480,0.8160,0.6240"}
-          carry-skirt-right: {"type": "BLOCK_DISPLAY", "key": "saddle-skirt-right", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.1280,0.0720,0.6080", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.2480,0.8160,0.6240"}
-          carry-stitch-left: {"type": "BLOCK_DISPLAY", "key": "saddle-stitch-left", "material": "YELLOW_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.0144,0.0080,0.3600", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.1880,0.9768,0.6000"}
-          carry-stitch-right: {"type": "BLOCK_DISPLAY", "key": "saddle-stitch-right", "material": "YELLOW_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.0144,0.0080,0.3600", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.1880,0.9768,0.6000"}
-          carry-horn: {"type": "BLOCK_DISPLAY", "key": "saddle-horn", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.0640,0.1120,0.0640", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.1040,0.3600"}
-          carry-horn-cap: {"type": "BLOCK_DISPLAY", "key": "saddle-horn-cap", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.1120,0.0280,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.2000,0.3600"}
-          carry-strap-left: {"type": "BLOCK_DISPLAY", "key": "saddle-strap-left", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.0440,0.2400,0.0640", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.2880,0.8800,0.6000"}
-          carry-strap-right: {"type": "BLOCK_DISPLAY", "key": "saddle-strap-right", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.0440,0.2400,0.0640", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.2880,0.8800,0.6000"}
-          carry-buckle-left: {"type": "BLOCK_DISPLAY", "key": "saddle-buckle-left", "material": "CUT_COPPER", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0560,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3120,0.9440,0.6000"}
-          carry-buckle-right: {"type": "BLOCK_DISPLAY", "key": "saddle-buckle-right", "material": "CUT_COPPER", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0560,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3120,0.9440,0.6000"}
-          carry-stirrup-l-front: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-l-front", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3520,0.8120,0.5560"}
-          carry-stirrup-l-back: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-l-back", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3520,0.8120,0.6440"}
-          carry-stirrup-l-base: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-l-base", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0280,0.1160", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3520,0.8120,0.6000"}
-          carry-stirrup-r-front: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-r-front", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3520,0.8120,0.5560"}
-          carry-stirrup-r-back: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-r-back", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3520,0.8120,0.6440"}
-          carry-stirrup-r-base: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-r-base", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0280,0.1160", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3520,0.8120,0.6000"}
+          carry-seat: {"type": "BLOCK_DISPLAY", "key": "saddle-seat", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.4160,0.0960,0.5120", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.1100,0.6000"}
+          carry-front: {"type": "BLOCK_DISPLAY", "key": "saddle-front", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.4480,0.1440,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.1900,0.3600"}
+          carry-back: {"type": "BLOCK_DISPLAY", "key": "saddle-back", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.4640,0.1760,0.1120", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.1900,0.8400"}
+          carry-skirt-left: {"type": "BLOCK_DISPLAY", "key": "saddle-skirt-left", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.1280,0.0720,0.6080", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.2480,1.0460,0.6240"}
+          carry-skirt-right: {"type": "BLOCK_DISPLAY", "key": "saddle-skirt-right", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.1280,0.0720,0.6080", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.2480,1.0460,0.6240"}
+          carry-stitch-left: {"type": "BLOCK_DISPLAY", "key": "saddle-stitch-left", "material": "YELLOW_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.0144,0.0080,0.3600", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.1880,1.2068,0.6000"}
+          carry-stitch-right: {"type": "BLOCK_DISPLAY", "key": "saddle-stitch-right", "material": "YELLOW_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.0144,0.0080,0.3600", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.1880,1.2068,0.6000"}
+          carry-horn: {"type": "BLOCK_DISPLAY", "key": "saddle-horn", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.0640,0.1120,0.0640", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.3340,0.3600"}
+          carry-horn-cap: {"type": "BLOCK_DISPLAY", "key": "saddle-horn-cap", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "scale": "0.1120,0.0280,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.0000,1.4300,0.3600"}
+          carry-strap-left: {"type": "BLOCK_DISPLAY", "key": "saddle-strap-left", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.0440,0.2400,0.0640", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.2880,1.1100,0.6000"}
+          carry-strap-right: {"type": "BLOCK_DISPLAY", "key": "saddle-strap-right", "material": "DARK_OAK_PLANKS", "origin": "BOTTOM_CENTER", "scale": "0.0440,0.2400,0.0640", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.2880,1.1100,0.6000"}
+          carry-buckle-left: {"type": "BLOCK_DISPLAY", "key": "saddle-buckle-left", "material": "CUT_COPPER", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0560,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3120,1.1740,0.6000"}
+          carry-buckle-right: {"type": "BLOCK_DISPLAY", "key": "saddle-buckle-right", "material": "CUT_COPPER", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0560,0.0960", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3120,1.1740,0.6000"}
+          carry-stirrup-l-front: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-l-front", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3520,1.0420,0.5560"}
+          carry-stirrup-l-back: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-l-back", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3520,1.0420,0.6440"}
+          carry-stirrup-l-base: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-l-base", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0280,0.1160", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "-0.3520,1.0420,0.6000"}
+          carry-stirrup-r-front: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-r-front", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3520,1.0420,0.5560"}
+          carry-stirrup-r-back: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-r-back", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.1280,0.0280", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3520,1.0420,0.6440"}
+          carry-stirrup-r-base: {"type": "BLOCK_DISPLAY", "key": "saddle-stirrup-r-base", "material": "IRON_BLOCK", "origin": "BOTTOM_CENTER", "scale": "0.0280,0.0280,0.1160", "interpolation-ticks": 5, "follow-actor-id": 369, "follow-offset": "0.3520,1.0420,0.6000"}
           rack: {"type": "MOVE", "actor-id": 369, "anchor": "saddle-rack-stand", "route-profile": "yard", "timeout-ticks": 500}
           rack-look: {"type": "LOOK_AT_SURFACE", "actor-id": 369, "surface": "saddle-rack"}
           hang-seat: {"type": "BLOCK_DISPLAY", "key": "saddle-seat", "material": "BROWN_TERRACOTTA", "origin": "BOTTOM_CENTER", "offset": "0.0000,0.1000,0.0000", "scale": "0.5200,0.1200,0.6400", "interpolation-ticks": 5, "surface": "saddle-rack"}
@@ -1927,7 +1939,7 @@ scenes:
           truce: {"type": "WAIT", "ticks": 180}
     prop-surface-ids: ["saddler-bench", "saddle-rack", "water-trough"]
     prop-surfaces:
-      saddler-bench: {"near": "54.5,70,-121.5", "material-ids": ["SPRUCE_PLANKS"], "search-radius": 0, "top-offset": 1.02, "look-target-offset-y": 0.16}
+      saddler-bench: {"near": "54.5,70,-120.5", "material-ids": ["SPRUCE_PLANKS"], "search-radius": 0, "top-offset": 1.0, "look-target-offset-y": 0.16}
       saddle-rack: {"near": "52.5,70,-122.5", "material-ids": ["SPRUCE_FENCE"], "search-radius": 0, "top-offset": 1.51, "look-target-offset-y": 0.16}
       water-trough: {"near": "57.5,70,-121.5", "material-ids": ["WATER_CAULDRON"], "search-radius": 0, "top-offset": 0.9, "look-target-offset-y": -1.15}
 

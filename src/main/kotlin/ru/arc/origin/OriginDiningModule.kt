@@ -1992,8 +1992,11 @@ private class OriginDiningService : AutoCloseable {
         ) ?: candidates.first()
     }
 
-    fun interactNpc(player: Player, npcId: Int, source: String = "citizens-event"): Boolean =
-        OriginPilloryModule.mugInput(player.uniqueId) || waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
+    fun interactNpc(player: Player, npcId: Int, source: String = "citizens-event"): Boolean {
+        if (OriginPilloryModule.mugInput(player.uniqueId)) return true
+        if (npcId == Artisan.MATEO.id || npcId == Artisan.REMI.id) life.preempt(npcId)
+        return waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
+    }
 
     /** A passing waiter can be splashed, but a throw never takes control from a job, a route or a conversation. */
     fun mugReaction(diner: FairMugDiner, player: Player) {
@@ -2007,8 +2010,12 @@ private class OriginDiningService : AutoCloseable {
         looks.watch(actor, player, UUID.randomUUID(), OriginDiningLayout.ambientLookHoldTicks.random())
     }
 
-    fun interactWorkNpc(player: Player, npcId: Int): Boolean =
-        OriginPilloryModule.mugInput(player.uniqueId) || waiterGame.interactWorkNpc(player, npcId)
+    fun interactWorkNpc(player: Player, npcId: Int): Boolean {
+        if (OriginPilloryModule.mugInput(player.uniqueId)) return true
+        val handled = waiterGame.interactWorkNpc(player, npcId)
+        if (handled && (npcId == Artisan.MATEO.id || npcId == Artisan.REMI.id)) life.preempt(npcId)
+        return handled
+    }
 
     fun interactWorkPlate(player: Player, entity: Entity): Boolean =
         guestMealEntity[entity.uniqueId]?.let {

@@ -1,0 +1,101 @@
+package ru.arc.origin
+
+import org.bukkit.GameMode
+import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.World
+import ru.arc.paper.display.PaperPacketDisplays
+import java.util.UUID
+
+internal data class ArtisanFrame(val pose: ScribePose, val parts: List<JobPart>)
+internal data class ArtisanCue(val tick: Int, val at: JobPoint, val pitch: Float, val sound: () -> Sound)
+
+internal interface ArtisanSequence {
+    val duration: Int
+    val cues: List<ArtisanCue>
+    fun frame(tick: Int): ArtisanFrame
+}
+
+/** Identity is pinned separately from the venue's reloadable route and timing. Never borrow a replacement NPC. */
+internal enum class Artisan(
+    val id: Int,
+    val uuid: UUID,
+    val shirt: Material,
+    val trim: Material,
+    val apron: Material,
+    val trousers: Material,
+    val glove: Material,
+) {
+    DORAN(358, UUID.fromString("be2b2460-4d86-4558-9629-3b7ff6ccbc73"),
+        Material.CYAN_TERRACOTTA, Material.COPPER_BLOCK, Material.BROWN_TERRACOTTA,
+        Material.BROWN_WOOL, Material.GRAY_TERRACOTTA),
+    EDGAR(349, UUID.fromString("88a32d61-e684-478e-b2e8-6e2fe739dd27"),
+        Material.SMOOTH_SANDSTONE, Material.BROWN_WOOL, Material.BROWN_TERRACOTTA,
+        Material.RED_TERRACOTTA, Material.BROWN_TERRACOTTA),
+    EMMA(369, UUID.fromString("54436e45-ffca-4945-a841-d9876f48ce6f"),
+        Material.RED_NETHER_BRICKS, Material.PINK_TERRACOTTA, Material.GRAY_WOOL,
+        Material.GRAY_CONCRETE, Material.WHITE_TERRACOTTA),
+    JASPER(411, UUID.fromString("f4484211-2f1f-4f93-84cc-02b496f518f7"),
+        Material.BROWN_WOOL, Material.RED_WOOL, Material.SMOOTH_SANDSTONE,
+        Material.GREEN_TERRACOTTA, Material.WHITE_TERRACOTTA),
+    MATEO(OriginMaster.MATEO.npcId, OriginMaster.MATEO.uuid,
+        Material.WHITE_TERRACOTTA, Material.RED_WOOL, Material.BLACK_WOOL,
+        Material.GRAY_CONCRETE, Material.TERRACOTTA),
+    REMI(405, UUID.fromString("d4342fdb-3749-4a5a-b6c5-e505022d6e60"),
+        Material.BROWN_WOOL, Material.YELLOW_TERRACOTTA, Material.GREEN_TERRACOTTA,
+        Material.BROWN_TERRACOTTA, Material.TERRACOTTA),
+    CHRIS(OriginMaster.CHRIS.npcId, OriginMaster.CHRIS.uuid,
+        Material.RED_WOOL, Material.WHITE_TERRACOTTA, Material.RED_NETHER_BRICKS,
+        Material.GRAY_TERRACOTTA, Material.WHITE_TERRACOTTA);
+
+    val villager get() = this == MATEO || this == REMI
+
+    companion object {
+        fun byId(id: Int) = entries.firstOrNull { it.id == id }
+    }
+}
+
+internal fun World.artisanAudience(point: JobPoint, range: Double): Boolean {
+    val at = point.inWorld(this)
+    return name == GUILD_WORLD && isChunkLoaded(at.blockX shr 4, at.blockZ shr 4) &&
+        getNearbyPlayers(at, range) {
+            !it.isDead && it.gameMode != GameMode.SPECTATOR && !it.hasMetadata("NPC")
+        }.isNotEmpty()
+}
+
+/** One joint lifetime for the borrowed skin, click target, props and sounds. The venue owns the clock. */
+internal class OriginArtisan(
+    private val world: World, displays: PaperPacketDisplays, val role: Artisan, home: JobPoint,
+) : AutoCloseable {
+    private val actor = OriginScribeActor(world, displays, FRAME, role.id, role.uuid, home)
+    private val props = OriginJobScene(displays, world, FRAME, displayRange = 32f / 64f, audienceAt = actor.audienceAt)
+    private var previous = -1
+    val displayCount get() = props.parts.size + actor.displayCount
+
+    fun start() = actor.start()
+
+    fun show(frame: ArtisanFrame): Boolean {
+        if (!actor.show(frame.pose)) return false
+        props.show(frame.parts)
+        return true
+    }
+
+    fun show(sequence: ArtisanSequence, tick: Int): Boolean {
+        if (!show(sequence.frame(tick))) return false
+        // Sounds belong to the displayed contact, after the client's two ticks of interpolation.
+        val visible = tick - FRAME
+        for (cue in sequence.cues) {
+            if (cue.tick <= previous || cue.tick > visible) continue
+            val at = cue.at.inWorld(world)
+            for (viewer in world.getNearbyPlayers(at, 10.0)) viewer.playSound(at, cue.sound(), .24f, cue.pitch)
+        }
+        previous = visible
+        return true
+    }
+
+    override fun close() {
+        try { actor.close() } finally { props.close() }
+    }
+
+    companion object { const val FRAME = 2 }
+}

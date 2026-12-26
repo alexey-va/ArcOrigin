@@ -75,6 +75,7 @@ internal object OriginGuildModule : PluginModule {
     fun available() = game?.closed == false
     fun start(player: Player) = game?.start(player) == true
     fun isWorking(playerId: UUID) = game?.isWorking(playerId) == true
+    fun pausePaperwork() { game?.pausePaperwork() }
     fun stop(player: Player) = game?.stop(player) == true
 
     override fun shutdown() {
@@ -110,6 +111,8 @@ internal class OriginGuildGame(
 
     private val text: Map<String, String> = source.map("text")
     private val shifts = mutableMapOf<UUID, Shift>()
+    private val paperwork = if (plugin != null && source.bool("paperwork.enabled", false) &&
+        Bukkit.getPluginManager().isPluginEnabled("Citizens")) OriginGuildPaperwork(source, world, displays, chris) else null
     private val controls = plugin?.let { OriginJobControls(it, displays) { player -> click(player) } }
     var closed = false
         private set
@@ -123,7 +126,10 @@ internal class OriginGuildGame(
     fun open() {
         tasks.runTimer(GUILD_FRAME.toLong(), GUILD_FRAME.toLong()) {
             tick += GUILD_FRAME
-            if (shifts.isEmpty()) return@runTimer
+            if (shifts.isEmpty()) {
+                paperwork?.tick(tick)
+                return@runTimer
+            }
             for (shift in shifts.values.toList()) guarded(shift) {
                 if (!nearChris(shift.player)) stop(shift.player) else update(shift)
             }
@@ -131,6 +137,7 @@ internal class OriginGuildGame(
     }
 
     fun isWorking(id: UUID) = id in shifts
+    fun pausePaperwork() { paperwork?.interrupt(tick) }
     internal fun currentCase(id: UUID) = shifts[id]?.case
 
     private fun nearChris(player: Player) = !closed && player.isOnline && !player.isDead &&
@@ -148,6 +155,7 @@ internal class OriginGuildGame(
             player.sendActionBar(line("busy"))
             return false
         }
+        pausePaperwork()
         val shift = Shift(player, OriginJobScene(displays, world, GUILD_FRAME, id))
         shifts[id] = shift
         guarded(shift) {
@@ -364,6 +372,7 @@ internal class OriginGuildGame(
         closed = true
         tasks.close()
         try {
+            paperwork?.close()
             shifts.values.toList().forEach { stop(it.player, silent = true) }
         } finally {
             controls?.close()

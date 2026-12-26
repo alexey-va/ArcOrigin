@@ -208,6 +208,7 @@ private const val MAX_CYCLE_DURATION_TICKS = 1_728_000L // 24 hours at 20 TPS.
 private const val RETURN_AND_SAFETY_MARGIN_TICKS = 1_200L
 
 private fun authoredAsyncDurationTicks(step: OriginSceneStep): Long = when (step) {
+    is OriginArtisanStep -> step.budgetTicks
     is OriginKitchenStep -> step.ticks
     is OriginSceneStep.Move -> step.timeoutTicks
     is OriginSceneStep.MoveGroup -> step.timeoutTicks
@@ -317,6 +318,7 @@ internal data class OriginSceneDefinition(
                         }
                     }
                     is OriginKitchenStep -> step.validate(this)
+                    is OriginArtisanStep -> step.validate(this, cycle, index)
                     is OriginSceneStep.Wait -> require(step.ticks in 1L..1_200L) {
                         "$stepContext ticks must be within 1..1200"
                     }
@@ -624,6 +626,7 @@ internal data class OriginScenePlan(
         }
 
         private fun parseStep(source: Config, root: String): OriginSceneStep = when (source.string("$root.type").uppercase(Locale.ROOT)) {
+            "ARTISAN" -> OriginArtisanStep.parse(source, root)
             "PREPARE_SOUP" -> OriginKitchenStep.parse(source, root)
             "MOVE" -> OriginSceneStep.Move(
                 actorId = source.integer("$root.actor-id"),

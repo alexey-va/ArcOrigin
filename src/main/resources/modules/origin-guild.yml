@@ -1,6 +1,11 @@
 # Private packing desk at Chris's table in the Spawn jobs guild.
 enabled: false
 world: rc_origin_spawn
+paperwork:
+  enabled: true
+  range: 12.0
+  arrival-ticks: 16
+  rest-ticks: 160
 text:
   pending: '<gray>Открываю смену…   <white>F <gray>— выход'
   busy: '<yellow>Сначала закончи другую смену'

@@ -9,7 +9,9 @@ import org.bukkit.World
 import org.bukkit.entity.LivingEntity
 import org.bukkit.inventory.ItemStack
 import ru.arc.config.Config
+import ru.arc.origin.Artisan
 import ru.arc.origin.JobPoint
+import ru.arc.origin.artisanAudience
 import ru.arc.origin.inWorld
 import ru.arc.origin.jobPoint
 import ru.arc.origin.near
@@ -76,15 +78,19 @@ internal data class OriginKitchenStep(
             execution.finish("kitchen-unavailable")
             return
         }
-        // Keep Jasper's actual skin and arm. Only the empty vanilla model supplies the raised-hand pose.
-        val pose = ItemStack(Material.SPYGLASS)
-        pose.editMeta { it.setItemModel(NamespacedKey.minecraft("air")) }
-        resources.equip(actor, pose)
-        resources.useItem(actor)
-        val props = resources.kitchen(world, FRAME)
+        val chef = if (world.artisanAudience(motion.feet, scene.audienceRange.coerceAtMost(18.0)))
+            resources.borrow(actor, Artisan.JASPER) else null
+        val props = if (chef == null) {
+            // Same utensils and contacts if Citizens has not resolved the skin yet.
+            val pose = ItemStack(Material.SPYGLASS)
+            pose.editMeta { it.setItemModel(NamespacedKey.minecraft("air")) }
+            resources.equip(actor, pose)
+            resources.useItem(actor)
+            resources.kitchen(world, FRAME)
+        } else null
         fun show(age: Int) {
             if (!actor.isSpawned || actor.entity !== body || body.world != world ||
-                !body.location.jobPoint().near(motion.feet, .08) || !body.hasActiveItem()) {
+                !body.location.jobPoint().near(motion.feet, .08) || (chef == null && !body.hasActiveItem())) {
                 execution.interrupt("kitchen-actor-unavailable", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
                 return
             }
@@ -93,9 +99,14 @@ internal data class OriginKitchenStep(
                 return
             }
             val frame = motion.frame(age)
-            val yaw = Math.toRadians(frame.yaw)
-            resources.faceHorizontal(actor, body.location.add(-sin(yaw), .0, cos(yaw)), frame.pitch.toFloat())
-            props.show(frame.parts)
+            if (chef == null) {
+                val yaw = Math.toRadians(frame.yaw)
+                resources.faceHorizontal(actor, body.location.add(-sin(yaw), .0, cos(yaw)), frame.pitch.toFloat())
+                props?.show(frame.parts)
+            } else if (!chef.show(motion.cook(age, frame))) {
+                execution.interrupt("kitchen-actor-changed", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
+                return
+            }
             val contact = age - FRAME
             val hit = motion.cuts.indexOf(contact)
             val cue = when {

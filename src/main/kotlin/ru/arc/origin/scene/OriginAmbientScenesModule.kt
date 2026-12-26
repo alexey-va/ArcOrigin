@@ -30,6 +30,7 @@ import org.joml.Vector3f
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
 import ru.arc.origin.ArcOriginPlugin
+import ru.arc.origin.Artisan
 import ru.arc.origin.OriginNpcHolograms
 import ru.arc.npc.CitizensNpcRouteController
 import ru.arc.npc.NpcRouteCell
@@ -132,8 +133,9 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    fun onDozorLeftClick(event: NPCLeftClickEvent) {
-        if (service?.dozorInteracted(event.npc) == true)
+    fun onNpcLeftClick(event: NPCLeftClickEvent) {
+        if (service?.dozorInteracted(event.npc) == true ||
+            (event.npc.id == Artisan.EDGAR.id && event.npc.uniqueId == Artisan.EDGAR.uuid))
             service?.interruptActor(event.npc.id, "player-click", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
     }
 
@@ -456,9 +458,12 @@ private class OriginSceneService(
 
     private fun available(npc: NPC, scene: OriginSceneDefinition): Boolean {
         if (!npc.isSpawned || npc.entity.world.name != plan.world || routeController.isNavigating(npc)) return false
-        // Check before the approach route, while the registered cook is still at home.
-        if (scene.id == "brewery-kitchen" && scene.cycles.any { cycle ->
-                cycle.steps.any { it is OriginKitchenStep && it.actorId == npc.id && it.uuid != npc.uniqueId }
+        // Check before an approach route can move a replacement NPC away from home.
+        if (scene.cycles.any { cycle ->
+                cycle.steps.any { step ->
+                    (step is OriginKitchenStep && step.actorId == npc.id && step.uuid != npc.uniqueId) ||
+                        (step is OriginArtisanStep && step.actorId == npc.id && step.role.uuid != npc.uniqueId)
+                }
             }) return false
         val flags = scene.actors.getValue(npc.id).deniedDenizenFlags
         return flags.none { hasDenizenFlag(npc, it) }
@@ -483,6 +488,10 @@ private class OriginSceneService(
         }
 
         when (val step = running.cycle.steps[index]) {
+            is OriginArtisanStep -> step.play(npc(step.actorId), running.scene, running.cycle, running.resources,
+                running.execution, index, available = {
+                    !hasDeniedFlag(running) && !playerOccupiesYieldZone(running.scene, running.cycle)
+                }, speak = { showSpeech(running, step.actorId, it) })
             is OriginKitchenStep -> step.play(npc(step.actorId), running.scene, running.resources, running.execution, index) {
                 hasAudience(running.scene)
             }

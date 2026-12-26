@@ -87,7 +87,7 @@ internal class OriginJobDeskListener(
             player.world.name != GUILD_WORLD || npc.id != master.npcId || npc.uniqueId != master.uuid || !npc.isSpawned) return false
         val entity = npc.entity ?: return false
         if (player.world.uid != entity.world.uid) return false
-        val moving = if (master == OriginMaster.IRIS) OriginScribeActor.irisFeet(entity) else null
+        val moving = OriginScribeActor.feetOf(master.npcId, entity)
         return player.location.jobPoint().near(moving ?: entity.location.jobPoint(), 4.5)
     }
 
@@ -156,6 +156,7 @@ internal class OriginJobDeskListener(
     }
 
     private fun show(player: Player, master: OriginMaster) {
+        if (master == OriginMaster.CHRIS) OriginGuildModule.pausePaperwork()
         fun present(action: () -> Unit) {
             val npc = if (open) CitizensAPI.getNPCRegistry().getById(master.npcId) else null
             if (npc != null && near(player, master, npc)) action()

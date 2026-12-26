@@ -20,6 +20,7 @@ import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
+import org.bukkit.entity.Villager
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginNpcHolograms
+import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 import java.util.function.Consumer
@@ -113,6 +115,89 @@ class OriginScribeActorTest {
             }
             assertTrue(parts.values.filter { it.key.endsWith("-boot") }.any { it.at.y - it.height / 2 <= home.y + 1e-8 })
             assertTrue(parts.getValue("head").at.z < home.z - .28)
+        }
+    }
+
+    @Test
+    fun `a villager and every moving part exchange visibility together for each approaching viewer`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
+            paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, mockk(relaxed = true),
+                plugin, ServicePriority.Normal)
+            val world = mockk<World>(relaxed = true)
+            val registry = mockk<NPCRegistry>()
+            val npc = mockk<NPC>()
+            val source = mockk<Villager>(relaxed = true)
+            val nearby = mockk<Player>(relaxed = true)
+            val approaching = mockk<Player>(relaxed = true)
+            val hit = mockk<Interaction>(relaxed = true)
+            val displays = mockk<PaperPacketDisplays>(relaxed = true)
+            val role = Artisan.REMI
+            var distance = 25.0
+            var admitted: ((Player) -> Boolean)? = null
+            mockkStatic(::diningRegistry)
+            mockkConstructor(OriginJobScene::class)
+            val actor = OriginScribeActor(world, displays, 2, role.id, role.uuid, home)
+            try {
+                every { anyConstructed<OriginJobScene>().show(any()) } just Runs
+                every { displays.createAudienceGroup(any()) } answers { admitted = firstArg(); mockk(relaxed = true) }
+                every { diningRegistry() } returns registry
+                every { registry.getById(role.id) } returns npc
+                every { npc.id } returns role.id
+                every { npc.uniqueId } returns role.uuid
+                every { npc.isSpawned } returns true
+                every { npc.entity } returns source
+                every { npc.minecraftUniqueId } returns role.uuid
+                every { source.uniqueId } returns role.uuid
+                every { source.world } returns world
+                every { source.isValid } returns true
+                every { source.isVisibleByDefault } returns true
+                every { source.location } answers { home.inWorld(world) }
+                every { source.eyeLocation } answers { home.offset(dy = 1.62).inWorld(world) }
+                every { world.name } returns GUILD_WORLD
+                every { world.uid } returns UUID(7, 2)
+                every { world.players } returns listOf(nearby, approaching)
+                every { world.isChunkLoaded(any<Int>(), any()) } returns true
+                every { world.spawn(any(), Interaction::class.java, any<Consumer<in Interaction>>()) } answers {
+                    thirdArg<Consumer<in Interaction>>().accept(hit)
+                    hit
+                }
+                every { hit.isValid } returns true
+                every { hit.location } answers { home.inWorld(world) }
+                every { hit.teleport(any<Location>()) } returns true
+                for (viewer in listOf(nearby, approaching)) {
+                    every { viewer.world } returns world
+                    every { viewer.canSee(source) } returns true
+                    every { viewer.isOnline } returns true
+                }
+                every { nearby.location } answers { home.offset(dz = 3.0).inWorld(world) }
+                every { approaching.location } answers { home.offset(dx = distance).inWorld(world) }
+                assertTrue(actor.start())
+                val audience = requireNotNull(actor.audienceAt)
+                val group = audience(home)
+                assertSame(group, audience(home.offset(dx = 1.4)))
+                assertTrue(admitted!!(nearby))
+                assertFalse(admitted!!(approaching))
+                verify(exactly = 0) { approaching.hideEntity(plugin, source) }
+                distance = 23.9
+                assertTrue(actor.show(ScribePose(home, 0.0, home.offset(dz = 1.0))))
+                assertTrue(admitted!!(approaching))
+                verify(exactly = 1) { approaching.hideEntity(plugin, source) }
+                distance = 24.1
+                assertTrue(actor.show(ScribePose(home, 0.0, home.offset(dz = 1.0))))
+                assertFalse(admitted!!(approaching))
+                actor.close()
+                verify(exactly = 1) {
+                    approaching.showEntity(plugin, source)
+                    nearby.showEntity(plugin, source)
+                    hit.remove()
+                    group.close()
+                }
+            } finally {
+                actor.close()
+                unmockkConstructor(OriginJobScene::class)
+                unmockkStatic(::diningRegistry)
+            }
         }
     }
 

@@ -14,7 +14,9 @@ import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Interaction
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
+import org.bukkit.entity.Villager
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
@@ -26,6 +28,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.arc.logging.ArcLogging.warn
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.scene.SpatialReach
 import java.util.UUID
@@ -48,43 +51,63 @@ internal class OriginScribeActor(
         private val kaspar = UUID.fromString("62049fcc-626d-4551-83c4-e81d824f5822")
         private val active = mutableMapOf<Int, OriginScribeActor>()
 
-        fun irisFeet(entity: Entity): JobPoint? = active[OriginMaster.IRIS.npcId]
+        fun feetOf(npcId: Int, entity: Entity): JobPoint? = active[npcId]
             ?.takeIf { it.native === entity && it.target?.isValid == true }?.feet
+
+        fun irisFeet(entity: Entity) = feetOf(OriginMaster.IRIS.npcId, entity)
     }
 
-    private val model = OriginJobScene(displays, world, frame, displayRange = 24f / 64f)
     private val hidden = mutableSetOf<Player>()
-    private var native: Player? = null
+    private val artisan = Artisan.byId(npcId)
+    private var audience: PacketDisplayAudienceGroup? = null
+    // Hide the native citizen and admit the complete figure together. Leave headroom for
+    // a raised tool or an outstretched arm beyond the 24-block boundary at the feet.
+    val audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = if (artisan == null) null else { _ ->
+        audience ?: displays.createAudienceGroup { it in hidden }.also { audience = it }
+    }
+    private val model = OriginJobScene(displays, world, frame, displayRange = if (artisan == null) 24f / 64f else 32f / 64f,
+        audienceAt = audienceAt)
+    val displayCount get() = model.parts.size
+    private var native: LivingEntity? = null
+    private val villager = artisan?.villager == true
     private var target: Interaction? = null
     private var skin: (() -> ItemStack)? = null
     private var feet = home
     private val owner = "origin-scribe-$npcId"
 
     private fun citizen(): NPC? {
-        if (world.name != GUILD_WORLD || !((npcId == 399 && uuid == kaspar) ||
-                (npcId == OriginMaster.IRIS.npcId && uuid == OriginMaster.IRIS.uuid))) return null
+        val expected = when (npcId) {
+            399 -> kaspar
+            OriginMaster.IRIS.npcId -> OriginMaster.IRIS.uuid
+            else -> Artisan.byId(npcId)?.uuid
+        }
+        if (world.name != GUILD_WORLD || uuid != expected) return null
         val npc = diningRegistry()?.getById(npcId) ?: return null
         if (npc.id != npcId || npc.uniqueId != uuid || !npc.isSpawned) return null
-        val player = npc.entity as? Player ?: return null
+        val body = npc.entity as? LivingEntity ?: return null
+        if (villager && body !is Villager || !villager && body !is Player) return null
         // Citizens transforms the UUID version nibble for its PLAYER entity.
-        return npc.takeIf { player.uniqueId == npc.minecraftUniqueId && player.isValid && player.world.uid == world.uid &&
-            player.isVisibleByDefault && !player.isInvisible && player.location.jobPoint().near(home, .30) }
+        return npc.takeIf { body.uniqueId == npc.minecraftUniqueId && body.isValid && body.world.uid == world.uid &&
+            body.isVisibleByDefault && !body.isInvisible && body.location.jobPoint().near(home, .30) }
     }
 
     fun start(): Boolean = guarded {
-        val actor = citizen()?.entity as? Player ?: return@guarded false
+        val actor = citizen()?.entity as? LivingEntity ?: return@guarded false
         if (native != null) return@guarded native === actor && target?.isValid == true
         if (npcId in active) return@guarded false
-        val profile = actor.playerProfile
-        if (!profile.hasTextures()) return@guarded false
-        val viewers = world.players.filterNot { it.hasMetadata("NPC") }
-        if (viewers.any { !it.canSee(actor) }) return@guarded false
-        val head by lazy(LazyThreadSafetyMode.NONE) {
-            ItemStack.of(Material.PLAYER_HEAD).apply {
-                setData(DataComponentTypes.PROFILE, ResolvableProfile.resolvableProfile(profile))
+        val profile = (actor as? Player)?.playerProfile
+        if (!villager && profile?.hasTextures() != true) return@guarded false
+        val viewers = world.players.filter { !it.hasMetadata("NPC") && withinStage(it) }
+        if (artisan == null && viewers.any { !it.seesActor(actor) }) return@guarded false
+        if (artisan != null && viewers.none { it.seesActor(actor) }) return@guarded false
+        if (profile != null) {
+            val head by lazy(LazyThreadSafetyMode.NONE) {
+                ItemStack.of(Material.PLAYER_HEAD).apply {
+                    setData(DataComponentTypes.PROFILE, ResolvableProfile.resolvableProfile(profile))
+                }
             }
+            skin = { head }
         }
-        skin = { head }
         native = actor
         active[npcId] = this
         feet = home
@@ -98,7 +121,7 @@ internal class OriginScribeActor(
         }
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         OriginNpcHolograms.setNameHiddenTemporarily(npcId, owner, true)
-        viewers.forEach { hide(it, actor) }
+        viewers.forEach { if (artisan == null || it.seesActor(actor)) hide(it, actor) }
         val eye = actor.eyeLocation
         show(ScribePose(home, actor.location.yaw.toDouble(), eye.add(eye.direction).jobPoint()))
     }
@@ -112,9 +135,10 @@ internal class OriginScribeActor(
         val at = next.inWorld(world)
         if (!world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4) ||
             (!hit.location.jobPoint().near(next, .001) && !hit.teleport(at))) return@guarded false
-        val top = (head.y - pose.feet.y + .24).toFloat()
+        val top = (head.y - pose.feet.y + if (villager) .30 else .24).toFloat()
         if (hit.interactionHeight != top) hit.interactionHeight = top
         feet = pose.feet
+        if (artisan != null) world.players.forEach(::reconcile)
         model.show(parts)
         true
     }
@@ -128,17 +152,22 @@ internal class OriginScribeActor(
         return ok
     }
 
-    private fun hide(viewer: Player, actor: Player) {
+    // Bukkit exposes distinct Player and Entity overloads. Keep player visibility checks on the original path.
+    private fun Player.seesActor(actor: LivingEntity) = if (actor is Player) canSee(actor) else canSee(actor)
+
+    private fun withinStage(viewer: Player) = artisan == null || viewer.location.jobPoint().near(home, 24.0)
+
+    private fun hide(viewer: Player, actor: LivingEntity) {
         if (hidden.add(viewer)) viewer.hideEntity(ArcOriginPlugin.instance, actor)
     }
 
     private fun reconcile(viewer: Player) {
         val actor = native ?: return
         if (viewer.hasMetadata("NPC")) return
-        if (viewer.world.uid != world.uid) {
+        if (viewer.world.uid != world.uid || !withinStage(viewer)) {
             if (hidden.remove(viewer)) restore(viewer, actor)
         } else if (viewer !in hidden) {
-            if (viewer.canSee(actor)) hide(viewer, actor) else close()
+            if (viewer.seesActor(actor)) hide(viewer, actor) else if (artisan == null) close()
         }
     }
 
@@ -178,12 +207,16 @@ internal class OriginScribeActor(
         if (world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, true) != null) return
         val event = if (hand == CommandTrait.Hand.RIGHT) NPCRightClickEvent(npc, player) else NPCLeftClickEvent(npc, player)
         // Citizens' EventListen dispatches the trait separately, after consumers have had a chance to cancel.
-        if (event.callEvent() && target === hit && citizen() === npc) {
+        // A service click can synchronously close the borrowed actor. Still dispatch the command
+        // for the original, visible citizen if the handler accepted it and did not replace the NPC.
+        val entity = npc.entity
+        if (event.callEvent() && citizen() === npc && npc.entity === entity &&
+            (target === hit || (target == null && npcId !in active && player.canSee(entity)))) {
             npc.getTraitNullable(CommandTrait::class.java)?.dispatch(player, hand)
         }
     }
 
-    private fun restore(viewer: Player, actor: Player) {
+    private fun restore(viewer: Player, actor: LivingEntity) {
         if (viewer.isOnline && actor.isVisibleByDefault) viewer.showEntity(ArcOriginPlugin.instance, actor)
     }
 
@@ -202,6 +235,8 @@ internal class OriginScribeActor(
         release { HandlerList.unregisterAll(this) }
         release { hit?.remove() }
         release(model::close)
+        release { audience?.close() }
+        audience = null
         hidden.forEach { release { restore(it, actor) } }
         hidden.clear()
         release {
@@ -237,7 +272,8 @@ internal fun scribeRestHand(pose: ScribePose, right: Boolean): JobPoint {
 
 /** The same rigid parts and hand contacts drive both the public scene and the offline preview. */
 internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemStack)? = null): List<JobPart> = buildList {
-    require(npcId == 399 || npcId == 402)
+    val artisan = Artisan.byId(npcId)
+    require(npcId == 399 || npcId == 402 || artisan != null)
     val kaspar = npcId == 399
     val yaw = -Math.toRadians(pose.yaw)
     val forward = JobPoint(sin(yaw), .0, cos(yaw))
@@ -260,14 +296,31 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
     val white = Material.WHITE_WOOL
     val pale = Material.SMOOTH_SANDSTONE
     val slate = Material.CYAN_TERRACOTTA
-    val coat = if (kaspar) red else green
-    val stripe = if (kaspar) gold else black
-    val hand = if (kaspar) pale else Material.BLACK_TERRACOTTA
+    val coat = artisan?.shirt ?: if (kaspar) red else green
+    val stripe = artisan?.trim ?: if (kaspar) gold else black
+    val hand = artisan?.glove ?: if (kaspar) pale else Material.BLACK_TERRACOTTA
 
     cloth("coat", coat, .0, .373, .0, .494, .738, .253)
     cloth("belt", black, .0, .048, .0, .507, .082, .273)
     cloth("buckle", gold, .0, .049, .151, .099, .079, .037)
-    if (kaspar) {
+    if (artisan != null) {
+        cloth("collar", stripe, .0, .665, .0, .505, .067, .263)
+        if (artisan == Artisan.CHRIS || artisan == Artisan.MATEO) {
+            // Waistcoat halves meet below the shirt front. Chris wears brass buttons, Mateo a bow tie.
+            cloth("shirtfront", white, .0, .440, .130, .161, .406, .020)
+            for (s in intArrayOf(-1, 1)) {
+                cloth("vest-$s", artisan.apron, s * .158, .351, .141, .174, .484, .041)
+                cloth("tie-$s", stripe, s * .052, .597, .166, .083, .066, .044)
+            }
+            cloth("buttons", if (artisan == Artisan.CHRIS) gold else black, .0, .330, .154, .030, .199, .023)
+        } else {
+            cloth("bib", artisan.apron, .0, .347, .138, .382, .374, .035)
+            cloth("apron", artisan.apron, .0, -.057, .137, .439, .341, .039)
+            cloth("pocket", if (artisan == Artisan.JASPER) Material.LIGHT_GRAY_WOOL else Material.SPRUCE_PLANKS,
+                -.078, .233, .162, .146, .086, .022)
+            for (s in intArrayOf(-1, 1)) cloth("strap-$s", artisan.apron, s * .145, .580, .141, .057, .211, .038)
+        }
+    } else if (kaspar) {
         cloth("tabard", pale, .0, .365, .134, .326, .541, .029)
         cloth("beard", Material.SNOW_BLOCK, .0, .595, .170, .322, .310, .096)
         cloth("beard-tip", white, .0, .419, .177, .192, .105, .078)
@@ -293,7 +346,23 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
     val heading = yaw + atan2(lateral, ahead.coerceAtLeast(.12)).coerceIn(-1.27, 1.27) * follow
     val pitch = atan2(-gaze.y, hypot(gaze.x, gaze.z)).coerceIn(-.72, .98)
     val head = neck.offset(sin(heading) * sin(pitch) * .201, cos(pitch) * .201, cos(heading) * sin(pitch) * .201)
-    add(JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true))
+    if (artisan?.villager == true) {
+        fun face(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double) {
+            val depth = y * sin(pitch) + z * cos(pitch)
+            val center = head.offset(x * cos(heading) + depth * sin(heading), y * cos(pitch) - z * sin(pitch),
+                depth * cos(heading) - x * sin(heading))
+            add(JobPart(key, center, mat, w, h, d, heading, pitch = pitch))
+        }
+        face("head", Material.TERRACOTTA, .0, .032, .0, .495, .538, .477)
+        face("brow", Material.BROWN_TERRACOTTA, .0, .030, .245, .398, .062, .033)
+        face("nose", Material.DRIPSTONE_BLOCK, .0, -.124, .303, .124, .239, .144)
+        for (s in intArrayOf(-1, 1)) {
+            face("eye-$s", white, s * .129, -.030, .242, .120, .062, .017)
+            face("iris-$s", Material.GREEN_CONCRETE, s * .102, -.030, .253, .061, .063, .011)
+        }
+    } else {
+        add(JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true))
+    }
 
     for (side in intArrayOf(1, -1)) {
         val name = if (side == 1) "right" else "left"
@@ -308,11 +377,11 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
             add(JobPart("$name-$key", top - v * .5, mat, w, sqrt(v.dot(v)) + .019, w, yaw,
                 pitch = atan2(v.dot(forward), v.y)))
         }
-        leg("thigh", if (kaspar) white else slate, thigh, knee, .239)
-        leg("shin", if (kaspar) pale else white, knee, ankle, .231)
+        leg("thigh", artisan?.trousers ?: if (kaspar) white else slate, thigh, knee, .239)
+        leg("shin", artisan?.trousers ?: if (kaspar) pale else white, knee, ankle, .231)
         add(JobPart("$name-boot", local(side * .123, sole + boot / 2, .196 * step + .020),
             if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, yaw))
-        if (!kaspar) {
+        if (artisan == null && !kaspar) {
             add(JobPart("$name-trim", local(side * .123, sole + .172, .196 * step + .020),
                 white, .244, .042, .285, yaw))
             cloth("$name-strap", slate, side * .127, .464, .137, .050, .472, .022)
@@ -348,7 +417,7 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
         link("sleeve", coat, shoulder, elbow, .225, -.255, 1.09)
         link("band", stripe, shoulder, elbow, .231, .158, if (kaspar) .309 else .53)
         link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
-        link("forearm", if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
+        link("forearm", artisan?.shirt ?: if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
         add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw))
     }
 }

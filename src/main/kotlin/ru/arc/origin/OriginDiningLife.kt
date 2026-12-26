@@ -50,7 +50,10 @@ internal class OriginDiningLife(
         var warmth: Int,
     )
 
-    private data class Beat(val name: String, val ticks: Int, val action: (OriginSceneResources, OriginSceneExecution) -> Unit)
+    private data class Beat(
+        val name: String, val ticks: Int, val skip: () -> Boolean = { false },
+        val action: (OriginSceneResources, OriginSceneExecution) -> Unit,
+    )
     private data class Running(val actors: Set<Int>, val execution: OriginSceneExecution)
     private val meals = linkedMapOf<String, Meal>()
     private val cycles = linkedMapOf<String, Running>()
@@ -83,6 +86,7 @@ internal class OriginDiningLife(
             }
         }
         if (!hasViewers) return
+        if (config.polishActor == Artisan.REMI.id && config.barAnimationRange > .0) polish()
         config.bars.forEach { bar ->
             val npc = diningActor(bar.actorId) ?: return@forEach
             if (mayWork(bar.actorId) && hasAudience(npc.entity.location)) bartender(bar)
@@ -258,24 +262,69 @@ internal class OriginDiningLife(
         info("ORIGIN_DINING_LIFE phase=PLATE_EMPTY table={} guest={} dish={}", meal.key, meal.actorId, meal.dish)
     }
 
+    private fun operation(
+        actor: NPC, role: Artisan, sequence: ArtisanSequence, useNative: (() -> Unit)? = null,
+    ): Beat =
+        Beat("work-${role.name.lowercase()}", sequence.duration + 2 * OriginArtisan.FRAME) { resources, execution ->
+            val model = resources.borrow(actor, role)
+            if (model == null) {
+                if (useNative == null) {
+                    execution.interrupt("bar-actor-unavailable", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
+                } else {
+                    useNative()
+                    execution.advance(execution.stepIndex + 1)
+                }
+            } else {
+                fun render(tick: Int) {
+                    if (!model.show(sequence, tick)) {
+                        execution.interrupt("bar-actor-changed", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
+                    } else if (tick < sequence.duration) {
+                        execution.after(OriginArtisan.FRAME.toLong()) { render(tick + OriginArtisan.FRAME) }
+                    }
+                }
+                render(0)
+            }
+        }
+
+    private fun polish() {
+        val role = Artisan.REMI
+        val key = "dining-polish:${role.id}"
+        if (coordinator.isBusy(role.id) || !coordinator.isDue("dining-life", key, System.currentTimeMillis())) return
+        val actor = diningActor(role.id) ?: return
+        val at = actor.entity.location
+        if (actor.uniqueId != role.uuid || !mayWork(role.id) ||
+            !actor.entity.world.artisanAudience(at.jobPoint(), config.barAnimationRange)) return
+        val gesture = OriginRemiSequence(at.jobPoint(), at.yaw.toDouble())
+        startCycle(key, setOf(role.id), listOf(operation(actor, role, gesture)), config.polishRestTicks.random())
+    }
+
     private fun bartender(bar: DiningBar) {
         if (drinks.hasPending(bar.actorId) || bar.waiterIds.isEmpty()) return
+        val owner = "dining-bar:${bar.actorId}"
+        if (coordinator.isBusy(bar.actorId) || !coordinator.isDue("dining-life", owner, System.currentTimeMillis())) return
         val npc = diningActor(bar.actorId) ?: return
         val station = bar.station.inWorld(npc.entity.world)
         if (npc.entity.location.distanceSquared(station) > 9.0) return
         val mug = item(config.emptyMug) ?: return
-        val filledMug = item(config.mug) ?: return
+        if (item(config.mug) == null) return
         val bottle = item(config.pouringBottle) ?: return
-        val owner = "dining-bar:${npc.id}"
-        val beats = listOf(
-            Beat("take-mug", 20) { resources, _ ->
+        val stand = npc.entity.location
+        var animated = config.barAnimationRange > .0 && npc.id == Artisan.MATEO.id &&
+            npc.uniqueId == Artisan.MATEO.uuid && stand.jobPoint().near(station.jobPoint().offset(-1.0, -1.0625, 1.0), .28) &&
+            npc.entity.world.artisanAudience(stand.jobPoint(), config.barAnimationRange)
+        val beats = buildList {
+            if (animated) add(operation(npc, Artisan.MATEO,
+                OriginRestaurantSequence(stand.jobPoint(), station.jobPoint(), config, { mug }, { bottle })) { animated = false })
+            // Keep the native service under the same lease if the model cannot start. A later
+            // interruption (e.g. opening a menu) still stops the entire operation.
+            add(Beat("take-mug", 20, skip = { animated }) { resources, _ ->
                 resources.facePoint(npc, station)
                 resources.equip(npc, Material.GLASS_BOTTLE)
                 resources.item("mug", station, mug, config.emptyMug.scale, config.emptyMug.lift)
                 swing(npc)
                 sound(station, Sound.BLOCK_DECORATED_POT_PLACE, 0.25f, 1.5f)
-            },
-            Beat("pour", 60) { resources, execution ->
+            })
+            add(Beat("pour", 60, skip = { animated }) { resources, execution ->
                 resources.facePoint(npc, station.clone().add(0.0, 0.3, 0.0))
                 var poured = 0
                 execution.repeat(5) {
@@ -288,8 +337,9 @@ internal class OriginDiningLife(
                     if (poured % 4 == 0) { swing(npc); sound(station, Sound.ITEM_BOTTLE_FILL, 0.16f, 1.1f) }
                     ++poured < 11
                 }
-            },
-            Beat("ready", 55) { resources, execution ->
+            })
+            add(Beat("ready", 55) { resources, execution ->
+                resources.releaseArtisan()
                 resources.removeItem("bottle")
                 resources.removeItem("mug")
                 drinks.ready(bar, station)
@@ -301,8 +351,8 @@ internal class OriginDiningLife(
                 sound(station, Sound.BLOCK_NOTE_BLOCK_CHIME, 0.14f, 1.3f)
                 if (!OriginNpcHolograms.hasTemporaryBubble(npc.id))
                     OriginNpcHolograms.showTemporaryBubble(npc.id, listOf(config.readyLines.random()), 60, owner)
-            },
-            Beat("wipe-counter", 50) { resources, execution ->
+            })
+            add(Beat("wipe-counter", 50, skip = { animated }) { resources, execution ->
                 resources.equip(npc, Material.PAPER)
                 swing(npc)
                 execution.after(15) { swing(npc) }
@@ -314,8 +364,8 @@ internal class OriginDiningLife(
                     resources.solid("cloth", cloth, Material.WHITE_WOOL, Vector3f(0.22f, 0.015f, 0.16f))
                     ++wipe < 11
                 }
-            },
-        )
+            })
+        }
         startCycle(owner, setOf(npc.id), beats, config.bartenderRestTicks.random(), cleanup = {
                 OriginNpcHolograms.clearTemporaryBubble(npc.id, owner)
             })
@@ -342,6 +392,10 @@ internal class OriginDiningLife(
                         return
                     }
                     val beat = beats[stepIndex]
+                    if (beat.skip()) {
+                        execution.advance(stepIndex + 1)
+                        return
+                    }
                     beat.action(resources, execution)
                     execution.after(beat.ticks.toLong()) { execution.advance(stepIndex + 1) }
                 }

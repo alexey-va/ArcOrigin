@@ -218,6 +218,11 @@ waiter-game:
 
 # Small, bounded choreography. ARC owns these props; no Denizen tasks.
 life:
+  # The two bartenders use their existing Citizens interactions and the dining lease.
+  bar-animation-range: 15.0
+  polish-actor: 405
+  polish-rest-min-ticks: 220
+  polish-rest-max-ticks: 340
   audience-range: 24.0
   effect-range: 14.0
   max-active-cycles: 4

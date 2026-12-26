@@ -60,6 +60,7 @@ internal data class JobPart(
     val pitch: Double = 0.0,
     val focusTarget: Int? = null,
     val basePitch: Double = 0.0,
+    val ground: Boolean = false,
 ) {
     val block get() = depth > 0.0
     fun stack() = item?.invoke() ?: ItemStack(material)
@@ -184,9 +185,6 @@ internal class OriginJobScene(
                 val created = if (part.block) renderer.spawnBlock(at, part.material.createBlockData())
                     else renderer.spawnItem(at, part.stack())
                 created.mount(part.key, part.at)
-                if (created is PacketItemDisplay) {
-                    created.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-                }
                 created.teleportDuration = frameTicks
                 created.interpolationDuration = frameTicks
                 created
@@ -208,13 +206,21 @@ internal class OriginJobScene(
                 display.isGlowing = part.glow != null
                 display.glowColorOverride = outline(part)
             }
-            val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), if (part.block) part.depth.toFloat() else 1f)
+            val depth = when {
+                part.block -> part.depth.toFloat()
+                part.ground -> part.width.toFloat()
+                else -> 1f
+            }
+            val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), depth)
             val rotation = part.rotation()
             val origin = Vector3f()
             if (part.block) {
                 rotation.transform(origin.set(scale).mul(-.5f))
-            } else if (before == null || before.block || before.fixed != part.fixed) {
-                display.billboard = if (part.fixed) Display.Billboard.FIXED else Display.Billboard.CENTER
+            } else if (display is PacketItemDisplay && (before == null || before.block ||
+                    before.fixed != part.fixed || before.ground != part.ground)) {
+                display.itemDisplayTransform = if (part.ground) ItemDisplay.ItemDisplayTransform.GROUND
+                    else ItemDisplay.ItemDisplayTransform.FIXED
+                display.billboard = if (part.fixed || part.ground) Display.Billboard.FIXED else Display.Billboard.CENTER
             }
             display.transformation = Transformation(origin, rotation, scale, Quaternionf())
         }

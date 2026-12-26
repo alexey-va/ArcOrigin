@@ -58,6 +58,18 @@ class OriginKitchenStepTest : FreeSpec({
             var previous: KitchenFrame? = null
             for (tick in 0..motion.end) {
                 val frame = motion.frame(tick)
+                val chef = motion.cook(tick, frame)
+                chef.pose.feet shouldBe motion.feet
+                chef.pose.right shouldBe frame.grip
+                (chef.parts === frame.parts) shouldBe true
+                if (tick in motion.cuts) {
+                    chef.pose.left!!.near(frame.part("edge").at, .20) shouldBe false
+                    chef.pose.look shouldBe frame.part("edge").at
+                }
+                if (tick == motion.sip) {
+                    chef.pose.left!!.near(frame.part("spoon").at, .25) shouldBe true
+                    (chef.pose.crouch > .035) shouldBe true
+                }
                 if (tick <= motion.swept + motion.change / 2) frame.grip.near(frame.part("grip").at, .06) shouldBe true
                 if (tick >= motion.pickedUp) {
                     val shaft = frame.part("shaft")
