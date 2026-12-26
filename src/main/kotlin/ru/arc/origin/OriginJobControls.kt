@@ -123,12 +123,18 @@ internal class OriginJobControls(
         showBoxes(player, order, boxes, reach)
     }
 
-    fun showBoxes(player: Player, order: UUID, boxes: Map<String, OriginWorkshopAabb>, reach: Double) {
+    fun showBoxes(
+        player: Player, order: UUID, boxes: Map<String, OriginWorkshopAabb>, reach: Double,
+        keepMatching: Boolean = false,
+    ) {
         val id = player.uniqueId
         if (boxes.isEmpty()) return clear(id)
         val old = shown[id]
         val world = player.world
-        val changedStep = old == null || old.frame.context != order || old.world != world.uid || old.boxes.keys != boxes.keys
+        // Core reconciles native entities by key inside one frame context. A different
+        // order, world or stage must still invalidate its controls immediately.
+        val changedStep = old == null || old.frame.context != order || old.world != world.uid ||
+            old.boxes.keys != boxes.keys && (!keepMatching || old.boxes.none { (key, box) -> boxes[key] == box })
         if (!changedStep && old.boxes == boxes && old.reach == reach && current(player)) return
         if (changedStep) clear(id)
         val key = old?.key ?: SpatialSceneKey("job-controls:$id")

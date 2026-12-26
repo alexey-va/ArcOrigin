@@ -78,12 +78,16 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
             val targets = fair.targets(player)
             if (targets.isEmpty()) continue
             visible += id
+            // A neighbouring mug can enter range or be taken while a click is in flight.
+            // Each place in the tavern has a unique key independent of the visible list.
+            val mugs = targets.all { it.first is FairTavern }
             val boxes = buildMap {
                 targets.forEachIndexed { i, (_, target) ->
-                    putAll(originWorkshopInputBoxes("$i-${target.key}", target.bounds()))
+                    val key = if (mugs) "tavern-${target.key}" else "$i-${target.key}"
+                    putAll(originWorkshopInputBoxes(key, target.bounds()))
                 }
             }
-            controls.showBoxes(player, id, boxes, REACH)
+            controls.showBoxes(player, id, boxes, REACH, keepMatching = mugs)
             val eye = player.eyeLocation
             val nearest = targets.minBy { it.second.center.distanceSquared(eye) }.second
             hints.getOrPut(id) { OriginJobGlint() }.guide(player, nearest.center)

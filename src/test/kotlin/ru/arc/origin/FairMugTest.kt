@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.verify
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import org.bukkit.Location
@@ -20,6 +21,8 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.scene.PaperSpatialControls
+import ru.arc.paper.scene.SpatialControlFrame
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.worldcontent.BreweryTableDialogs
 import java.nio.file.Files
@@ -74,6 +77,52 @@ class FairMugTest : StringSpec({
                 bar.viewers = emptyList()
                 bar.advance(10)
                 available().size shouldBe 2
+            }
+        }
+    }
+
+    "an east table click keeps its native target when the stage comes into view" {
+        MockBukkitTestRuntime.open().use {
+            MugBar().use { bar ->
+                bar.furniture()
+                val player = bar.thrower
+                bar.walk(-5.31, 46.5)
+                bar.advance(1)
+                val mugs = bar.act.targets(player)
+                val east = mugs.single { it.key == "table-east" }
+                val stage = mugs.single { it.key == "stage-west" }
+                var available = listOf(mugs.first(), east, stage)
+                every { bar.fair.targets(player) } answers {
+                    available.filter { it.center.distanceSquared(player.eyeLocation) < 7 * 7 }.map { bar.act to it }
+                }
+                val frames = mutableListOf<SpatialControlFrame<UUID, String>>()
+                mockkConstructor(PaperSpatialControls::class) {
+                    every { anyConstructed<PaperSpatialControls<UUID, String>>().apply(any(), capture(frames)) } returns Unit
+                    FairInput(mockk(relaxed = true), bar.fair).use { input ->
+                        fun update(t: Int) = input.tick(t, listOf(player))
+                        update(2)
+                        fun SpatialControlFrame<UUID, String>.table() =
+                            controls.filter { "table-east" in it.key }.map { it.key to it.nativeTarget }
+                        val table = frames.last().table()
+                        table.size shouldBe 2
+                        bar.walk(-4.5, 46.5)
+                        bar.aim(east.center)
+                        update(4)
+                        available = listOf(east, stage)
+                        update(6)
+                        verify(exactly = 0) { anyConstructed<PaperSpatialControls<UUID, String>>().clear(any()) }
+                        frames.size shouldBe 3
+                        frames.map { f -> f.controls.any { "stage-west" in it.key } } shouldBe listOf(false, true, true)
+                        for (frame in frames) {
+                            frame.context shouldBe player.uniqueId
+                            frame.table() shouldBe table
+                        }
+                        bar.act.click(player, east.key)
+                        update(8)
+                        frames.last().controls.single().key shouldBe "aim"
+                        verify(exactly = 1) { anyConstructed<PaperSpatialControls<UUID, String>>().clear(any()) }
+                    }
+                }
             }
         }
     }
