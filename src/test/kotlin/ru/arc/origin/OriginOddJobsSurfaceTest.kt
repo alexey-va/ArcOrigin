@@ -295,7 +295,7 @@ class OriginOddJobsSurfaceTest : StringSpec({
                     Triple(82, 70, 76) to Material.WATER_CAULDRON,
                     Triple(65, 70, 61) to Material.CHEST,
                     Triple(64, 70, 60) to Material.CHEST,
-                    Triple(79, 70, 67) to Material.ANVIL,
+                    Triple(78, 70, 67) to Material.ANVIL,
                 )
                 every { world.getBlockAt(any<Int>(), any<Int>(), any<Int>()) } answers {
                     val bx = firstArg<Int>(); val by = secondArg<Int>(); val bz = thirdArg<Int>()
@@ -321,7 +321,7 @@ class OriginOddJobsSurfaceTest : StringSpec({
                 stations.getValue(OriginOddJobStationId.ANVIL).point shouldBe Location(world, 78.5, 71.04, 76.5)
                 stations.getValue(OriginOddJobStationId.FIRE).point shouldBe Location(world, 83.5, 72.5, 79.5)
                 stations.getValue(OriginOddJobStationId.ORE_STOCK).block.type shouldBe Material.CHEST
-                stations.getValue(OriginOddJobStationId.ENGRAVING).point shouldBe Location(world, 79.5, 71.04, 67.5)
+                stations.getValue(OriginOddJobStationId.ENGRAVING).point shouldBe Location(world, 78.5, 71.04, 67.5)
                 stations.values.all { it.valid() } shouldBe true
                 val supplyBlocks=listOf(Triple(55,70,-135),Triple(55,70,-134),Triple(65,70,-134))
                 supplyBlocks.forEach { blocks[it]=Material.WHITE_CONCRETE }
@@ -334,6 +334,12 @@ class OriginOddJobsSurfaceTest : StringSpec({
                 // A missing source must not silently resolve to the adjacent brush barrel or the animal's trough.
                 blocks[Triple(55, 70, -135)] = Material.AIR
                 originOddJobStations(plan, world).containsKey(OriginOddJobStationId.WELL) shouldBe false
+                // Engraving shares Luka's work surface. A neighbouring anvil cannot take its place.
+                blocks.remove(Triple(78, 70, 67))
+                blocks[Triple(79, 70, 67)] = Material.ANVIL
+                val withoutEngraving = originOddJobStations(plan, world)
+                withoutEngraving.containsKey(OriginOddJobStationId.ENGRAVING) shouldBe false
+                withoutEngraving.getValue(OriginOddJobStationId.ANVIL).point shouldBe stations.getValue(OriginOddJobStationId.ANVIL).point
                 every { world.isChunkLoaded(any<Int>(), any<Int>()) } returns false
                 originOddJobStations(plan, world) shouldBe emptyMap()
             }
