@@ -300,9 +300,9 @@ internal class OriginScribeBody(
         val viewer = event.player
         val actor = native ?: return
         tracking?.pairing(viewer)
-        Bukkit.getScheduler().runTask(ArcOriginPlugin.instance, Runnable {
+        OriginSpawnModule.scribes?.afterPairing {
             if (actor === native && viewer in hidden && actor.isTrackedBy(viewer)) tracking?.set(viewer, actor, true)
-        })
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

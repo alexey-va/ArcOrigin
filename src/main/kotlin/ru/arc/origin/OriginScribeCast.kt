@@ -20,6 +20,10 @@ internal class OriginScribeCast(
     private val decks = identities.keys.associateWith { OriginJobDeck(listOf(0, 1, 2)) }
     fun draw(id: Int) = decks.getValue(id).draw()
 
+    fun afterPairing(refresh: () -> Unit) {
+        tasks.runLater(1L) { refresh() }
+    }
+
     fun open() {
         tasks.runTimer(2L, 2L) {
             val scan = frame++ % 4 == 0
