@@ -18,6 +18,7 @@ class OriginSpawnConfigTest :
                 val plan = OriginChunkPlanner.plan(config.chunkRegion)
 
                 config.enabled shouldBe false
+                config.deskGreetings shouldBe DeskGreetingSettings()
                 config.regenerativeBreakingEnabled shouldBe true
                 config.regenerativeBreakingRestoreDelayTicks shouldBe 100L
                 config.regenerativeBreakingBypassPermission shouldBe "arc.origin.spawn.build"
@@ -59,6 +60,11 @@ class OriginSpawnConfigTest :
                     """
                     enabled: false
                     world: operator_origin
+                    contract-greetings:
+                      enabled: false
+                      range: 5.5
+                      cooldown-ticks: 320
+                      duration-ticks: 52
                     regenerative-breaking:
                       enabled: false
                       restore-delay-ticks: 40
@@ -76,6 +82,7 @@ class OriginSpawnConfigTest :
                 val first = OriginSpawnConfig.load(directory)
                 first.worldName shouldBe "operator_origin"
                 first.regenerativeBreakingEnabled shouldBe false
+                first.deskGreetings shouldBe DeskGreetingSettings(false, 5.5, 320, 52)
                 first.regenerativeBreakingRestoreDelayTicks shouldBe 40L
                 first.regenerativeBreakingBypassPermission shouldBe "custom.origin.builder"
                 first.regenerativeBreakingFeedback.enabled shouldBe false

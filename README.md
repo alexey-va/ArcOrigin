@@ -179,6 +179,34 @@ Citizens events and the original command trait. Check both mouse buttons
 during a gesture and again after cleanup. The Denizen reagent cycle
 belongs to Oliver alone.
 
+## Contract desks on Spawn
+
+Mila (350), Arthur (367), Grigory (390) and Mateo (439) use the existing
+packet display figures. Citizens still owns their names, positions, equipment
+and interactions. ArcContracts chooses the direction of each visitor's speech
+bubble independently. Turning a figure leaves that direction unchanged.
+
+An idle clerk greets a visible arrival within seven blocks with a nod and
+two waves of the free hand. A group shares one greeting. Standing beside the
+counter does not trigger a loop. The guest must leave the outer radius
+(8.5 blocks by default) and approach again after the cooldown. A job or a
+scripted scene takes priority.
+
+At his configured restaurant counter, Mateo faces east into the hall between
+tasks. This resting pose is local to the figure. It also anchors the napkin,
+saucer and shaker gestures. Moving Citizens and the bartender's pouring scene
+keep their own headings.
+
+The optional `contract-greetings` section of `plugins/ARC/modules/origin-spawn.yml`
+defaults to `enabled: true`, `range: 7.0`, `duration-ticks: 46` and
+`cooldown-ticks: 200`. Disabling it restores the three native clerks and
+keeps Mateo's existing restaurant animations.
+
+For a smoke test, walk west along the carpet from the restaurant entrance.
+Check the wave with a clear view of the counter. Verify that a right-click
+offers food delivery and that a sneaking right-click still opens waiter work.
+Close both menus without accepting a shift or handing in an order.
+
 ## Controlled NPC movement
 
 Dining, ambient scenes and the furniture workshop share

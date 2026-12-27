@@ -27,7 +27,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Mateo's requests and Edgar's return outline depend on native tracking. Only conceal their mesh.
+/** Contract requests and Edgar's return outline depend on native tracking. Only conceal their mesh.
  * Never set server invisibility, change public equipment, or override somebody else's glowing bit. */
 internal class OriginScribeTracking(private val entityId: Int) :
     PacketListenerAbstract(PacketListenerPriority.HIGH), AutoCloseable {
@@ -147,7 +147,7 @@ internal class OriginScribeTracking(private val entityId: Int) :
         event.markForReEncode(true)
     }
 
-    // Only the two native ids matter. Do not decode every display transformation or item in the scene.
+    // Only this native id matters. Do not decode every display transformation or item in the scene.
     private fun addressesActor(event: PacketSendEvent): Boolean = when (val wrapper = event.lastUsedWrapper) {
         is WrapperPlayServerEntityMetadata -> wrapper.entityId == entityId
         is WrapperPlayServerEntityEquipment -> wrapper.entityId == entityId

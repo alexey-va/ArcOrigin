@@ -27,7 +27,7 @@ class OriginScribeMotionTest : StringSpec({
         return at.offset(v.x.toDouble(), v.y.toDouble(), v.z.toDouble())
     }
 
-    "all nine walkers alternate the planted boot and opposite hand without losing their gaze" {
+    "all walkers alternate the planted boot and opposite hand without losing their gaze" {
         val direction = look(-23.0, 12.0)
         for (npc in Artisan.entries.map { it.id } + listOf(399, 402)) {
             val lifted = mutableSetOf<String>()

@@ -1,5 +1,7 @@
 package ru.arc.origin
 
+import com.github.retrooper.packetevents.PacketEvents
+import com.github.retrooper.packetevents.PacketEventsAPI
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import io.mockk.Runs
 import io.mockk.every
@@ -19,6 +21,7 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Interaction
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.entity.Villager
 import org.bukkit.event.EventHandler
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.Test
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginNpcHolograms
+import ru.arc.paper.api.ArcVisualPacketBudget
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
@@ -124,20 +128,41 @@ class OriginScribeActorTest {
     @Test
     fun `two jobs and idle share the same body and hitbox until both observers leave`() = villager(true)
 
-    private fun villager(resident: Boolean) {
+    @Test
+    fun `contract bodies keep native tracking, names and the original click through shutdown`() {
+        val previous = PacketEvents.getAPI()
+        try {
+            PacketEvents.setAPI(mockk<PacketEventsAPI<Any>>(relaxed = true))
+            mockkConstructor(OriginScribeTracking::class)
+            every { anyConstructed<OriginScribeTracking>().set(any(), any(), any()) } returns true
+            every { anyConstructed<OriginScribeTracking>().admitted(any()) } returns true
+            every { anyConstructed<OriginScribeTracking>().selected(any()) } returns true
+            for (role in Artisan.entries.filter { it.contractDesk }) villager(true, role)
+        } finally {
+            unmockkConstructor(OriginScribeTracking::class)
+            PacketEvents.setAPI(previous)
+        }
+    }
+
+    private fun villager(resident: Boolean, role: Artisan = Artisan.REMI) {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
-            paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, mockk(relaxed = true),
-                plugin, ServicePriority.Normal)
+            val holograms = mockk<ArcOriginNpcHolograms>(relaxed = true)
+            paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, holograms, plugin, ServicePriority.Normal)
+            if (role.contractDesk) {
+                paper.createSimplePlugin("packetevents")
+                paper.server.servicesManager.register(ArcVisualPacketBudget::class.java, mockk(relaxed = true),
+                    plugin, ServicePriority.Normal)
+            }
             val world = mockk<World>(relaxed = true)
             val registry = mockk<NPCRegistry>()
             val npc = mockk<NPC>()
-            val source = mockk<Villager>(relaxed = true)
+            val source: LivingEntity = if (role.villager) mockk<Villager>(relaxed = true)
+                else mockk<Player>(relaxed = true)
             val nearby = mockk<Player>(relaxed = true)
             val approaching = mockk<Player>(relaxed = true)
             val hit = mockk<Interaction>(relaxed = true)
             val displays = mockk<PaperPacketDisplays>(relaxed = true)
-            val role = Artisan.REMI
             var distance = 25.0
             var nearDistance = 3.0
             var draws = 0
@@ -151,8 +176,9 @@ class OriginScribeActorTest {
                 every { diningRegistry() } returns registry
                 every { registry.getById(any()) } returns null
                 every { registry.getById(role.id) } returns npc
-                every { source.equipment.itemInMainHand } returns ItemStack.empty()
-                every { source.equipment.itemInOffHand } returns ItemStack.empty()
+                every { source.equipment!!.itemInMainHand } returns ItemStack.empty()
+                every { source.equipment!!.itemInOffHand } returns ItemStack.empty()
+                if (source is Player) every { source.playerProfile.hasTextures() } returns true
                 every { npc.id } returns role.id
                 every { npc.uniqueId } returns role.uuid
                 every { npc.isSpawned } returns true
@@ -177,19 +203,71 @@ class OriginScribeActorTest {
                 every { hit.teleport(any<Location>()) } returns true
                 for (viewer in listOf(nearby, approaching)) {
                     every { viewer.world } returns world
-                    every { viewer.canSee(source) } returns true
+                    if (source is Player) every { viewer.canSee(source) } returns true
+                    else every { viewer.canSee(source) } returns true
                     every { viewer.isOnline } returns true
                 }
                 every { nearby.location } answers { home.offset(dz = nearDistance).inWorld(world) }
                 every { approaching.location } answers { home.offset(dx = distance).inWorld(world) }
                 if (resident) {
-                    OriginScribeCast(displays, LifecycleTaskScope(TestTaskScheduler())).use { cast ->
+                    OriginScribeCast(displays, LifecycleTaskScope(TestTaskScheduler())).use scene@ { cast ->
                         val both = listOf(nearby, approaching)
                         cast.tick(world, both)
                         val original = checkNotNull(OriginScribeCast.active[role.id])
                         val group = original.group()
                         assertTrue(admitted!!(nearby))
                         assertFalse(admitted!!(approaching))
+                        if (role.contractDesk) {
+                            var sneaking = false
+                            var tracked = true
+                            every { source.isTrackedBy(nearby) } answers { tracked }
+                            every { nearby.isSneaking } answers { sneaking }
+                            every { nearby.canSee(hit) } returns true
+                            every { nearby.getAttribute(any()) } returns null
+                            every { nearby.eyeLocation } answers {
+                                home.offset(dy = 1.32, dz = 2.0).inWorld(world).apply { yaw = 180f }
+                            }
+                            every { hit.boundingBox } returns BoundingBox(home.x - .36, home.y, home.z - .36,
+                                home.x + .36, home.y + 1.86, home.z + .36)
+                            every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
+                            val commands = mockk<CommandTrait>(relaxed = true)
+                            every { npc.getTraitNullable(CommandTrait::class.java) } returns commands
+                            val clicks = mutableListOf<Boolean>()
+                            paper.server.pluginManager.registerEvents(object : Listener {
+                                @EventHandler fun order(event: NPCRightClickEvent) {
+                                    assertSame(npc, event.npc)
+                                    clicks += event.clicker.isSneaking
+                                    if (event.clicker.isSneaking) event.isCancelled = true
+                                }
+                            }, plugin)
+                            fun click() = paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
+                            click()
+                            sneaking = true
+                            click()
+                            tracked = false
+                            click()
+                            assertEquals(listOf(false, true), clicks)
+                            verify(exactly = 1) { commands.dispatch(nearby, CommandTrait.Hand.RIGHT) }
+                            cast.greetings = DeskGreetingSettings(enabled = false)
+                            cast.tick(world, both)
+                            assertEquals(role == Artisan.MATEO, role.id in OriginScribeCast.active)
+                            cast.close()
+                            assertNull(OriginScribeCast.active[role.id])
+                            verify(exactly = 1) {
+                                anyConstructed<OriginScribeTracking>().set(nearby, source, true)
+                                anyConstructed<OriginScribeTracking>().set(nearby, source, false)
+                                nearby.showEntity(plugin, hit)
+                                hit.remove()
+                                group.close()
+                            }
+                            verify(exactly = 0) {
+                                nearby.hideEntity(plugin, source)
+                                nearby.showEntity(plugin, source)
+                                source.isInvisible = any()
+                                holograms.setNameHiddenTemporarily(role.id, any(), any())
+                            }
+                            return@scene
+                        }
                         distance = 23.9
                         cast.tick(world, both)
                         assertTrue(admitted!!(approaching))

@@ -20,6 +20,7 @@ internal class OriginSpawnConfig private constructor(
     private val source: Config,
     val enabled: Boolean,
     val worldName: String,
+    val deskGreetings: DeskGreetingSettings,
     val regenerativeBreakingEnabled: Boolean,
     val regenerativeBreakingRestoreDelayTicks: Long,
     val regenerativeBreakingBypassPermission: String,
@@ -160,6 +161,13 @@ internal class OriginSpawnConfig private constructor(
                 source = source,
                 enabled = enabled,
                 worldName = source.string("world", "rc_origin_spawn").trim(),
+                deskGreetings = DeskGreetingSettings(
+                    enabled = source.bool("contract-greetings.enabled", true),
+                    range = source.doubleOrNull("contract-greetings.range")
+                        ?.takeIf { it.isFinite() }?.coerceIn(2.0, 12.0) ?: 7.0,
+                    cooldownTicks = source.integer("contract-greetings.cooldown-ticks", 200).coerceIn(80, 2400),
+                    durationTicks = source.integer("contract-greetings.duration-ticks", GREETING_TICKS).coerceIn(34, 72),
+                ),
                 regenerativeBreakingEnabled = source.bool("regenerative-breaking.enabled", true),
                 regenerativeBreakingRestoreDelayTicks =
                     source.long("regenerative-breaking.restore-delay-ticks", 100L).coerceIn(1L, 1_200L),

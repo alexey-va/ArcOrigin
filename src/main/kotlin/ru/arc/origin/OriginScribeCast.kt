@@ -8,13 +8,14 @@ import ru.arc.logging.ArcLogging.warn
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
 
-/** One clock for the nine Citizens on Spawn. A scene borrows the pose, not the lifetime of the body. */
+/** One clock for the Citizens on Spawn. A scene borrows the pose, not the lifetime of the body. */
 internal class OriginScribeCast(
     private val displays: PaperPacketDisplays,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
 ) : AutoCloseable {
     private var frame = 0
     private val retry = mutableMapOf<Int, Int>()
+    var greetings = DeskGreetingSettings()
 
     // Keep the order across audience changes. Each worker finishes their own bag before a reshuffle.
     private val decks = identities.keys.associateWith { OriginJobDeck(listOf(0, 1, 2)) }
@@ -43,8 +44,13 @@ internal class OriginScribeCast(
         if (viewers.isNullOrEmpty() && active.isEmpty()) return
         for ((id, uuid) in identities) {
             val body = active[id]
+            // Mateo already has a restaurant body and a work lease, independent of desk greetings.
+            if (!greetings.enabled && id in greetingOnly) {
+                body?.close()
+                continue
+            }
             if (body != null) {
-                if (body.resident) body.update(world, viewers)
+                if (body.resident) body.update(world, viewers, greetings)
                 continue
             }
             if (viewers.isNullOrEmpty() || frame < (retry[id] ?: 0)) continue
@@ -75,6 +81,7 @@ internal class OriginScribeCast(
         const val RANGE = 24.0
         // Hysteresis keeps a player at the edge from toggling the entire figure with each step.
         const val EXIT_RANGE = 28.0
+        val greetingOnly = Artisan.entries.filter { it.contractDesk && it != Artisan.MATEO }.map { it.id }.toSet()
         val identities = buildMap {
             put(399, UUID.fromString("62049fcc-626d-4551-83c4-e81d824f5822"))
             put(OriginMaster.IRIS.npcId, OriginMaster.IRIS.uuid)

@@ -71,12 +71,31 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
     cloth("belt", black, .0, .048, .013, .507, .076, .300)
     if (artisan != null) {
         cloth("buckle", gold, .0, .049, .151, .099, .079, .037)
-        if (artisan == Artisan.CHRIS || artisan == Artisan.MATEO) {
+        if (artisan == Artisan.MILA) {
+            // The ledger keeper wears brass-pinned leather straps over her claret tunic.
+            cloth("bodice", artisan.apron, .0, .256, .132, .478, .319, .031)
+            for (s in intArrayOf(-1, 1)) {
+                cloth("strap-$s", artisan.apron, s * .158, .535, .133, .071, .332, .029)
+                cloth("stud-$s", gold, s * .158, .428, .158, .052, .052, .021)
+            }
+            cloth("collar", stripe, .0, .648, .139, .244, .088, .038)
+        } else if (artisan == Artisan.GRIGORY) {
+            cloth("vest", artisan.apron, .0, .364, .0, .508, .576, .279)
+            cloth("placket", stripe, .0, .341, .144, .078, .502, .025)
+            for (i in 0..2) cloth("button-$i", gold, .0, .223 + i * .134, .160, .041, .041, .017)
+            cloth("collar", coat, .0, .614, .142, .135, .134, .037)
+        } else if (artisan == Artisan.CHRIS || artisan == Artisan.MATEO || artisan == Artisan.ARTHUR) {
             // Layer the shirt over a single waistcoat so the two sides meet below the buttons.
             cloth("vest", artisan.apron, .0, .351, .135, .490, .484, .033)
             cloth("shirtfront", white, .0, .440, .143, .142, .406, .040)
-            cloth("tie", stripe, .0, .597, .174, .187, .066, .044)
-            cloth("buttons", if (artisan == Artisan.CHRIS) gold else black, .0, .330, .167, .030, .199, .023)
+            if (artisan == Artisan.ARTHUR) {
+                cloth("tie", stripe, .0, .474, .174, .073, .288, .044)
+                cloth("knot", stripe, .0, .617, .178, .110, .074, .054)
+                cloth("pin", gold, -.155, .522, .161, .076, .034, .020)
+            } else {
+                cloth("tie", stripe, .0, .597, .174, .187, .066, .044)
+                cloth("buttons", if (artisan == Artisan.CHRIS) gold else black, .0, .330, .167, .030, .199, .023)
+            }
         } else {
             // The shirt neckline cuts two shoulder straps out of one continuous apron.
             cloth("apron", artisan.apron, .0, .229, .137, .404, .914, .039)

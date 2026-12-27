@@ -16,7 +16,8 @@ class OriginRestaurantSequenceTest : StringSpec({
         Files.deleteIfExists(file)
     }
     val stand = JobPoint(-53.5, 72.0, 57.5)
-    val station = config.bars.single { it.actorId == 439 }.station
+    val bar = config.bars.single { it.actorId == 439 }
+    val station = bar.station
     val bench = JobPoint(station.x, station.y, station.z)
     val scene = OriginRestaurantSequence(stand, bench, config)
     val frames = (0..scene.duration).map(scene::frame)
@@ -33,6 +34,8 @@ class OriginRestaurantSequenceTest : StringSpec({
 
     "one mug comes off the ledge, slides on the carpet and is left exactly where the waiter takes over" {
         bench shouldBe JobPoint(-52.5, 73.0625, 56.5)
+        bar.atMateoCounter(stand) shouldBe true
+        bar.atMateoCounter(stand.offset(.29, .0, .0)) shouldBe false
         val first = frames.first()
         val last = frames.last()
         first.pose.feet shouldBe stand

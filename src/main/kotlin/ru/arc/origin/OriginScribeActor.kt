@@ -135,7 +135,7 @@ internal class OriginScribeBody(
             skin = { head }
         }
         native = actor
-        if (resident && (artisan == Artisan.MATEO || artisan == Artisan.EDGAR)) {
+        if (artisan?.contractDesk == true || resident && artisan == Artisan.EDGAR) {
             if (!Bukkit.getPluginManager().isPluginEnabled("packetevents")) return@guarded false
             tracking = OriginScribeTracking(actor.entityId)
         }
@@ -151,6 +151,11 @@ internal class OriginScribeBody(
         }
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         viewers.forEach { if (it.seesActor(actor)) hide(it, actor) }
+        if (resident && artisan?.contractDesk == true) {
+            // The profile, clothing and real hand items must appear in the very first display frame.
+            val pose = motion.sample(actor, false, false, hidden) ?: return@guarded false
+            return@guarded render(pose, carry = true)
+        }
         val eye = actor.eyeLocation
         render(ScribePose(home, actor.location.yaw.toDouble(), eye.add(eye.direction).jobPoint()))
     }
@@ -200,7 +205,7 @@ internal class OriginScribeBody(
         if (actor === native && work == null) motion.swing(contact)
     }
 
-    fun update(currentWorld: World, viewers: List<Player>?) = guarded {
+    fun update(currentWorld: World, viewers: List<Player>?, greetings: DeskGreetingSettings) = guarded {
         if (currentWorld !== world || target?.isValid != true) return@guarded false
         if (viewers != null) {
             viewers.forEach(::reconcile)
@@ -209,7 +214,7 @@ internal class OriginScribeBody(
         if (work != null) return@guarded true
         val actor = native ?: return@guarded false
         if (actor !== citizen()?.entity) return@guarded false
-        val next = motion.sample(actor, viewers != null, transition != null, hidden) ?: return@guarded true
+        val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings) ?: return@guarded true
         render(next, carry = true)
     }
 
@@ -267,7 +272,7 @@ internal class OriginScribeBody(
     private fun reconcile(viewer: Player) {
         val actor = native ?: return
         if (viewer.hasMetadata("NPC")) return
-        if (viewer.world.uid != world.uid || !withinStage(viewer)) {
+        if (viewer.world.uid != world.uid || !withinStage(viewer) || tracking != null && !viewer.seesActor(actor)) {
             if (hidden.remove(viewer)) {
                 target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
                 restore(viewer, actor)
@@ -323,13 +328,16 @@ internal class OriginScribeBody(
         val hit = target ?: return
         if (!hit.isValid || player !in hidden || !player.isOnline || player.isDead ||
             player.world.uid != world.uid || player.gameMode == GameMode.SPECTATOR || !player.canSee(hit)) return
-        val npc = citizen()?.takeIf { it.entity === native } ?: return
+        val actor = native ?: return
+        val npc = citizen()?.takeIf { it.entity === actor } ?: return
+        if (tracking != null && (!player.seesActor(actor) || !actor.isTrackedBy(player))) return
         val eye = player.eyeLocation
         val ray = eye.direction
         val reach = SpatialReach.NativeInteraction.distance(player).coerceAtMost(4.5)
         val contact = hit.boundingBox.expand(.08).rayTrace(eye.toVector(), ray, reach) ?: return
         val distance = eye.toVector().distance(contact.hitPosition)
         if (world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, true) != null) return
+        if (motion.waving) transition()
         motion.pause()
         val event = if (hand == CommandTrait.Hand.RIGHT) NPCRightClickEvent(npc, player) else NPCLeftClickEvent(npc, player)
         // Citizens' EventListen dispatches the trait separately, after consumers have had a chance to cancel.

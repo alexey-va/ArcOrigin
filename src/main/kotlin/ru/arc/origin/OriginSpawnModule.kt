@@ -143,6 +143,7 @@ object OriginSpawnModule : PluginModule, Listener {
             scribes?.close()
             scribes = null
         }
+        scribes?.greetings = config.deskGreetings
         chunks?.apply(config)
         showcase?.apply(config)
         breakBypassPermission = config.regenerativeBreakingBypassPermission

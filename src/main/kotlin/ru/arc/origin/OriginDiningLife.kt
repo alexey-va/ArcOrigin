@@ -310,7 +310,7 @@ internal class OriginDiningLife(
         val bottle = item(config.pouringBottle) ?: return
         val stand = npc.entity.location
         var animated = config.barAnimationRange > .0 && npc.id == Artisan.MATEO.id &&
-            npc.uniqueId == Artisan.MATEO.uuid && stand.jobPoint().near(station.jobPoint().offset(-1.0, -1.0625, 1.0), .28) &&
+            npc.uniqueId == Artisan.MATEO.uuid && bar.atMateoCounter(stand.jobPoint()) &&
             npc.entity.world.artisanAudience(stand.jobPoint(), config.barAnimationRange)
         val beats = buildList {
             if (animated) add(operation(npc, Artisan.MATEO,

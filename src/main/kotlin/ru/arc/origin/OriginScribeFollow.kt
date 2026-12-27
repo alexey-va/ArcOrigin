@@ -25,6 +25,9 @@ internal class OriginScribeFollow(private val id: Int) {
     private var dirty = true
     private var wait = Random.nextInt(14, 33)
     private var quiet = 0
+    private val greeting = if (Artisan.byId(id)?.contractDesk == true) OriginDeskGreeting() else null
+    val waving get() = greeting?.playing == true
+    private val hasInterludes = id != Artisan.DORAN.id && id != Artisan.EDGAR.id && id !in OriginScribeCast.greetingOnly
     private var gesture: ScribeInterlude? = null
     private var props = emptyList<JobPart>()
 
@@ -33,6 +36,7 @@ internal class OriginScribeFollow(private val id: Int) {
         moving = .0
         contact = 0
         stroke = .0
+        greeting?.stop()
         gesture = null
         props = emptyList()
         wait = Random.nextInt(8, 15)
@@ -41,6 +45,7 @@ internal class OriginScribeFollow(private val id: Int) {
 
     fun pause() {
         quiet = 60
+        greeting?.stop()
         gesture = null
         dirty = true
     }
@@ -68,7 +73,8 @@ internal class OriginScribeFollow(private val id: Int) {
         }
     }
 
-    fun sample(actor: LivingEntity, scan: Boolean, blending: Boolean, audience: Set<Player>): ScribePose? {
+    fun sample(actor: LivingEntity, scan: Boolean, blending: Boolean, audience: Set<Player>,
+               greetings: DeskGreetingSettings = DeskGreetingSettings()): ScribePose? {
         val location = actor.location
         val feet = location.jobPoint()
         val before = last
@@ -79,7 +85,13 @@ internal class OriginScribeFollow(private val id: Int) {
         val carry = saddle || tongs
         if (scan || dirty || before == null || carry != carrying) equipment(actor)
         val displaced = before == null || !feet.near(before, .001)
-        val turned = abs(Math.IEEEremainder(location.yaw - yaw, 360.0)) > .5 || abs(location.pitch - pitch) > .5
+        // The hall is east of this counter. Citizens can keep the last yaw of a conversation or a pour.
+        // Only a stationary display uses this mark. Walking and borrowed work poses keep their own heading.
+        val faceHall = id == Artisan.MATEO.id && speed == .0 && contact == 0 &&
+            OriginDiningLayout.lifeConfig.bars.any { it.atMateoCounter(feet) }
+        val heading = if (faceHall) -90.0 else location.yaw.toDouble()
+        val tilt = if (faceHall) .0 else location.pitch.toDouble()
+        val turned = abs(Math.IEEEremainder(heading - yaw, 360.0)) > .5 || abs(tilt - pitch) > .5
         val changed = dirty || displaced || turned || blending || moving != speed || carrying != carry || contact != 0
         carrying = carry
         if (stride in .002..1.5) distance += stride
@@ -96,23 +108,33 @@ internal class OriginScribeFollow(private val id: Int) {
         if (interrupted) pause()
         if (gesture == null && wait > 0) wait -= OriginArtisan.FRAME
         if (quiet > 0) quiet -= OriginArtisan.FRAME
-        val ready = quiet <= 0 && wait <= 0 && gesture == null && !carry && !blending && !displaced && contact == 0 &&
-            id != Artisan.DORAN.id && id != Artisan.EDGAR.id
+        val idle = quiet <= 0 && gesture == null && !carry && !blending && !displaced && contact == 0
+        val wasWaving = waving
+        greeting?.sample(actor, location, audience, scan && gesture == null,
+            idle && (scan || wasWaving) && free(), main == null, off == null, greetings)
+        if (wasWaving && !waving) wait = 60
+        val ready = hasInterludes && idle && !waving && wait <= 0
         val start = if (ready) {
             wait = 8
             OriginSpawnModule.scribes?.takeIf {
                 free() && audience.any { !it.isDead && it.gameMode != GameMode.SPECTATOR && it.location.jobPoint().near(feet, 15.0) }
             }
         } else null
-        if (!changed && gesture == null && !interrupted && start == null) return null
+        if (!changed && gesture == null && !interrupted && start == null && !waving && !wasWaving) return null
         dirty = false
         last = feet
-        yaw = location.yaw.toDouble()
-        pitch = location.pitch.toDouble()
+        yaw = heading
+        pitch = tilt
         fun walking(): ScribePose {
-            val view = location.direction
-            return scribeWalkingPose(feet, yaw, JobPoint(view.x, view.y, view.z), distance, moving,
+            val view = if (faceHall) JobPoint(1.0, .0, .0) else location.direction.let { JobPoint(it.x, it.y, it.z) }
+            val pose = scribeWalkingPose(feet, yaw, view, distance, moving,
                 main?.type, off?.type, stroke, saddle, tongs)
+            return if (greeting != null && moving == .0 && contact == 0) deskStance(id, pose, main?.type) else pose
+        }
+        if (greeting?.playing == true) {
+            val pose = greeting.next(walking())
+            if (!greeting.playing) wait = 60
+            return pose
         }
         if (start != null) gesture = ScribeInterlude(id, start.draw(id), walking())
         val action = gesture ?: return walking()
@@ -131,6 +153,7 @@ internal class OriginScribeFollow(private val id: Int) {
         399 -> OriginCharmsModule.available()
         402 -> OriginCharmsModule.freeForGesture()
         369 -> !OriginAmbientScenesModule.busy(id)
+        in OriginScribeCast.greetingOnly -> !OriginAmbientScenesModule.busy(id)
         405, 411, 439 -> !OriginAmbientScenesModule.busy(id) && OriginDiningModule.freeForGesture(id)
         else -> false
     }

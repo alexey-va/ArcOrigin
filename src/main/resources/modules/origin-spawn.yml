@@ -3,6 +3,14 @@
 enabled: false
 world: rc_origin_spawn
 
+# Wave once to arrivals at the four contract desks. Disabling restores the three
+# native clerks and leaves Mateo's restaurant scenes and interactions intact.
+contract-greetings:
+  enabled: true
+  range: 7.0
+  cooldown-ticks: 200
+  duration-ticks: 46
+
 # While the Origin module is enabled, ARC always cancels real block breaking in
 # this world. This optional layer shows the block disappearing only to that
 # player: no drops, physics, or container loss. Disable it for plain protection.

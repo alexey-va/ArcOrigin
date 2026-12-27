@@ -6,7 +6,11 @@ import kotlin.math.sin
 /** A verified GROUND model, including its bottom-to-anchor support correction. */
 internal data class DiningProp(val item: String, val scale: Float, val lift: Float)
 
-internal data class DiningBar(val actorId: Int, val station: OriginDiningPoint, val waiterIds: Set<Int> = emptySet())
+internal data class DiningBar(val actorId: Int, val station: OriginDiningPoint, val waiterIds: Set<Int> = emptySet()) {
+    // Both the pour and the resting pose use the same service mark behind the mug station.
+    private val stand = JobPoint(station.x - 1.0, station.y - 1.0625, station.z + 1.0)
+    fun atMateoCounter(feet: JobPoint) = actorId == Artisan.MATEO.id && feet.near(stand, .28)
+}
 
 internal data class OriginDiningLifeConfig(
     val audienceRange: Double = 24.0,

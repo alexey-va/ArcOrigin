@@ -32,6 +32,15 @@ internal enum class Artisan(
     EDGAR(349, UUID.fromString("88a32d61-e684-478e-b2e8-6e2fe739dd27"),
         Material.SMOOTH_SANDSTONE, Material.BROWN_WOOL, Material.BROWN_TERRACOTTA,
         Material.RED_TERRACOTTA, Material.BROWN_TERRACOTTA),
+    MILA(350, UUID.fromString("9b6b7f2c-65c1-458b-ad81-f77a7852943f"),
+        Material.RED_TERRACOTTA, Material.SMOOTH_SANDSTONE, Material.BROWN_TERRACOTTA,
+        Material.GRAY_TERRACOTTA, Material.WHITE_TERRACOTTA),
+    ARTHUR(367, UUID.fromString("c46e56ea-96f7-4770-8f71-c9ed234ba01b"),
+        Material.BLUE_WOOL, Material.RED_WOOL, Material.BLACK_WOOL,
+        Material.BLACK_TERRACOTTA, Material.WHITE_TERRACOTTA),
+    GRIGORY(OriginMaster.GRIGORY.npcId, OriginMaster.GRIGORY.uuid,
+        Material.SMOOTH_SANDSTONE, Material.BROWN_TERRACOTTA, Material.RED_TERRACOTTA,
+        Material.BROWN_WOOL, Material.WHITE_TERRACOTTA),
     EMMA(369, UUID.fromString("54436e45-ffca-4945-a841-d9876f48ce6f"),
         Material.RED_NETHER_BRICKS, Material.PINK_TERRACOTTA, Material.GRAY_WOOL,
         Material.GRAY_CONCRETE, Material.WHITE_TERRACOTTA),
@@ -49,6 +58,7 @@ internal enum class Artisan(
         Material.GRAY_TERRACOTTA, Material.WHITE_TERRACOTTA);
 
     val villager get() = this == MATEO || this == REMI
+    val contractDesk get() = this == MILA || this == ARTHUR || this == GRIGORY || this == MATEO
 
     companion object {
         fun byId(id: Int) = entries.firstOrNull { it.id == id }

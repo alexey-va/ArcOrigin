@@ -29,6 +29,16 @@ private fun JobPoint.local(yaw: Double, x: Double, y: Double, z: Double): JobPoi
 
 private fun JobPoint.towards(end: JobPoint, t: Double) = this - (this - end) * t
 
+/** Rotate both grips about the same feet as the coat, including an item held during a greeting. */
+internal fun ScribePose.turnedBy(degrees: Double): ScribePose {
+    if (degrees == .0) return this
+    fun turn(point: JobPoint): JobPoint {
+        val offset = point - feet
+        return feet.local(degrees, offset.x, offset.y, offset.z)
+    }
+    return copy(yaw = yaw + degrees, look = turn(look), right = right?.let(::turn), left = left?.let(::turn))
+}
+
 // Match the neck in scribeActorFrame so that bobbing and leaning never steer the gaze.
 private fun ScribePose.eye() = feet.local(yaw, .0, hipHeight + .720 * cos(lean) + .195, .720 * sin(lean))
 
