@@ -63,7 +63,7 @@ internal fun World.artisanAudience(point: JobPoint, range: Double): Boolean {
         }.isNotEmpty()
 }
 
-/** One joint lifetime for the borrowed skin, click target, props and sounds. The venue owns the clock. */
+/** A venue owns its work pose, props and sounds. The same body stays at the station between shifts. */
 internal class OriginArtisan(
     private val world: World, displays: PaperPacketDisplays, val role: Artisan, home: JobPoint,
 ) : AutoCloseable {

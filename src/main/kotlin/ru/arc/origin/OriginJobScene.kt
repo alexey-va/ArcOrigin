@@ -206,6 +206,10 @@ internal class OriginJobScene(
                 display.isGlowing = part.glow != null
                 display.glowColorOverride = outline(part)
             }
+            // A walking figure translates many rigid pieces without changing their local transform.
+            if (before != null && part.width == before.width && part.height == before.height &&
+                part.depth == before.depth && part.pitch == before.pitch && part.yaw == before.yaw &&
+                part.basePitch == before.basePitch && part.fixed == before.fixed && part.ground == before.ground) continue
             val depth = when {
                 part.block -> part.depth.toFloat()
                 part.ground -> part.width.toFloat()

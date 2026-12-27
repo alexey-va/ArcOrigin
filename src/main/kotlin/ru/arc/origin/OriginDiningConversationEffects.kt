@@ -69,7 +69,7 @@ internal class OriginDiningConversationEffects(
             actorIds.forEach { id -> diningActor(id)?.let { npc ->
                 owned.gestures.equip(npc, mug)
                 owned.gestures.useItem(npc)
-                (npc.entity as? LivingEntity)?.swingMainHand()
+                OriginScribeActor.swing(npc)
             } }
             owned.tasks.runLater(24) {
                 if (owners[ownerToken] === owned) requireClean(owned.gestures)

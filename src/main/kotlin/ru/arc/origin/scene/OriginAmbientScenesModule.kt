@@ -29,6 +29,7 @@ import org.joml.AxisAngle4f
 import org.joml.Vector3f
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
+import ru.arc.origin.OriginScribeActor
 import ru.arc.origin.ArcOriginPlugin
 import ru.arc.origin.Artisan
 import ru.arc.origin.OriginNpcHolograms
@@ -97,6 +98,9 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     }
 
     fun cycleKeys(): List<OriginSceneCycleKey> = service?.cycleKeys().orEmpty()
+
+    internal fun busy(actorId: Int) = service?.busy(actorId) == true
+    internal fun follows(actorId: Int, key: String) = service?.follows(actorId, key) == true
 
     internal fun activeCycleCount(): Int? = service?.activeCycleCount()
 
@@ -287,6 +291,9 @@ private class OriginSceneService(
     fun cycleKeys(): List<OriginSceneCycleKey> = plan.scenes.flatMap { scene ->
         scene.cycles.map { cycle -> OriginSceneCycleKey(scene.id, cycle.id) }
     }
+
+    fun busy(actorId: Int) = coordinator.isBusy(actorId)
+    fun follows(actorId: Int, key: String) = active.values.any { it.followingDisplays[key]?.followActorId == actorId }
 
     fun activeCycleCount(): Int? = if (closed || closing) null else active.size
 
@@ -800,7 +807,10 @@ private class OriginSceneService(
         if (lookLocation != null && (step.feedbackAnchor != null || step.feedbackSurface != null)) {
             actor?.let { running.resources.facePoint(it, lookLocation) }
         }
-        (actor?.entity as? LivingEntity)?.swingMainHand()
+        (actor?.entity as? LivingEntity)?.let {
+            it.swingMainHand()
+            OriginScribeActor.swing(step.actorId, it, step.contactTicks)
+        }
         fun contact() {
             if (step.contactTicks > 0 && (actor?.isSpawned != true || hasDeniedFlag(running) ||
                     playerOccupiesYieldZone(running.scene, running.cycle))) {

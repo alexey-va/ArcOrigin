@@ -119,7 +119,12 @@ class OriginScribeActorTest {
     }
 
     @Test
-    fun `a villager and every moving part exchange visibility together for each approaching viewer`() {
+    fun `a villager and every moving part exchange visibility together for each approaching viewer`() = villager(false)
+
+    @Test
+    fun `two jobs and idle share the same body and hitbox until both observers leave`() = villager(true)
+
+    private fun villager(resident: Boolean) {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
             paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, mockk(relaxed = true),
@@ -134,15 +139,20 @@ class OriginScribeActorTest {
             val displays = mockk<PaperPacketDisplays>(relaxed = true)
             val role = Artisan.REMI
             var distance = 25.0
+            var nearDistance = 3.0
+            var draws = 0
             var admitted: ((Player) -> Boolean)? = null
             mockkStatic(::diningRegistry)
             mockkConstructor(OriginJobScene::class)
             val actor = OriginScribeActor(world, displays, 2, role.id, role.uuid, home)
             try {
-                every { anyConstructed<OriginJobScene>().show(any()) } just Runs
+                every { anyConstructed<OriginJobScene>().show(any()) } answers { draws++ }
                 every { displays.createAudienceGroup(any()) } answers { admitted = firstArg(); mockk(relaxed = true) }
                 every { diningRegistry() } returns registry
+                every { registry.getById(any()) } returns null
                 every { registry.getById(role.id) } returns npc
+                every { source.equipment.itemInMainHand } returns ItemStack.empty()
+                every { source.equipment.itemInOffHand } returns ItemStack.empty()
                 every { npc.id } returns role.id
                 every { npc.uniqueId } returns role.uuid
                 every { npc.isSpawned } returns true
@@ -170,8 +180,60 @@ class OriginScribeActorTest {
                     every { viewer.canSee(source) } returns true
                     every { viewer.isOnline } returns true
                 }
-                every { nearby.location } answers { home.offset(dz = 3.0).inWorld(world) }
+                every { nearby.location } answers { home.offset(dz = nearDistance).inWorld(world) }
                 every { approaching.location } answers { home.offset(dx = distance).inWorld(world) }
+                if (resident) {
+                    OriginScribeCast(displays, LifecycleTaskScope(TestTaskScheduler())).use { cast ->
+                        val both = listOf(nearby, approaching)
+                        cast.tick(world, both)
+                        val original = checkNotNull(OriginScribeCast.active[role.id])
+                        val group = original.group()
+                        assertTrue(admitted!!(nearby))
+                        assertFalse(admitted!!(approaching))
+                        distance = 23.9
+                        cast.tick(world, both)
+                        assertTrue(admitted!!(approaching))
+                        for (action in 0..1) {
+                            assertTrue(actor.start())
+                            assertSame(group, actor.audienceAt!!(home))
+                            assertTrue(actor.show(ScribePose(home, 45.0, home.offset(dy = 1.0, dz = .7))))
+                            actor.close()
+                            distance = 25.0
+                            repeat(6) { cast.tick(world, both) }
+                            val count = draws
+                            repeat(6) { cast.tick(world, both) }
+                            assertEquals(count, draws, "standing still must not rebuild any part")
+                            assertSame(original, OriginScribeCast.active[role.id])
+                            assertTrue(admitted!!(approaching))
+                            verify(exactly = 0) {
+                                nearby.showEntity(plugin, source)
+                                approaching.showEntity(plugin, source)
+                                hit.remove()
+                                group.close()
+                            }
+                        }
+                        verify(exactly = 1) {
+                            world.spawn(any(), Interaction::class.java, any<Consumer<in Interaction>>())
+                            nearby.hideEntity(plugin, source)
+                            nearby.showEntity(plugin, hit)
+                            approaching.hideEntity(plugin, source)
+                        }
+                        distance = 28.1
+                        cast.tick(world, both)
+                        assertFalse(admitted!!(approaching))
+                        assertTrue(admitted!!(nearby))
+                        nearDistance = 29.0
+                        cast.tick(world, both)
+                        assertNull(OriginScribeCast.active[role.id])
+                        verify(exactly = 1) {
+                            nearby.showEntity(plugin, source)
+                            approaching.showEntity(plugin, source)
+                            hit.remove()
+                            group.close()
+                        }
+                    }
+                    return@use
+                }
                 assertTrue(actor.start())
                 val audience = requireNotNull(actor.audienceAt)
                 val group = audience(home)

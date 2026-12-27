@@ -448,7 +448,7 @@ internal class OriginDiningLife(
     private fun particle(particle: Particle, at: Location, count: Int, x: Double, y: Double, z: Double) {
         nearby(at).forEach { it.spawnParticle(particle, at, count, x, y, z, 0.0) }
     }
-    private fun swing(npc: NPC) { (npc.entity as? LivingEntity)?.swingMainHand() }
+    private fun swing(npc: NPC) { OriginScribeActor.swing(npc) }
 
     override fun close() {
         if (closed) return

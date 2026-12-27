@@ -60,6 +60,7 @@ internal object OriginCharmsModule : PluginModule {
 
     fun available(): Boolean = game?.closed == false
     fun start(player: Player): Boolean = game?.beginShift(player) == true
+    internal fun freeForGesture() = game?.freeForGesture() == true
     fun isWorking(playerId: UUID) = game?.isWorking(playerId) == true
     fun stop(player: Player) = game?.stop(player) == true
 
@@ -126,6 +127,7 @@ internal class OriginCharmsGame(
         }
     }
 
+    fun freeForGesture() = shifts.isEmpty() && !closed
     fun isWorking(id: UUID) = id in shifts
     internal fun currentCase(id: UUID) = shifts[id]?.case
 

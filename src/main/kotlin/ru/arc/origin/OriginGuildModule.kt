@@ -74,6 +74,7 @@ internal object OriginGuildModule : PluginModule {
 
     fun available() = game?.closed == false
     fun start(player: Player) = game?.start(player) == true
+    internal fun freeForGesture() = game?.freeForGesture() == true
     fun isWorking(playerId: UUID) = game?.isWorking(playerId) == true
     fun pausePaperwork() { game?.pausePaperwork() }
     fun stop(player: Player) = game?.stop(player) == true
@@ -136,6 +137,7 @@ internal class OriginGuildGame(
         }
     }
 
+    fun freeForGesture() = shifts.isEmpty() && !closed
     fun isWorking(id: UUID) = id in shifts
     fun pausePaperwork() { paperwork?.interrupt(tick) }
     internal fun currentCase(id: UUID) = shifts[id]?.case

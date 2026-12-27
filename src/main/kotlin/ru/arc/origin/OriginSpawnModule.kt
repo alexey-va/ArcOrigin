@@ -25,6 +25,8 @@ object OriginSpawnModule : PluginModule, Listener {
     override val priority = 22
 
     private var currentConfig: OriginSpawnConfig? = null
+    internal var scribes: OriginScribeCast? = null
+        private set
     private var chunks: OriginSpawnChunkManager? = null
     private var showcase: AuctionShowcaseManager? = null
     private var breakProtection: OriginBreakProtection? = null
@@ -50,6 +52,8 @@ object OriginSpawnModule : PluginModule, Listener {
         HandlerList.unregisterAll(this)
         itemsAdderProtection?.let(HandlerList::unregisterAll)
         itemsAdderProtection = null
+        scribes?.close()
+        scribes = null
         showcase?.shutdown()
         showcase = null
         currentConfig = null
@@ -132,6 +136,13 @@ object OriginSpawnModule : PluginModule, Listener {
 
     private fun apply(config: OriginSpawnConfig) {
         currentConfig = config
+        val animate = config.enabled && config.worldName == GUILD_WORLD && Bukkit.getPluginManager().isPluginEnabled("Citizens")
+        if (animate && scribes == null) {
+            scribes = OriginScribeCast(ArcOriginPlugin.instance.propDisplays()).also { it.open() }
+        } else if (!animate) {
+            scribes?.close()
+            scribes = null
+        }
         chunks?.apply(config)
         showcase?.apply(config)
         breakBypassPermission = config.regenerativeBreakingBypassPermission

@@ -6,7 +6,8 @@ import ru.arc.config.Config
 import ru.arc.origin.Artisan
 import ru.arc.origin.OriginArtisan
 import ru.arc.origin.OriginSaddlerSequence
-import ru.arc.origin.OriginSmithSequence
+import ru.arc.origin.OriginSpawnModule
+import ru.arc.origin.smithSequence
 import ru.arc.origin.artisanAudience
 import ru.arc.origin.jobPoint
 import kotlin.math.hypot
@@ -78,7 +79,7 @@ internal data class OriginArtisanStep(
         // LOOK_AT_SURFACE has only just begun its turn. Use the final direction to the bench,
         // which is also the native carrier's direction by the time the saddle is raised.
         val sequence = if (role == Artisan.EMMA) OriginSaddlerSequence(feet, top)
-            else OriginSmithSequence(feet, top)
+            else smithSequence(feet, top, OriginSpawnModule.scribes?.draw(role.id) ?: 0)
         fun render(tick: Int) {
             if (tick % 10 == 0 && (!available() || !world.artisanAudience(feet, range))) {
                 execution.finish("artisan-unavailable")

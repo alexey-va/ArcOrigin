@@ -87,7 +87,7 @@ internal class OriginWaiterKitchen(
                 val elapsed = (config.preparationMillis - (job.readyAt - now)).coerceAtLeast(0)
                 val point = waiterStationCookingFrame(layout, progress, elapsed).contact
                 owned.resources.facePoint(owned.actor, point.inWorld(owned.entity.world))
-                (owned.entity as? LivingEntity)?.swingMainHand()
+                OriginScribeActor.swing(owned.actor)
                 owned.nextGestureAt = now + config.actionMillis
             }
         } else restore(owned)

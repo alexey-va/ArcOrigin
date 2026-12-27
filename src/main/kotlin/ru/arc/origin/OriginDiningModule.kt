@@ -129,6 +129,7 @@ object OriginDiningModule : PluginModule, Listener {
         service = null
     }
 
+    internal fun freeForGesture(id: Int) = service?.freeForGesture(id) == true
     internal fun waiterMinutes() = service?.waiterMinutes() ?: 10L
     internal fun hasWaiterDesk(npcId: Int) = service?.hasWaiterDesk(npcId) == true
     internal fun atWaiterDesk(player: Player, npcId: Int, working: Boolean) = service?.atWaiterDesk(player, npcId, working)
@@ -1998,13 +1999,14 @@ private class OriginDiningService : AutoCloseable {
         return waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
     }
 
+    fun freeForGesture(id: Int) = !looks.watching(id) && !diningCoordinator.isBusy(id) && id !in brawlGuests &&
+        !waiterGame.reserves(id) && freeOfWaiterDuty(id) && id !in deliveryQueues && id !in waiterHeldItems &&
+        ambientRoutes.values.none { it.table.npcId == id } && !OriginNpcHolograms.hasTemporaryBubble(id)
+
     /** A passing waiter can be splashed, but a throw never takes control from a job, a route or a conversation. */
     fun mugReaction(diner: FairMugDiner, player: Player) {
         val id = diner.id
-        if (!player.isOnline || player.isDead || !diner.present(player.world) ||
-            looks.watching(id) || diningCoordinator.isBusy(id) || id in brawlGuests ||
-            waiterGame.reserves(id) || !freeOfWaiterDuty(id) || id in deliveryQueues || id in waiterHeldItems ||
-            ambientRoutes.values.any { it.table.npcId == id } || OriginNpcHolograms.hasTemporaryBubble(id)) return
+        if (!player.isOnline || player.isDead || !diner.present(player.world) || !freeForGesture(id)) return
         val actor = diningActor(id) ?: return
         if (actor.entity !== diner.actor || isWaiterNavigating(actor)) return
         looks.watch(actor, player, UUID.randomUUID(), OriginDiningLayout.ambientLookHoldTicks.random())
@@ -3529,7 +3531,7 @@ private class OriginDiningService : AutoCloseable {
         if (!diningCoordinator.isBusy(npc.id)) {
             looks.watch(npc, player, UUID.randomUUID(), OriginDiningLayout.ambientLookHoldTicks.random())
         }
-        (npc.entity as? LivingEntity)?.swingMainHand()
+        OriginScribeActor.swing(npc)
         val lines = listOf("Эй, это мой обед!", "Руки от моей тарелки!", "Закажи себе, воришка.")
         showSpeech(npc.id, lines.random(), NamedTextColor.RED)
     }
@@ -3688,7 +3690,7 @@ private class OriginDiningService : AutoCloseable {
                     val equipment = npc.getOrAddTrait(CitizensEquipment::class.java)
                     if (waiterId !in waiterHeldItems) waiterHeldItems[waiterId] = equipment.get(CitizensEquipment.EquipmentSlot.HAND)?.clone()
                     equipment.set(CitizensEquipment.EquipmentSlot.HAND, stack)
-                    (npc.entity as? LivingEntity)?.swingMainHand()
+                    OriginScribeActor.swing(npc)
                 }
                 if (route.waypoint + 1 < route.waypoints.size) {
                     route.routeStartIndex = route.waypoint + 1
