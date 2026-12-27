@@ -1,0 +1,146 @@
+package ru.arc.origin
+
+import dev.lone.itemsadder.api.CustomStack
+import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
+import org.bukkit.Color
+import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.inventory.ItemStack
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import ru.arc.config.Config
+import ru.arc.logging.ArcLogging.info
+import ru.arc.logging.ArcLogging.warn
+import ru.arc.paper.display.PacketDisplay
+import ru.arc.paper.display.PaperPacketDisplays
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/** FIXED model origins, in blocks. Long light strings can span a gap without stretching their drop. */
+internal data class OriginPlazaProp(
+    val item: String,
+    val x: Double,
+    val y: Double,
+    val z: Double,
+    val yaw: Float,
+    val scale: Float,
+    val scaleX: Float,
+    val repair: Boolean,
+) {
+    // The sign sits just outside the front of the repair model. Text and FIXED items
+    // have opposite forward axes. TextDisplay positions the bottom of its two rows.
+    fun signLocation(world: World?): Location {
+        val angle = Math.toRadians(yaw.toDouble())
+        val offset = scale * (0.35 / 3)
+        return Location(world, x + sin(angle) * offset, y + scale * (0.8125 / 3),
+            z - cos(angle) * offset, yaw + 180f, 0f)
+    }
+
+    companion object {
+        fun read(source: Config, portal: OriginPortalAnchor): List<OriginPlazaProp> = buildList {
+            val root = source.map<Any?>("plaza-decor", emptyMap())
+            val winter = root["new-year"] as? Map<*, *>
+            if (winter?.get("enabled") == true) {
+                val rows = winter["props"] as? List<*>
+                if (rows == null || rows.size > 64) warn("Origin plaza requires a list of at most 64 winter props")
+                else rows.forEachIndexed { index, row ->
+                    val prop = parse(row, repair = false)
+                    if (prop == null) warn("Ignoring invalid Origin plaza prop #{}", index + 1) else add(prop)
+                }
+            }
+            val repair = root["new-biomes-repair"] as? Map<*, *>
+            if (repair?.get("enabled") == true && portal.id == OriginPortalId.SURVIVAL &&
+                !portal.enabled && portal.worldName == GUILD_WORLD
+            ) {
+                val gate = parse(repair, repair = true)
+                // Never leave a barrier advertising a former entrance after a portal move.
+                if (gate != null && hypot(gate.x - portal.x, gate.z - portal.z) <= portal.entryWidth / 2 &&
+                    abs(gate.y - portal.y) <= portal.entryHeight / 2
+                ) add(gate) else warn("Skipping Origin repair screen: invalid model or displaced portal")
+            }
+        }
+
+        private fun parse(raw: Any?, repair: Boolean): OriginPlazaProp? {
+            val row = raw as? Map<*, *> ?: return null
+            val item = (row["item"] as? String)?.takeIf { ':' in it } ?: return null
+            fun number(key: String) = (row[key] as? Number)?.toDouble()?.takeIf(Double::isFinite)
+            val scale = number("scale")?.takeIf { it in 0.05..12.0 }?.toFloat() ?: return null
+            val scaleX = if ("scale-x" !in row) scale else
+                number("scale-x")?.takeIf { !repair && it in 0.05..12.0 }?.toFloat() ?: return null
+            return OriginPlazaProp(
+                item, number("x") ?: return null, number("y") ?: return null, number("z") ?: return null,
+                number("yaw")?.takeIf { it in -360.0..360.0 }?.toFloat() ?: return null, scale, scaleX, repair,
+            )
+        }
+    }
+}
+
+/** Only owns its handles on the shared prop renderer. Never edits the map or loads chunks. */
+internal class OriginPlazaDecor {
+    private val handles = mutableListOf<PacketDisplay>()
+    val size get() = handles.size
+
+    fun show(
+        world: World,
+        props: List<OriginPlazaProp>,
+        renderer: () -> PaperPacketDisplays,
+        resolve: (String) -> ItemStack? = { CustomStack.getInstance(it)?.itemStack },
+    ) {
+        clear()
+        if (world.name != GUILD_WORLD || props.isEmpty()) return
+        try {
+            val items = props.map { it.item }.distinct().associateWith(resolve)
+            val missing = items.filterValues { it == null }.keys
+            if (missing.isNotEmpty()) warn("Origin plaza waiting for ItemsAdder models: {}", missing.joinToString())
+            val displays = renderer()
+            for (prop in props) {
+                val stack = items[prop.item] ?: continue
+                val at = Location(world, prop.x, prop.y, prop.z)
+                displays.spawnItem(at, stack).also(handles::add).apply {
+                    itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+                    brightness = Display.Brightness(11, 15)
+                    viewRange = 1f
+                    // Use the full angle instead of quantized packet yaw at cable joints.
+                    transformation = Transformation(Vector3f(), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),
+                        Vector3f(prop.scaleX, prop.scale, prop.scale), Quaternionf())
+                }
+                if (prop.repair) {
+                    val sign = Component.text(OriginPortalId.SURVIVAL.defaultLabel, NamedTextColor.WHITE)
+                        .appendNewline().append(Component.text("Идёт ремонт", NamedTextColor.GOLD, TextDecoration.BOLD))
+                    displays.spawnText(prop.signLocation(world), sign).also(handles::add).apply {
+                        brightness = ORIGIN_TEXT_LIGHT
+                        isShadowed = true
+                        backgroundColor = Color.fromARGB(0)
+                        viewRange = 1f
+                        transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(prop.scale * 0.52f), Quaternionf())
+                    }
+                }
+            }
+            info("Origin plaza: {} displays, {} missing models", size, missing.size)
+        } catch (failure: Exception) {
+            clear()
+            warn("Origin plaza decorations unavailable: {}", failure.message ?: failure.javaClass.simpleName)
+        }
+    }
+
+    fun clear() {
+        handles.forEach(PacketDisplay::remove)
+        handles.clear()
+    }
+}
+
+/** Keep the optional provider event out of the main listener when ItemsAdder is absent. */
+internal class OriginPlazaModelListener(private val refresh: () -> Unit) : Listener {
+    @EventHandler
+    fun onLoaded(@Suppress("UNUSED_PARAMETER") event: ItemsAdderLoadDataEvent) = refresh()
+}

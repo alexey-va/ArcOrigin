@@ -109,6 +109,7 @@ open class ArcOriginPlugin : JavaPlugin() {
             "commands_registered=${commandService != null} " +
                 "redis_client=${redisClient != null} ranks_bridge=${questProgress != null} " +
                 "stopping=$stopping cleanup_pending=${!pendingClose.isDone} cleanup_failed=${pendingClose.isCompletedExceptionally} " +
+                "plaza_displays=${OriginPortalsModule.plazaDisplayCount} " +
                 "source=$FLIGHT_SOURCE ${OriginPilloryModule.flightStatus()}"
         }
         checkNotNull(getCommand("arcorigin")).apply {

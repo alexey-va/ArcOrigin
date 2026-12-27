@@ -1570,6 +1570,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         val displayOwner = owner ?: return null
         return runCatching {
             displayOwner.spawnText(at, Component.text(text)).apply {
+                brightness = ORIGIN_TEXT_LIGHT
                 isVisibleByDefault = visibleByDefault
                 billboard = Display.Billboard.CENTER
                 viewRange = 0.55f

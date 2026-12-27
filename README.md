@@ -9,6 +9,20 @@ The runtime and its Java API have independent immutable Maven coordinates. Read 
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
 
+## Spawn plaza
+
+The portal module reads optional `plaza-decor` settings from ARC's
+`modules/origin-spawn.yml`. Only `rc_origin_spawn` receives the packet displays.
+Enable `new-year.enabled` to show the `new-year.props` list. Each placement uses
+an ItemsAdder `item`, a FIXED model origin (`x`, `y`, `z`), `yaw` in degrees and
+`scale`. Optional `scale-x` sets a cable span independently of its drop.
+
+`new-biomes-repair` has its own `enabled` switch and a single placement.
+Its caption fits the repair screen model. It is shown only while the
+`survival` entrance is disabled and the screen is beside its anchor.
+Reopening the portal removes both the screen and caption on reload.
+The module leaves the world blocks and portal routes intact.
+
 ## Build and verification
 
 Use JDK 25. Unit tests use the shared Paper test kit. Redis integration tests run against disposable services and require Docker.

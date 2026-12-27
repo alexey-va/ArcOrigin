@@ -532,6 +532,7 @@ internal class OriginWaiterStations(
         val text = "$dish\n$caption" + (progress?.let { " · ${(it * 100).toInt()}%" } ?: "")
         val display = scene.label ?: renderer().spawnText(point.inWorld(player.world), waiterText(text)).also {
             configure(it, player)
+            it.brightness = ORIGIN_TEXT_LIGHT
             it.teleportDuration = 1
             it.billboard = Display.Billboard.CENTER
             it.isShadowed = true

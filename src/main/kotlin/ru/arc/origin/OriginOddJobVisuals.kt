@@ -345,6 +345,7 @@ internal class OriginOddJobVisuals(
             state.label = renderer.spawnText(labelLocation,
                 Component.text(caption, TextColor.color(0xe8dfd2))).also { label ->
                 state.handles += label
+                label.brightness = ORIGIN_TEXT_LIGHT
                 label.isVisibleByDefault = false
                 label.billboard = if (wall) Display.Billboard.FIXED else Display.Billboard.CENTER
                 label.viewRange = 0.35f

@@ -324,6 +324,7 @@ internal class OriginPillory(
             val notice = renderer.spawnText(kind.impactAnchor(at), settings.notice(record))
             notices[kind] = notice
             notice.apply {
+                brightness = ORIGIN_TEXT_LIGHT
                 audienceGroup = audience
                 billboard = Display.Billboard.CENTER
                 isShadowed = true

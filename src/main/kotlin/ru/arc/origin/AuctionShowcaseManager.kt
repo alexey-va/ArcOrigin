@@ -608,6 +608,7 @@ internal class AuctionShowcaseManager(
 
             val text = displays.spawnText(floor.clone().add(0.0, if (gallery) .22 else 3.62, 0.0), Component.empty()).also(created::add)
             configureDisplay(text)
+            if (world.name == GUILD_WORLD) text.brightness = ORIGIN_TEXT_LIGHT
             text.audienceGroup = stand
             text.billboard = if (gallery) Display.Billboard.VERTICAL else Display.Billboard.CENTER
             text.alignment = TextDisplay.TextAlignment.CENTER

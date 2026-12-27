@@ -177,15 +177,16 @@ class OriginPortalsModuleTest : FreeSpec({
                 "ag", "rccasino", "arcfarms travel farm", "arcfarms travel mine", "arcfarms travel lumber",
             )
             compact.map { it.labelHeightOffset } shouldContainExactly listOf(1.7, 1.7, 4.7, 4.7, 4.7)
-            val litLabels = config.anchors.filter { it.id.labelBrightness != null }
-            litLabels.map { it.id } shouldContainExactly listOf(
-                OriginPortalId.FURNITURE_ENTRY, OriginPortalId.ADVENTURE_GUILD, OriginPortalId.CASINO,
-            )
-            litLabels.forEach { portal ->
-                val brightness = requireNotNull(portal.id.labelBrightness)
+            config.anchors.filter { it.worldName == GUILD_WORLD }.forEach { portal ->
+                val brightness = requireNotNull(portal.labelBrightness)
                 brightness.blockLight shouldBe 15
                 brightness.skyLight shouldBe 15
-                portal.labelLocations(mockk()).size shouldBe 2
+            }
+            config.anchors.single { it.id == OriginPortalId.GALLERY_EXIT }.labelBrightness shouldBe null
+            survival.copy(worldName = "another_world").labelBrightness shouldBe null
+            furnitureEntry.copy(worldName = "another_world").labelBrightness shouldBe ORIGIN_TEXT_LIGHT
+            config.anchors.forEach { portal ->
+                portal.labelLocations(mockk()).size shouldBe if (portal.id.usesFixedTwoSidedLabels) 2 else 1
             }
             compact.forEach { portal ->
                 portal.enabled.shouldBeTrue()

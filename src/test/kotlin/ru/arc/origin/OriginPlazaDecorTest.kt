@@ -1,0 +1,123 @@
+package ru.arc.origin
+
+import io.kotest.core.spec.style.FreeSpec
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.inventory.ItemStack
+import org.joml.Vector3f
+import ru.arc.config.ConfigManager
+import ru.arc.paper.display.PacketItemDisplay
+import ru.arc.paper.display.PacketTextDisplay
+import ru.arc.paper.display.PaperPacketDisplays
+import java.nio.file.Files
+
+class OriginPlazaDecorTest : FreeSpec({
+    afterTest { ConfigManager.clear() }
+
+    "the seasonal switch is independent of the closed portal and never enables a route" {
+        val closed = plazaConfig()
+        val anchor = closed.anchors.single { it.id == OriginPortalId.SURVIVAL }
+        anchor.enabled shouldBe false
+        anchor.contains(Location(mockk<World> { every { name } returns GUILD_WORLD }, anchor.x, anchor.y, anchor.z)) shouldBe false
+        closed.plazaProps.map { it.item } shouldBe listOf("winter:lights", "works:screen")
+        closed.plazaProps.first().scaleX shouldBe 4.25f
+        closed.plazaProps.first().scale shouldBe 3f
+        val sign = closed.plazaProps.last().signLocation(null)
+        sign.x shouldBe 12.025
+        sign.y shouldBe 72.3125
+        sign.z shouldBe 0.5
+        sign.yaw shouldBe 90f
+        plazaConfig(winter = false).plazaProps.single().repair shouldBe true
+        plazaConfig(repair = false).plazaProps.single().repair shouldBe false
+        plazaConfig(open = true).plazaProps.single().repair shouldBe false
+        plazaConfig(open = true, winter = false).plazaProps shouldBe emptyList()
+        plazaConfig(world = "elsewhere").plazaProps.single().repair shouldBe false
+        plazaConfig(portalX = 25.0).plazaProps.single().repair shouldBe false
+    }
+
+    "bad placements cannot disable live portals or leave floating text" {
+        val config = plazaConfig(scale = -1.0)
+        config.anchors.single { it.id == OriginPortalId.MINING }.enabled shouldBe true
+        config.plazaProps shouldBe emptyList()
+        val owner = mockk<PaperPacketDisplays>()
+        val decor = OriginPlazaDecor()
+        val world = mockk<World> { every { name } returns GUILD_WORLD }
+        decor.show(world, plazaConfig().plazaProps, { owner }) { null }
+        decor.size shouldBe 0
+        verify(exactly = 0) { owner.spawnText(any(), any()) }
+    }
+
+    "rebuild removes only owned models and puts a bright caption on the repair panel" {
+        val owner = mockk<PaperPacketDisplays>()
+        val decor = OriginPlazaDecor()
+        val world = mockk<World> { every { name } returns GUILD_WORLD }
+        val model = mockk<PacketItemDisplay>(relaxed = true)
+        val text = mockk<PacketTextDisplay>(relaxed = true)
+        val stack = mockk<ItemStack>()
+        every { owner.spawnItem(any(), stack) } returns model
+        every { owner.spawnText(any(), any()) } returns text
+        decor.show(world, plazaConfig(winter = false).plazaProps, { owner }) { stack }
+        decor.size shouldBe 2
+        verify { model.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED }
+        verify {
+            model.transformation = match {
+                val forward = it.leftRotation.transform(Vector3f(0f, 0f, -1f))
+                forward.distance(Vector3f(-1f, 0f, 0f)) < 0.00001f && it.scale == Vector3f(3f)
+            }
+        }
+        verify { text.brightness = Display.Brightness(15, 15) }
+        verify { owner.spawnText(any(), match {
+            PlainTextComponentSerializer.plainText().serialize(it) == "Новые биомы\nИдёт ремонт"
+        }) }
+        decor.show(world, plazaConfig(winter = false, open = true).plazaProps, { owner }) { stack }
+        decor.size shouldBe 0
+        decor.clear()
+        verify(exactly = 1) { model.remove() }
+        verify(exactly = 1) { text.remove() }
+        verify(exactly = 0) { owner.close() }
+    }
+})
+
+private fun plazaConfig(
+    open: Boolean = false, winter: Boolean = true, repair: Boolean = true,
+    world: String = GUILD_WORLD, portalX: Double = 13.56, scale: Double = 3.0,
+): OriginPortalsConfig {
+    val directory = Files.createTempDirectory("origin-plaza")
+    try {
+        val file = Files.createDirectories(directory.resolve("modules")).resolve("origin-spawn.yml")
+        Files.writeString(file, """
+            origin-portals:
+              anchors:
+                survival:
+                  enabled: $open
+                  world: $world
+                  x: $portalX
+                  y: 73.99
+                  z: 0.498
+                  entry: {width: 4, height: 7, depth: 0.65}
+            plaza-decor:
+              new-year:
+                enabled: $winter
+                props:
+                  - {item: 'winter:lights', x: 5, y: 75.5, z: 0.5, yaw: 90, scale: $scale, scale-x: 4.25}
+              new-biomes-repair:
+                enabled: $repair
+                item: 'works:screen'
+                x: 12.375
+                y: 71.5
+                z: 0.5
+                yaw: -90
+                scale: $scale
+        """.trimIndent())
+        return OriginPortalsConfig.load(directory, mergeDefaults = false)
+    } finally {
+        directory.toFile().deleteRecursively()
+    }
+}

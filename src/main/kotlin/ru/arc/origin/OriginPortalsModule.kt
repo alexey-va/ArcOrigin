@@ -11,6 +11,10 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.server.PluginDisableEvent
+import org.bukkit.event.server.PluginEnableEvent
+import org.bukkit.event.world.WorldLoadEvent
+import org.bukkit.event.world.WorldUnloadEvent
 import org.bukkit.entity.Player
 import org.bukkit.entity.Display
 import org.bukkit.entity.TextDisplay
@@ -35,6 +39,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+internal val ORIGIN_TEXT_LIGHT = Display.Brightness(15, 15)
 
 internal enum class OriginPortalId(
     val key: String,
@@ -222,12 +228,6 @@ internal enum class OriginPortalId(
     val usesFixedTwoSidedLabels: Boolean
         get() = central || feetAnchored
 
-    val labelBrightness: Display.Brightness?
-        get() = when (this) {
-            ADVENTURE_GUILD, CASINO, FURNITURE_ENTRY -> Display.Brightness(15, 15)
-            else -> null
-        }
-
     companion object {
         fun parse(raw: String?): OriginPortalId? =
             entries.firstOrNull { it.matchesCommandKey(raw?.trim()) }
@@ -288,6 +288,14 @@ internal data class OriginPortalAnchor(
     val entryWidth: Double = width,
     val entryHeight: Double = height,
 ) {
+    val labelBrightness: Display.Brightness?
+        get() = when {
+            worldName == GUILD_WORLD -> ORIGIN_TEXT_LIGHT
+            id == OriginPortalId.ADVENTURE_GUILD || id == OriginPortalId.CASINO ||
+                id == OriginPortalId.FURNITURE_ENTRY -> ORIGIN_TEXT_LIGHT
+            else -> null
+        }
+
     fun center(world: org.bukkit.World?): Location = Location(world, x, y, z, yaw, 0f)
 
     fun labelLocation(world: org.bukkit.World): Location = labelLocation(world, labelFrontDistance)
@@ -369,6 +377,8 @@ internal class OriginPortalsConfig private constructor(
     val anchors: List<OriginPortalAnchor>,
     val enteredMessage: String,
 ) {
+    val plazaProps = OriginPlazaProp.read(source, anchors.single { it.id == OriginPortalId.SURVIVAL })
+
     fun persistFeet(id: OriginPortalId, location: Location) =
         persistFeet(id, location.x, location.y, location.z, location.yaw)
 
@@ -616,7 +626,7 @@ private class OriginPortalVisual(
             )
             it.billboard =
                 if (anchor.id.usesFixedTwoSidedLabels) Display.Billboard.FIXED else Display.Billboard.CENTER
-            it.brightness = anchor.id.labelBrightness
+            it.brightness = anchor.labelBrightness
             it.isSeeThrough = false
             it.isShadowed = true
             it.backgroundColor = Color.fromARGB(
@@ -705,6 +715,9 @@ object OriginPortalsModule : PluginModule, Listener {
 
     private var config: OriginPortalsConfig? = null
     private var visuals: List<OriginPortalVisual> = emptyList()
+    private val plaza = OriginPlazaDecor()
+    private var modelListener: Listener? = null
+    internal val plazaDisplayCount get() = plaza.size
     private var task: ScheduledTask? = null
     private var transferTasks = LifecycleTaskScope()
     private var tick = 0
@@ -724,6 +737,7 @@ object OriginPortalsModule : PluginModule, Listener {
 
     override fun shutdown() {
         HandlerList.unregisterAll(this)
+        clearPlaza()
         task?.cancel()
         task = null
         transferTasks.close()
@@ -824,7 +838,49 @@ object OriginPortalsModule : PluginModule, Listener {
 
     internal fun anchors(): List<OriginPortalAnchor> = config?.anchors.orEmpty()
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onWorldLoad(event: WorldLoadEvent) {
+        if (event.world.name == GUILD_WORLD) showPlaza(event.world)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onWorldUnload(event: WorldUnloadEvent) {
+        if (event.world.name == GUILD_WORLD) plaza.clear()
+    }
+
+    @EventHandler
+    fun onProviderEnable(event: PluginEnableEvent) {
+        if (event.plugin.name == "ItemsAdder") startPlaza()
+    }
+
+    @EventHandler
+    fun onProviderDisable(event: PluginDisableEvent) {
+        if (event.plugin.name == "ItemsAdder") clearPlaza()
+    }
+
+    private fun startPlaza() {
+        val current = config ?: return
+        if (!current.enabled || current.plazaProps.isEmpty() || modelListener != null) return
+        val tasks = transferTasks
+        modelListener = OriginPlazaModelListener {
+            tasks.runSync { if (config === current) showPlaza(Bukkit.getWorld(GUILD_WORLD)) }
+        }.also { Bukkit.getPluginManager().registerEvents(it, ArcOriginPlugin.instance) }
+        showPlaza(Bukkit.getWorld(GUILD_WORLD))
+    }
+
+    private fun clearPlaza() {
+        modelListener?.let(HandlerList::unregisterAll)
+        modelListener = null
+        plaza.clear()
+    }
+
+    private fun showPlaza(world: World?) {
+        if (world == null || modelListener == null) return
+        plaza.show(world, config?.plazaProps.orEmpty(), ArcOriginPlugin.instance::propDisplays)
+    }
+
     private fun apply() {
+        clearPlaza()
         task?.cancel()
         task = null
         visuals.forEach(OriginPortalVisual::remove)
@@ -834,6 +890,7 @@ object OriginPortalsModule : PluginModule, Listener {
         val next = OriginPortalsConfig.load(ArcOriginPlugin.instance.legacyDataPath, mergeDefaults = false)
         config = next
         if (!next.enabled) return
+        if (Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) startPlaza()
         visuals = next.anchors.filter { it.enabled }.map { OriginPortalVisual(it, next) }
         if (visuals.isEmpty()) return
         val hasParticles = next.anchors.any { it.enabled && it.particlesEnabled }
