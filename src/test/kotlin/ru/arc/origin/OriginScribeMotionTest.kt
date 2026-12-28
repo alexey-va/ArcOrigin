@@ -141,11 +141,11 @@ class OriginScribeMotionTest : StringSpec({
         }
     }
 
-    "both smiths hit the blade, guard and pommel with the face on a three-tick beat" {
+    "both smiths drive the hammer from the shoulder and settle before the next blow" {
         MockBukkitTestRuntime.open().use { runtime ->
             val actor = runtime.addPlayer("Smith")
             actor.inventory.setItemInMainHand(ItemStack(Material.MACE))
-            fun strike(id: Int, feet: JobPoint, target: JobPoint, beat: Long = 3) {
+            fun strike(id: Int, feet: JobPoint, target: JobPoint, beat: Long = 6) {
                 val facing = target - feet
                 val at = feet.inWorld(actor.world)
                 at.direction = org.bukkit.util.Vector(facing.x, facing.y - 1.62, facing.z)
@@ -161,13 +161,21 @@ class OriginScribeMotionTest : StringSpec({
                 val rest = next()
                 repeat(2) {
                     motion.swing(beat, target)
-                    val (_, raised) = next()
+                    val (loaded, raised) = next()
+                    check(loaded.right!!.y > feet.y + 1.80)
+                    check(raised.pixel(14.0, 9.0).y > feet.y + 2.23)
+                    if (beat == 6L) {
+                        val (drive, head) = next()
+                        check(drive.lean > loaded.lean)
+                        check(head.pixel(14.0, 9.0).y > target.y + .55)
+                    }
                     val (hit, hammer) = next()
-                    check(raised.pixel(14.0, 9.0).y > target.y + .40)
+                    check(loaded.yaw - hit.yaw > 15.0 && hit.lean - loaded.lean > .12)
                     check(hammer.pixel(14.0, 9.0).near(target, 1e-6))
                     check(abs(hammer.pixel(12.0, 11.0).y - hammer.pixel(16.0, 7.0).y) < 1e-6)
                     check((hammer.pixel(10.5, 5.5) - hit.right!!).dot(facing) > .0)
                     check(next().second.pixel(14.0, 9.0).y > target.y)
+                    if (beat == 6L) check(next().second.pixel(14.0, 9.0).y > target.y)
                     next() shouldBe rest
                 }
             }
@@ -179,6 +187,8 @@ class OriginScribeMotionTest : StringSpec({
             strike(349, edgar, anvil.offset(-.055, .06, .25))
             strike(358, doran, anvil.offset(-.08, .06, .35))
             strike(358, doran, anvil.offset(-.10, .075, .49))
+            // Existing servers can still be on the shorter, non-aligned clock during a reload.
+            strike(349, edgar, anvil.offset(.045, .09, -.16), 3)
             strike(358, JobPoint(76.6215, 70.0, 79.2315), JobPoint(75.66, 71.22, 80.5), 4)
         }
     }

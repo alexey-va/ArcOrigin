@@ -14,9 +14,10 @@ import kotlin.math.sin
 
 private fun smooth(t: Double) = t.coerceIn(.0, 1.0).let { it * it * (3 - 2 * it) }
 
-private class Stroke(phase: Double) {
-    private val down = smooth(4 * phase - 1)
-    val lift = smooth(4 * phase) - down
+private class Stroke(phase: Double, mace: Boolean = false) {
+    private val down = if (mace) smooth((phase - .20) / .30) else smooth(4 * phase - 1)
+    // At a two-tick cadence the first sample of a six-tick windup is phase 1/6.
+    val lift = smooth((if (mace) 6 else 4) * phase) - down
     val contact = down - smooth(2 * phase - 1)
 }
 
@@ -25,7 +26,7 @@ private const val MACE_GRIP = 4.5 / 16
 
 // With the shaft horizontal at impact, the diagonal lower edge of the head faces the iron.
 private fun Stroke.maceRotation(yaw: Double) = Quaterniond().rotationY(yaw - .23 + .66 * contact)
-    .rotateX(.058 - .79 * lift + (PI / 4 - .058) * contact).rotateY(-PI / 2)
+    .rotateX(.058 - 1.30 * lift + (PI / 4 - .058) * contact).rotateY(-PI / 2)
 
 // Local X is the actor's left. This is the same frame as the native scene's actorAnchor.
 private fun JobPoint.local(yaw: Double, x: Double, y: Double, z: Double): JobPoint {
@@ -59,9 +60,10 @@ internal fun scribeWalkingPose(
     val speed = moving.coerceIn(.0, 1.0)
     // At mid-stance the planted boot travels back one block per block of forward motion.
     val phase = if (speed == .0) .0 else distance / .196
-    val stroke = Stroke(if (saddle || tongs) .0 else swing)
-    val lean = .032 * speed + .084 * stroke.contact - .038 * stroke.lift
-    var body = ScribePose(feet, yaw, direction, lean = lean, stride = phase, strideWeight = speed)
+    val stroke = Stroke(if (saddle || tongs) .0 else swing, main == Material.MACE)
+    val windup = if (main == Material.MACE && strikeAt != null && speed == .0) stroke.lift else .0
+    val lean = .032 * speed + .084 * stroke.contact - .038 * stroke.lift - .049 * windup
+    var body = ScribePose(feet, yaw + 19 * windup, direction, lean = lean, stride = phase, strideWeight = speed)
     var impact: JobPoint? = null
     if (main == Material.MACE && strikeAt != null && stroke.contact > .0 && speed == .0) {
         val delta = strikeAt - feet
@@ -73,10 +75,12 @@ internal fun scribeWalkingPose(
                 .transform(Vector3d(MACE_GRIP + 6.0 / 16, MACE_GRIP - 1.0 / 16, .0).mul(MACE_SIZE))
             impact = strikeAt.offset(-face.x, -face.y, -face.z)
             // Brace on the far side of the anvil. The rear boot stays planted as the other steps in.
-            val brace = ((reach - 1.28) / .42).coerceIn(.0, 1.0) * stroke.contact
+            // Pull back from close stock to keep the end of the handle clear of the jaw.
+            val brace = (((reach - 1.28) / .42).coerceIn(.0, 1.0) -
+                ((1.0 - reach) * 3.2).coerceIn(.0, .68)) * stroke.contact
             val bend = ((reach - .95) * .85).coerceIn(.0, .66) * stroke.contact
             body = body.copy(feet = feet.local(aim, .0, .0, .196 * brace),
-                yaw = yaw + Math.IEEEremainder(aim - yaw, 360.0) * stroke.contact,
+                yaw = body.yaw + Math.IEEEremainder(aim - yaw, 360.0) * stroke.contact,
                 lean = lean + bend, stride = PI / 2, strideWeight = brace)
         }
     }
@@ -92,11 +96,14 @@ internal fun scribeWalkingPose(
             else feet.local(yaw, side * .342, 1.018 + .022 * abs(step), .316 + side * .055 * step)
         if (!right || stroke.lift + stroke.contact == .0) return carry
         val rest = carry ?: scribeRestHand(body, true)
-        val raised = feet.local(yaw, if (main == Material.MACE) -.49 else -.386, 1.445, .322)
+        val raised = if (main == Material.MACE) feet.local(yaw, -.572, 1.88, .065)
+            else feet.local(yaw, -.386, 1.445, .322)
         val hit = impact ?: feet.local(yaw, -.217, if (main == Material.MACE) 1.23 else 1.148, .564)
         val hand = rest - (rest - raised) * stroke.lift - (rest - hit) * stroke.contact
         // Lift the head clear before drawing it back across the near edge of the anvil.
-        return if (impact != null && swing > .5) hand.offset(dy = .15 * sin(PI * stroke.contact)) else hand
+        if (impact == null || swing <= .5) return hand
+        val rebound = sin(PI * stroke.contact)
+        return hand.local(yaw, -.084 * rebound, .21 * rebound, .0)
     }
     return body.copy(look = strikeAt?.takeIf { impact != null } ?: eye.offset(direction.x, direction.y, direction.z),
         right = hand(true, main), left = hand(false, off))
@@ -151,7 +158,7 @@ internal fun scribeHandheld(
 }
 
 internal fun scribeEquipment(
-    pose: ScribePose, main: ItemStack? = null, off: ItemStack? = null, swing: Double = .0,
+    pose: ScribePose, main: ItemStack? = null, off: ItemStack? = null, swing: Double = .0, actorId: Int? = null,
 ): List<JobPart> {
     if (main == null && off == null) return emptyList()
     val parts = ArrayList<JobPart>(2)
@@ -173,14 +180,18 @@ internal fun scribeEquipment(
             parts.add(JobPart(key, at, stack.type, .65, yaw = yaw, item = item, ground = true))
             return
         }
-        val stroke = Stroke(if (right) swing else .0)
+        val stroke = Stroke(if (right) swing else .0, stack.type == Material.MACE)
         if (stack.type == Material.MACE) {
             parts.add(scribeHandheld(key, grip, stack.type, stroke.maceRotation(yaw), MACE_SIZE, item))
             return
         }
         val pitch = .058 - .83 * stroke.lift + 1.04 * stroke.contact
         val rotation = Quaterniond().rotationY(yaw).rotateX(pitch).rotateY(-PI / 2 + if (right) -.27 else .27)
-        val size = if (stack.type == Material.SHEARS) .45 else .59
+        val size = when {
+            stack.type == Material.IRON_SWORD && actorId == Artisan.BRAN.id -> OriginBranSequence.SIZE
+            stack.type == Material.SHEARS -> .45
+            else -> .59
+        }
         parts.add(scribeHandheld(key, grip, stack.type, rotation, size, item))
     }
     show(main, true)

@@ -346,7 +346,11 @@ internal class OriginScribeBody(
         val entity = npc.entity
         if (event.callEvent() && citizen() === npc && npc.entity === entity &&
             (target === hit || (target == null && npcId !in active && player.canSee(entity)))) {
-            npc.getTraitNullable(CommandTrait::class.java)?.dispatch(player, hand)
+            if (artisan == Artisan.DORAN && hand == CommandTrait.Hand.RIGHT) {
+                // Citizens received the click above. Denizen listens for a Bukkit click on the real
+                // NPC, which this Interaction replaces. Use the same task without firing a second click.
+                openDoranRepair(player, npc)
+            } else npc.getTraitNullable(CommandTrait::class.java)?.dispatch(player, hand)
         }
     }
 

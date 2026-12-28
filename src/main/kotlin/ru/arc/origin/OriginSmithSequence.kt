@@ -30,6 +30,15 @@ private data class SmithPlane(val origin: JobPoint, val yaw: Double, val pitch: 
     }
 }
 
+// All three jobs draw the fist back to the shoulder. Bow the path out from the cheek
+// and let the elbow drive the downswing before the head of the hammer catches up.
+internal fun smithHammerGrip(contact: JobPoint, feet: JobPoint, yaw: Double, lift: Double): JobPoint {
+    if (lift <= .0) return contact
+    val raised = SmithPlane(feet, yaw).point(-.575, 1.89, .065)
+    val arc = sin(PI * lift)
+    return SmithPlane(contact.blend(raised, lift), yaw).point(-.093 * arc, .081 * arc, .091 * arc)
+}
+
 /** X runs along the tongs, Z across the anvil. The fixed jaw is also the pivot of the folded strip. */
 private class SmithClasp(val tongs: SmithPlane, t: Int) {
     val strip = tongs.copy(origin = tongs.point(.0, -.056, .0),
@@ -67,16 +76,16 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
             t < hit -> cos(PI * .5 * (t - crest) / (hit - crest))
             else -> .0
         }
-        val lift = swing(46, 56, 64) + .86 * swing(66, 78, 86) + .66 * swing(88, 104, 112) +
-            .51 * swing(114, 124, 130) + .34 * hold(132, 138, 142, 152)
+        val lift = swing(46, 56, 64) + .95 * swing(66, 78, 86) + .91 * swing(88, 104, 112) +
+            .84 * swing(114, 124, 130) + .23 * hold(132, 138, 142, 152)
         val approach = hold(0, 16, 182, 200)
         val feet = SmithPlane(stand, direction).point(.0, .0, step * approach)
         val belt = SmithPlane(feet, direction)
         val working = hold(14, 44, 136, 158)
         val examine = hold(138, 152, 162, 178)
-        val lean = .198 * working - .16 * lift + .055 * examine
-        val body = ScribePose(feet, -Math.toDegrees(direction) + 10 * lift - 9 * examine, bench,
-            lean = lean, crouch = .075 * working - .054 * lift,
+        val lean = .198 * working - .282 * lift + .055 * examine
+        val body = ScribePose(feet, -Math.toDegrees(direction) + 20 * lift - 9 * examine, bench,
+            lean = lean, crouch = .096 * working - .073 * lift,
             stride = (step * 2.45).coerceAtMost(1.38) * sin(PI * approach))
         val leftDraw = hold(18, 30, 178, 190)
         val leftTurn = hold(30, 48, 160, 178)
@@ -90,14 +99,14 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
 
         // At zero lift the centre of the polished striking face coincides with the changing metal surface.
         val aim = gripYaw + .242 * smithEase(t, 91, 104)
-        val wrist = SmithPlane(stock.target, aim).point(-.135 * lift, .162 + .224 * lift, -.467 - .186 * lift)
+        val wrist = smithHammerGrip(SmithPlane(stock.target, aim).point(.0, .162, -.467), feet, direction, lift)
         val rightDraw = hold(28, 40, 154, 166)
         val rightTurn = hold(40, 56, 136, 154)
         val rightBelt = belt.point(-.398, .93 + .268 * rightDraw, -.087 + .652 * rightDraw)
         val right = scribeRestHand(body, true).blend(rightBelt, hold(20, 28, 166, 176))
             .blend(wrist, rightTurn, .127)
         val tool = SmithPlane(right, aim - (1.23 + aim - direction) * (1 - rightTurn),
-            -1.13 * lift * rightTurn - .37 * sin(PI * rightTurn))
+            -1.87 * lift * rightTurn - .37 * sin(PI * rightTurn))
         // Lead the hand as it comes out of the belt.
         val drawPoint = SmithPlane(left, direction).point(-.125, .12, .48)
         val gaze = bench.blend(drawPoint, hold(6, 18, 26, 44) + hold(162, 178, 182, 194))

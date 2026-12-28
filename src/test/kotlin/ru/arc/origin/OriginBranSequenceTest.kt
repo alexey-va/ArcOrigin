@@ -1,6 +1,7 @@
 package ru.arc.origin
 
 import org.bukkit.Material
+import org.bukkit.inventory.ItemStack
 import org.joml.Vector3f
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -41,15 +42,23 @@ class OriginBranSequenceTest {
                 stand.offset(-.22, .0, -.26), stand.offset(-.01, .0, .349))) {
                 val sequence = OriginBranSequence(feet, dummy, points, drill.duration)
                 assertEquals(sequence.frame(0), sequence.frame(drill.duration))
+                val idle = sequence.frame(0)
+                val carried = scribeEquipment(idle.pose, ItemStack(Material.IRON_SWORD), actorId = Artisan.BRAN.id).single()
+                assertEquals(carried.width, idle.parts.single().width)
+                assertTrue(carried.pixel(15.5, .5).near(idle.parts.single().pixel(15.5, .5), 1e-5))
+                val sample = scribeEquipment(idle.pose, ItemStack(Material.IRON_SWORD), actorId = Artisan.EDGAR.id).single()
+                assertEquals(.59, sample.width)
                 for (tick in 0..drill.duration step OriginArtisan.FRAME) {
                     val (pose, parts) = sequence.frame(tick)
                     val sword = parts.single()
                     assertEquals(Material.IRON_SWORD, sword.material)
                     assertTrue(sword.fixed && !sword.block)
-                    assertTrue(sword.pixel(4.5, 11.5).near(checkNotNull(pose.right), .00001), "grip at $tick")
+                    val grip = checkNotNull(pose.right)
+                    assertTrue(sword.pixel(4.5, 11.5).near(grip, .00001), "grip at $tick")
                     assertTrue(pose.feet.near(feet, .30), "feet at $tick")
                     // Granite wall posts at (71,73) and (72,72) border the outside of the return cut.
                     val tip = sword.pixel(15.5, .5)
+                    assertTrue(!tip.near(grip, .85), "full length at $tick")
                     assertTrue(tip.x < 72.20 && (tip.x < 71.20 || tip.z < 73.20), "wall at $feet tick $tick")
                     val figure = scribeActorFrame(Artisan.BRAN.id, pose)
                     val head = figure.single { it.key == "head" }
@@ -61,8 +70,15 @@ class OriginBranSequenceTest {
                     }
                     val impact = points[tick] ?: continue
                     assertTrue(tip.near(impact, .00001), "blade at $tick")
-                    val windup = sequence.frame(tick - 4).parts.single().pixel(15.5, .5)
-                    assertTrue(!windup.near(impact, .46), "wind-up at $tick")
+                    val loaded = sequence.frame(tick - 4)
+                    val windup = loaded.parts.single().pixel(15.5, .5)
+                    val driving = sequence.frame(tick - 2).parts.single().pixel(15.5, .5)
+                    val finish = sequence.frame(tick + 4).parts.single().pixel(15.5, .5)
+                    assertTrue(loaded.pose.right!!.y > feet.y + 1.59, "grip above shoulder at $tick")
+                    assertTrue(windup.y > feet.y + 2.25, "edge above crown at $tick")
+                    assertTrue(loaded.pose.lean < -.08 && pose.lean > .15, "weight transfer at $tick")
+                    assertTrue(abs(loaded.pose.yaw - pose.yaw) > 12, "turn into the cut at $tick")
+                    assertTrue(driving.y > impact.y + .5 && finish.y < impact.y - .19, "through-cut at $tick")
                     val depth = hypot(impact.x - dummy.x, impact.z - dummy.z)
                     assertTrue(depth in 0.12..0.20)
                     assertTrue(figure.single { it.key == "right-hand" }.at.near(sword.pixel(4.5, 11.5), .00001))

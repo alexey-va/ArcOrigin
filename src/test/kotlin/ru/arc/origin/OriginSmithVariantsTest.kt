@@ -39,17 +39,43 @@ class OriginSmithVariantsTest : StringSpec({
                     frame.parts.all { it.block && it.glow == null && it.target == null } shouldBe true
                     frame.pose.feet.near(previous.pose.feet, .12) shouldBe true
                     frame.pose.left!!.near(previous.pose.left!!, .23) shouldBe true
-                    frame.pose.right!!.near(previous.pose.right!!, .26) shouldBe true
+                    val swinging = tick in 34..(if (variant == 1) 86 else 132)
+                    frame.pose.right!!.near(previous.pose.right!!, if (swinging) .47 else .26) shouldBe true
                     frame.pose.look.near(previous.pose.look, .30) shouldBe true
                     for (part in frame.parts) {
                         val before = previous.parts.firstOrNull { it.key == part.key } ?: continue
-                        part.at.near(before.at, .39) shouldBe true
-                        (abs(part.rotation().dot(before.rotation())) > .91f) shouldBe true
+                        val hammerArc = swinging && part.key in setOf("handle", "ferrule", "head-metal", "face")
+                        part.at.near(before.at, if (hammerArc) .90 else .39) shouldBe true
+                        (abs(part.rotation().dot(before.rotation())) > if (hammerArc) .90f else .91f) shouldBe true
                     }
                     previous = frame
                 }
             }
             shouldThrow<IllegalArgumentException> { smithSequence(feet, bench, 3) }
+        }
+    }
+
+    "both smiths load the entire shoulder above the head and accelerate into every blow" {
+        for ((feet, bench) in stations) for (variant in 0..2) {
+            val sequence = smithSequence(feet, bench, variant)
+            val face = if (variant == 0) "hammer-face" else "face"
+            val blows = if (variant == 1) sequence.cues.take(3) else sequence.cues
+            for (cue in blows) {
+                val up = (cue.tick - 8..cue.tick - 4 step 2).map(sequence::frame).maxBy { it.pose.right!!.y }
+                val hit = sequence.frame(cue.tick)
+                val before = sequence.frame(cue.tick - 2)
+                val released = sequence.frame(cue.tick + 6)
+                check(up.pose.right!!.y > feet.y + 1.80)
+                check(up.part(face).bottom().y > cue.at.y + .96)
+                check(up.pose.yaw - hit.pose.yaw > 16 && hit.pose.lean - up.pose.lean > .22)
+                check(hit.pose.crouch > up.pose.crouch + .035)
+                check(before.part(face).bottom().y > cue.at.y + .50)
+                check(released.part(face).bottom().y > hit.part(face).bottom().y + .10)
+                for (frame in listOf(up, before, hit)) {
+                    val wrist = if (variant == 0) frame.part("hammer-grip").at else frame.part("handle").local(z = -.223)
+                    check(wrist.near(frame.pose.right!!, 1e-6))
+                }
+            }
         }
     }
 

@@ -26,6 +26,8 @@ internal object OriginMenus : AutoCloseable {
         runtime = PaperDialogRuntime(plugin)
     }
 
+    fun hasOpenDialog(player: Player) = runtime?.hasCurrentVisit(player) == true
+
     fun beginDialogFlow(player: Player) {
         OriginServices.dialogNavigation.beginDialogFlow(player)
         requireNotNull(runtime) { "Origin dialog runtime is not initialized" }.beginFlow(player)

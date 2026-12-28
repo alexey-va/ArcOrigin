@@ -144,6 +144,17 @@ class OriginScribeActorTest {
         }
     }
 
+    @Test
+    fun `one accepted click on the working model reaches Doran repair even when the work pose closes`() {
+        mockkStatic(::openDoranRepair)
+        try {
+            every { openDoranRepair(any(), any()) } just Runs
+            villager(true, Artisan.DORAN)
+        } finally {
+            unmockkStatic(::openDoranRepair)
+        }
+    }
+
     private fun villager(resident: Boolean, role: Artisan = Artisan.REMI) {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
@@ -217,6 +228,40 @@ class OriginScribeActorTest {
                         val group = original.group()
                         assertTrue(admitted!!(nearby))
                         assertFalse(admitted!!(approaching))
+                        if (role == Artisan.DORAN) {
+                            assertTrue(actor.start())
+                            every { nearby.canSee(hit) } returns true
+                            every { nearby.getAttribute(any()) } returns null
+                            every { nearby.eyeLocation } answers {
+                                home.offset(dy = 1.32, dz = 2.0).inWorld(world).apply { yaw = 180f }
+                            }
+                            every { hit.boundingBox } returns BoundingBox(home.x - .36, home.y, home.z - .36,
+                                home.x + .36, home.y + 1.86, home.z + .36)
+                            every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
+                            var count = 0
+                            paper.server.pluginManager.registerEvents(object : Listener {
+                                @EventHandler fun talk(event: NPCRightClickEvent) {
+                                    assertSame(npc, event.npc)
+                                    actor.close()
+                                    if (++count == 2) event.isCancelled = true
+                                }
+                            }, plugin)
+                            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                                every { nearby.gameMode } returns mode
+                                paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.OFF_HAND))
+                                paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
+                                if (mode == GameMode.SURVIVAL) {
+                                    verify(exactly = 1) { openDoranRepair(nearby, npc) }
+                                    paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
+                                    verify(exactly = 1) { openDoranRepair(nearby, npc) }
+                                    assertTrue(actor.start())
+                                }
+                            }
+                            assertEquals(3, count)
+                            verify(exactly = 2) { openDoranRepair(nearby, npc) }
+                            verify(exactly = 0) { npc.getTraitNullable(CommandTrait::class.java) }
+                            return@scene
+                        }
                         if (role.contractDesk) {
                             var sneaking = false
                             var tracked = true

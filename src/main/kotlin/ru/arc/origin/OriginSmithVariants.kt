@@ -40,7 +40,7 @@ private data class ForgeAxis(val at: JobPoint, val yaw: Double, val pitch: Doubl
 }
 
 private data class ForgeBlow(val start: Int, val peak: Int, val tick: Int, val strength: Double) {
-    fun lift(t: Int) = strength * when {
+    fun lift(t: Int) = (.70 + .30 * strength) * when {
         t <= peak -> easeForge(t, start, peak)
         t < tick -> cos(.5 * PI * (t - peak) / (tick - peak))
         else -> .0
@@ -91,13 +91,13 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
         val feed = if (blade) (.073 - .42 * clearance) * hold(92, 112, 144, 156)
             else .167 * far - (.076 + .44 * clearance) * hold(20, 34, 74, 94)
         val swing = blows.sumOf { it.lift(t) } +
-            if (blade) .38 * hold(84, 90, 92, 98) else .42 * hold(130, 136, 140, 148)
+            if (blade) .18 * hold(84, 90, 90, 98) else .24 * hold(130, 136, 140, 148)
         val work = hold(12, 38, if (blade) 144 else 130, 158)
         val approach = hold(0, 16, 182, 200)
         val belt = ForgeAxis(ForgeAxis(feet, yaw).point(.0, .0, step * approach), yaw)
-        val body = ScribePose(belt.at, -Math.toDegrees(yaw) + swing * 11 - check * 12 + polish * 5, bench,
-            lean = .193 * work - .137 * swing + .022 * polish + .058 * check,
-            crouch = (.084 * work - .055 * swing - .03 * polish - .05 * far).coerceAtLeast(.0),
+        val body = ScribePose(belt.at, -Math.toDegrees(yaw) + swing * 20 - check * 12 + polish * 5, bench,
+            lean = .193 * work - .277 * swing + .022 * polish + .058 * check,
+            crouch = (.096 * work - .073 * swing - .03 * polish - .05 * far).coerceAtLeast(.0),
             stride = (step * 2.45).coerceAtMost(1.38) * sin(PI * approach))
 
         // The left hand feeds the second branch under the hammer. Only the completed shoe tips upright.
@@ -135,12 +135,12 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
         val reach = (if (file) .415 else .385 - .078 * far) + clearance
         val aim = yaw + asin((((target - bench).dot(side) + reach) / .525).coerceIn(-.08, .80))
         val height = if (file) .100 + .092 * hold(126, 129, 129, 132) else .155
-        val hand = ForgeAxis(target, aim).point(.0, height, -.525).moveTo(anvil.point(-.601, .51, -.665), swing)
+        val hand = smithHammerGrip(ForgeAxis(target, aim).point(.0, height, -.525), belt.at, yaw, swing)
         val right = scribeRestHand(body, true).moveTo(belt.point(-.393, .90 + .29 * exposed, .02 + .47 * exposed),
             hold(12, 20, 164, 176)).moveTo(hand, ready, .120)
         if (exposed > .0) {
             val tool = ForgeAxis(right, aim - (1.20 + aim - yaw) * (1 - ready),
-                -1.14 * swing * ready - .29 * sin(PI * ready))
+                -1.87 * swing * ready - .29 * sin(PI * ready))
             parts.tool(tool, exposed, file)
         }
         for (cue in sounds) {

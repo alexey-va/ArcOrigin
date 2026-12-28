@@ -47,6 +47,9 @@ internal class OriginScribeFollow(private val id: Int) {
     }
 
     fun pause() {
+        contact = 0
+        stroke = .0
+        strikeAt = null
         quiet = 60
         greeting?.stop()
         gesture = null
@@ -63,12 +66,16 @@ internal class OriginScribeFollow(private val id: Int) {
     fun held(pose: ScribePose) = when {
         gesture != null -> props
         carrying -> emptyList()
-        else -> scribeEquipment(pose, main, off, stroke)
+        else -> scribeEquipment(pose, main, off, stroke, id)
     }
 
     private fun equipment(actor: LivingEntity) {
         val hands = actor.equipment
-        val first = hands?.itemInMainHand?.takeUnless { it.type.isAir || it.amount <= 0 }
+        // Doran's Citizens hammer is a PAPER model authored for the native hand.
+        // On this body it would use the raised serving-dish transform. Draw tools only in their work poses.
+        val first = hands?.itemInMainHand?.takeUnless {
+            it.type.isAir || it.amount <= 0 || (id == Artisan.DORAN.id && it.type == Material.PAPER)
+        }
         val second = hands?.itemInOffHand?.takeUnless { it.type.isAir || it.amount <= 0 }
         if (main != first || off != second) {
             main = first

@@ -105,12 +105,14 @@ class OriginSmithSequenceTest : StringSpec({
                 frame.parts.all { it.block && it.glow == null && it.target == null } shouldBe true
                 frame.pose.feet.near(previous.pose.feet, .12) shouldBe true
                 frame.pose.left!!.near(previous.pose.left!!, .23) shouldBe true
-                frame.pose.right!!.near(previous.pose.right!!, .19) shouldBe true
+                val swinging = tick in 46..134
+                frame.pose.right!!.near(previous.pose.right!!, if (swinging) .45 else .19) shouldBe true
                 frame.pose.look.near(previous.pose.look, .26) shouldBe true
                 for (part in frame.parts) {
                     val old = previous.parts.firstOrNull { it.key == part.key } ?: continue
-                    part.at.near(old.at, .35) shouldBe true
-                    (abs(part.rotation().dot(old.rotation())) > .93f) shouldBe true
+                    val hammerArc = swinging && (part.key.startsWith("hammer-") || part.key == "shaft")
+                    part.at.near(old.at, if (hammerArc) .81 else .35) shouldBe true
+                    (abs(part.rotation().dot(old.rotation())) > if (hammerArc) .91f else .93f) shouldBe true
                 }
                 previous = frame
             }

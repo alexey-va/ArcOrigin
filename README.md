@@ -72,6 +72,19 @@ Practice moves the sword and plays a contact effect without dealing damage,
 changing the dummy's health or recording an exercise hit. The smiths align
 their mace handles to the hand and their striking faces to the forge target.
 
+At the forge, click the worker during the wind-up. The work stops at the
+current position, including any partner's shared props. Doran's display
+opens the same repair task as a direct click on his Citizens NPC. His native
+hammer stays stowed on the idle display. A worker can walk back after the
+last nearby visitor closes the menu. A new customer can interrupt the next
+job immediately. Bran only travels to demonstrate when someone is close
+enough to see the drill.
+
+Savva rests on a temporary spruce stump by the yard. The seat releases
+before his ore delivery and clears the private cart when a player takes
+the job. His home, the seat top and the space beside the cart are configured
+together in the forge section of `modules/origin-scenes.yml`.
+
 ## Build and verification
 
 Use JDK 25. Unit tests use the shared Paper test kit. Redis integration tests run against disposable services and require Docker.

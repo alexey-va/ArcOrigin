@@ -24,16 +24,19 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityChangeBlockEvent
+import org.bukkit.event.inventory.InventoryType
 import org.bukkit.util.Transformation
 import org.joml.AxisAngle4f
 import org.joml.Vector3f
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
 import ru.arc.origin.OriginScribeActor
+import ru.arc.origin.artisanAudience
 import ru.arc.origin.ArcOriginPlugin
 import ru.arc.origin.Artisan
 import ru.arc.origin.OriginNpcHolograms
 import ru.arc.origin.jobPoint
+import ru.arc.origin.menu.OriginMenus
 import ru.arc.npc.CitizensNpcRouteController
 import ru.arc.npc.NpcRouteCell
 import ru.arc.npc.NpcRouteEvent
@@ -131,6 +134,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcClick(event: NPCRightClickEvent) {
         service?.dozorInteracted(event.npc)
+        service?.talk(event.npc, event.clicker.uniqueId)
         service?.interruptActor(
             event.npc.id,
             "player-click",
@@ -141,8 +145,10 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcLeftClick(event: NPCLeftClickEvent) {
         if (service?.dozorInteracted(event.npc) == true ||
-            (event.npc.id == Artisan.EDGAR.id && event.npc.uniqueId == Artisan.EDGAR.uuid))
+            (event.npc.id == Artisan.EDGAR.id && event.npc.uniqueId == Artisan.EDGAR.uuid)) {
+            service?.talk(event.npc, event.clicker.uniqueId)
             service?.interruptActor(event.npc.id, "player-click", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -226,6 +232,9 @@ private class OriginSceneService(
 ) : AutoCloseable {
     private val tasks = LifecycleTaskScope()
     private val coordinator = OriginSceneCoordinator()
+    private val savva = OriginSavvaSeat(plan)
+    private val visits = ForgeVisits()
+    private val returnAfterVisit = mutableMapOf<Int, OriginSceneCycle>()
     private val routeController = CitizensNpcRouteController(::logRouteEvent, NpcRouteObstacleSource(::originFurnitureObstacleCells))
     private val active = mutableMapOf<UUID, ActiveOriginSceneCycle>()
     private val speech = mutableMapOf<Int, OriginSceneSpeech>()
@@ -237,6 +246,15 @@ private class OriginSceneService(
 
     fun protectsCrop(world: String, actorId: Int, material: Material): Boolean =
         cropProtection.protects(world, actorId, material)
+
+    fun talk(actor: NPC, viewer: UUID) {
+        val role = Artisan.byId(actor.id) ?: return
+        if (role.uuid != actor.uniqueId || !actor.isSpawned || actor.entity.world.name != plan.world) return
+        if (role != Artisan.EDGAR && role != Artisan.DORAN && role != Artisan.BRAN && role != Artisan.MILA) return
+        visits.begin(viewer, actor.id, System.currentTimeMillis())
+        val cycle = active.values.firstOrNull { it.scene.id == "forge" && actor.id in it.cycle.actorIds }?.cycle ?: return
+        for (id in cycle.actorIds) if (Artisan.byId(id) != null) returnAfterVisit[id] = cycle
+    }
 
     fun dozorInteracted(actor: NPC): Boolean {
         if (!dozor.matches(actor)) return false
@@ -252,7 +270,15 @@ private class OriginSceneService(
         // Manual scene starts still belong to NPCs; every NPC cycle yields to player work.
         overlapping.forEach { interruptCycle(it, "player-work", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION) }
         if (actorIds.any { id -> npc(id)?.let { available(it, scene) } != true }) return null
-        return coordinator.tryAcquire(sceneId, "player-work", actorIds, System.currentTimeMillis(), ignoreDue = true)
+        val lease = coordinator.tryAcquire(sceneId, "player-work", actorIds, System.currentTimeMillis(), ignoreDue = true)
+            ?: return null
+        try {
+            savva.stand(actorIds, ::npc)
+        } catch (failure: Exception) {
+            coordinator.release(lease, System.currentTimeMillis(), 0L)
+            throw failure
+        }
+        return lease
     }
 
     fun ownsWorksite(lease: OriginSceneLease): Boolean = !closed && coordinator.owns(lease)
@@ -366,6 +392,7 @@ private class OriginSceneService(
         if (closed) return
         val world = Bukkit.getWorld(plan.world)
         if (world == null) {
+            savva.close()
             active.values.toList().forEach { interruptCycle(it, "world-unavailable") }
             return
         }
@@ -375,6 +402,17 @@ private class OriginSceneService(
             .toList()
             .forEach { interruptCycle(it, "player-proximity") }
         val now = System.currentTimeMillis()
+        savva.reconcile(world, ::npc) { actor, scene -> !coordinator.isBusy(actor.id) && available(actor, scene) }
+        val talking = visits.active(now) { viewer, id ->
+            val player = Bukkit.getPlayer(viewer) ?: return@active false
+            val actor = npc(id)?.takeIf(NPC::isSpawned)?.entity ?: return@active false
+            player.world === world && actor.world === world && !player.isDead &&
+                player.location.distanceSquared(actor.location) <= 36.0 &&
+                (OriginMenus.hasOpenDialog(player) || player.openInventory.type.let {
+                    it != InventoryType.CRAFTING && it != InventoryType.CREATIVE
+                })
+        }
+        if (returnAfterVisit.isNotEmpty()) resumeForge(world, talking)
         dozor.observe(world.players, now)
         active.values.filter { it.visit != null && it.execution.phase == OriginSceneExecutionPhase.RUNNING }
             .toList().forEach { running ->
@@ -396,9 +434,16 @@ private class OriginSceneService(
                 if (active.values.count { it.scene.id == scene.id } >= scene.maxConcurrentCycles) continue
             }
             val cyclesById = scene.cycles.associateBy { it.id }
-            val readyCycleIds = coordinator.readyCycleIds(scene.id, scene.cycles.associate { it.id to it.actorIds }, now)
+            val offered = scene.cycles.filterNot { cycle -> cycle.actorIds.any(talking::contains) }
+            val readyCycleIds = coordinator.readyCycleIds(scene.id, offered.associate { it.id to it.actorIds }, now)
             for (cycleId in readyCycleIds) {
                 val cycle = cyclesById.getValue(cycleId)
+                // A distant visitor in the square must not send Bran on an empty trip to the dummy.
+                if (scene.id == "forge" && cycle.id == "blade-practice") {
+                    val practice = cycle.steps.filterIsInstance<OriginArtisanStep>().singleOrNull()
+                    if (practice != null && !world.artisanAudience(
+                            scene.anchors.getValue(practice.bench).inWorld(world).jobPoint(), practice.range)) continue
+                }
                 if (playerOccupiesYieldZone(scene, cycle)) {
                     coordinator.delay(scene.id, cycle.id, now + scene.retryMillis)
                     continue
@@ -412,6 +457,21 @@ private class OriginSceneService(
                 launch(scene, cycle, lease, manual = false)
                 break
             }
+        }
+    }
+
+    /** KEEP_CURRENT_POSITION leaves the speaker within reach. Walk back only after the last visitor leaves. */
+    private fun resumeForge(world: World, talking: Set<Int>) {
+        val scene = plan.scene("forge")
+        for ((id, cycle) in returnAfterVisit.toMap()) {
+            if (id in talking) continue
+            returnAfterVisit.remove(id)
+            val actor = npc(id) ?: continue
+            if (actor.uniqueId != Artisan.byId(id)?.uuid || coordinator.isBusy(id) || !available(actor, scene)) continue
+            val home = scene.actors.getValue(id).home.inWorld(world)
+            if (actor.entity.location.distanceSquared(home) <= .36) continue
+            val profile = selectOriginSceneHomeProfile(scene.routeProfiles, cycle, id, home) ?: continue
+            routeController.navigate(actor, home, profile, faceOnArrival = true)
         }
     }
 
@@ -439,6 +499,7 @@ private class OriginSceneService(
             if (manual) "manual" else "ambient",
         )
         try {
+            savva.stand(cycle.actorIds)
             cycle.actorIds.mapNotNull(::npc).forEach {
                 it.entity.addScoreboardTag(BUSY_TAG)
                 running.resources.captureFacing(it)
@@ -816,6 +877,12 @@ private class OriginSceneService(
             it.swingMainHand()
             OriginScribeActor.swing(step.actorId, it, step.contactTicks, feedbackLocation?.jobPoint())
         }
+        // The next two-tick display update starts interpolation rather than showing the final pose.
+        val feedbackTicks = if (actor != null && step.contactTicks == 6L &&
+            (step.feedbackSurface == "master-work-surface" || step.feedbackAnchor == "hammer-anvil") &&
+            OriginScribeActor.feetOf(step.actorId, actor.entity) != null) {
+            minOf(step.contactTicks + 2, step.periodTicks - 1)
+        } else step.contactTicks
         fun contact() {
             if (step.contactTicks > 0 && (actor?.isSpawned != true || hasDeniedFlag(running) ||
                     playerOccupiesYieldZone(running.scene, running.cycle))) {
@@ -839,9 +906,9 @@ private class OriginSceneService(
                 playSound(feedbackLocation, step.sound, step.soundVolume, step.soundPitch)
             }
             if (strike >= step.repetitions) runStep(running, index + 1)
-            else later(running, step.periodTicks - step.contactTicks) { swing(running, index, step, strike) }
+            else later(running, step.periodTicks - feedbackTicks) { swing(running, index, step, strike) }
         }
-        if (step.contactTicks == 0L) contact() else later(running, step.contactTicks) { contact() }
+        if (feedbackTicks == 0L) contact() else later(running, feedbackTicks) { contact() }
     }
 
     private fun resolveSurfaceLocation(running: ActiveOriginSceneCycle, surfaceId: String): Location? {
@@ -1405,6 +1472,7 @@ private class OriginSceneService(
         coordinator.revokeWorksites().forEach { warn("ORIGIN_SCENE phase=FAILED stage=worksite-revocation", it) }
         closed = true
         tasks.close()
+        savva.close()
         active.values.toList().forEach { it.execution.close() }
         active.clear()
         coordinator.clear()
