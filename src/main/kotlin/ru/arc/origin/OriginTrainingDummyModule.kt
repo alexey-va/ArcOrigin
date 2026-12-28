@@ -8,9 +8,11 @@ import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.event.NPCRightClickEvent
 import net.citizensnpcs.api.event.NPCSpawnEvent
+import net.citizensnpcs.api.npc.NPC
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -18,6 +20,7 @@ import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.SoundCategory
 import org.bukkit.attribute.Attribute
+import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Pig
 import org.bukkit.entity.Player
@@ -200,6 +203,38 @@ object OriginTrainingDummyModule : PluginModule, Listener {
         config = null
     }
 
+    /** A demonstration never creates a player attack, changes health, or consumes a training attempt. */
+    internal fun practiceOpen(anchor: Location, range: Double): Boolean {
+        val settings = config ?: return false
+        if (challenges.isNotEmpty() || anchor.world.name != settings.world || practiceDummy(settings) == null) return false
+        val feet = settings.location.inWorld(anchor.world)
+        if (anchor.distanceSquared(feet.clone().add(.0, 1.1, .0)) > .01) return false
+        return anchor.world.getNearbyPlayers(feet, range) {
+            !it.hasMetadata("NPC") && !it.isDead && it.gameMode != GameMode.SPECTATOR
+        }.isEmpty()
+    }
+
+    internal fun practiceContact(actor: NPC?, point: Location?): Boolean {
+        val settings = config ?: return false
+        if (challenges.isNotEmpty() || actor == null || actor.id != settings.trainerNpcId ||
+            actor.uniqueId != Artisan.BRAN.uuid || !actor.isSpawned ||
+            point == null || point.world.name != settings.world || actor.entity.world != point.world) return false
+        val target = practiceDummy(settings) ?: return false
+        if (target.location.add(.0, 1.1, .0).distanceSquared(point) > .25) return false
+        target.playHurtAnimation(0f)
+        return true
+    }
+
+    private fun practiceDummy(settings: OriginTrainingDummyConfig): ArmorStand? {
+        if (!CitizensAPI.hasImplementation()) return null
+        val npc = CitizensAPI.getNPCRegistry().getById(settings.dummyNpcId) ?: return null
+        if (!npc.isSpawned || npc.uniqueId != DUMMY_UUID) return null
+        val target = npc.entity as? ArmorStand ?: return null
+        val world = target.world
+        return target.takeIf { it.isValid && !it.isDead && world.name == settings.world &&
+            it.location.distanceSquared(settings.location.inWorld(world)) <= .01 }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onTrainerClick(event: NPCRightClickEvent) {
         val settings = config ?: return
@@ -240,18 +275,8 @@ object OriginTrainingDummyModule : PluginModule, Listener {
     fun onDummyDamage(event: EntityDamageByEntityEvent) {
         val settings = config ?: return
         if (!isDummy(event.entity.uniqueId, settings)) return
-        val npcAttacker = runCatching { CitizensAPI.getNPCRegistry().getNPC(event.damager) }.getOrNull()
-        if (npcAttacker?.id == settings.trainerNpcId) {
-            event.isCancelled = false
-            info(
-                "ORIGIN_TRAINING_DUMMY phase=AMBIENT_HIT attacker={} finalDamage={} health={}",
-                npcAttacker.id,
-                event.finalDamage,
-                (event.entity as? LivingEntity)?.health,
-            )
-            return
-        }
         event.isCancelled = true
+        if (event.damager.hasMetadata("NPC")) return
         val player = event.damager as? Player ?: return
         if (player.world.name != settings.world) return
         val now = System.currentTimeMillis()
@@ -317,7 +342,7 @@ object OriginTrainingDummyModule : PluginModule, Listener {
         val challenge = OriginTrainingChallenge(UUID.randomUUID())
         challenges[player.uniqueId] = challenge
         OriginAmbientScenesModule.interruptActor(settings.trainerNpcId, "player-training")
-        trainer(settings)?.let { (it.entity as? LivingEntity)?.swingMainHand() }
+        trainer(settings)?.let { OriginScribeActor.swing(it) }
         player.playSound(player.location, Sound.BLOCK_BELL_USE, SoundCategory.PLAYERS, 0.8f, 1.25f)
         player.sendMessage(Component.text("Бран » Собери серию из ${settings.challengeHits} мощных ударов.", NamedTextColor.GRAY))
         showCountdown(player, 3, settings.challengeHits)
@@ -507,6 +532,7 @@ object OriginTrainingDummyModule : PluginModule, Listener {
     private fun damageLabel(damage: Double?): String =
         damage?.let { "${String.format(java.util.Locale.US, "%.1f", it)} урона" } ?: "урон не измерен"
 
+    private val DUMMY_UUID = UUID.fromString("3db12f72-6862-4838-832a-40aea1685dfe")
     private const val LEGACY_COOLDOWN_FLAG = "rc_origin_forge_test_cooldown"
     private const val DAMAGE_PROBE_TAG = "arc_origin_training_damage_probe"
 }

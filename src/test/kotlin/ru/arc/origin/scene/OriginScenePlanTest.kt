@@ -520,9 +520,9 @@ class OriginScenePlanTest : FreeSpec({
         bran.yieldRange shouldBe 2.0
         bran.steps.filterIsInstance<OriginSceneStep.Swing>().sumOf(OriginSceneStep.Swing::repetitions) shouldBe 24
         bran.steps.filterIsInstance<OriginSceneStep.Swing>().all {
-            it.damageTargetNpcId == 364 && it.damageAmount == 1.0
+            it.damageTargetNpcId == null && it.damageAmount == 0.0
         } shouldBe true
-        scene.anchors.getValue("dummy-stage").z shouldBe 71.4
+        scene.anchors.getValue("dummy-stage") shouldBe OriginScenePoint(70.5, 70.0, 72.5)
         yar.steps.filterIsInstance<OriginSceneStep.Equip>().map(OriginSceneStep.Equip::material) shouldContainExactly
             listOf("RAW_IRON", "MAGMA_BLOCK", "AIR", "IRON_INGOT", "AIR")
         yar.steps.filterIsInstance<OriginSceneStep.ContainerLid>().map(OriginSceneStep.ContainerLid::open) shouldContainExactly

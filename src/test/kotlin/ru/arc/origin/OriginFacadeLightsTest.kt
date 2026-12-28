@@ -30,6 +30,15 @@ class OriginFacadeLightsTest : FreeSpec({
         }
         val valid = "auction: [[-45, 80, -6, 15]], guild: [[36, 78, 42, 13]]"
         read(valid) shouldBe listOf(west, east)
+        fun street(size: Int) = (0 until size).joinToString(prefix = "street: [", postfix = "]") {
+            "[${it % 32}, 70, ${it / 32}, 14]"
+        }
+        read(street(1024)).size shouldBe 1024
+        read(street(1025)) shouldBe emptyList()
+        val oneChunk = (0..256).joinToString(prefix = "dense: [", postfix = "]") {
+            "[${it % 16}, ${70 + it / 256}, ${it / 16 % 16}, 14]"
+        }
+        read(oneChunk) shouldBe emptyList()
         read(valid, false) shouldBe emptyList()
         read("$valid, market: [[-45, 80, -6, 12]]") shouldBe emptyList()
         for (invalid in listOf("[0, 0, 0]", "[0, 0, 0, 16]", "[0, 0, 0, 0]", "[0.5, 80, 2, 13]", "null")) {

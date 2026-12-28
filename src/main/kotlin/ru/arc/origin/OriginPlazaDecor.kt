@@ -42,8 +42,6 @@ internal data class OriginPlazaProp(
     val scaleY: Float = scale,
     val dailyGift: Boolean = false,
 ) {
-    val snow get() = item == "arc_frost:snow/bank" || item == "arc_frost:snow/drift"
-
     // The sign sits just outside the front of the repair model. Text and FIXED items
     // have opposite forward axes. TextDisplay positions the bottom of its two rows.
     fun signLocation(world: World?): Location {
@@ -58,13 +56,8 @@ internal data class OriginPlazaProp(
             val root = source.map<Any?>("plaza-decor", emptyMap())
             val winter = root["new-year"] as? Map<*, *>
             if (winter?.get("enabled") == true) {
-                val snow = winter["snow-banks"] as? List<*>
-                if (snow != null && snow.size <= 32) snow.forEachIndexed { index, row ->
-                    val bank = parse(row, repair = false)
-                    if (bank?.snow == true) add(bank) else warn("Ignoring invalid Origin snow bank #{}", index + 1)
-                }
                 val rows = winter["props"] as? List<*>
-                if (rows == null || rows.size > 64) warn("Origin plaza requires a list of at most 64 winter props")
+                if (rows == null || rows.size > 192) warn("Origin plaza requires a list of at most 192 winter props")
                 else rows.forEachIndexed { index, row ->
                     val prop = parse(row, repair = false)
                     if (prop == null) warn("Ignoring invalid Origin plaza prop #{}", index + 1) else add(prop)
@@ -100,6 +93,11 @@ internal data class OriginPlazaProp(
     }
 }
 
+private val WINTER_MODELS = setOf(
+    "arc_frost:path_lantern", "arc_frost:wreath", "arc_frost:candy_cane",
+    "arc_frost:stocking_pair", "arc_frost:bells",
+)
+
 internal fun winterModel(key: String) = ItemStack(Material.PAPER).apply {
     check(editMeta { it.setItemModel(requireNotNull(NamespacedKey.fromString(key))) })
 }
@@ -121,7 +119,7 @@ internal class OriginPlazaDecor {
         if (world.name != GUILD_WORLD || props.isEmpty()) return
         try {
             val items = props.distinctBy { it.item }.associate {
-                it.item to if (it.snow) winterModel(it.item) else resolve(it.item)
+                it.item to if (it.item in WINTER_MODELS) winterModel(it.item) else resolve(it.item)
             }
             val missing = items.filterValues { it == null }.keys
             if (missing.isNotEmpty()) warn("Origin plaza waiting for ItemsAdder models: {}", missing.joinToString())
@@ -144,8 +142,11 @@ internal class OriginPlazaDecor {
                 val at = Location(world, prop.x, prop.y, prop.z)
                 displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-                    if (!prop.snow) brightness =
-                        if (santa != null && prop.dailyGift) SANTA_LIGHT else Display.Brightness(11, 15)
+                    brightness = when {
+                        prop.item == "arc_frost:path_lantern" -> Display.Brightness(14, 15)
+                        santa != null && prop.dailyGift -> SANTA_LIGHT
+                        else -> Display.Brightness(11, 15)
+                    }
                     viewRange = 1f
                     // Use the full angle instead of quantized packet yaw at cable joints.
                     transformation = Transformation(Vector3f(), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),

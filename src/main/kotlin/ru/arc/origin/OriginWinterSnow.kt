@@ -1,0 +1,221 @@
+package ru.arc.origin
+
+import org.bukkit.Chunk
+import org.bukkit.HeightMap
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.Snowable
+import org.bukkit.block.data.type.Snow
+import org.bukkit.event.block.BlockFadeEvent
+import org.bukkit.persistence.PersistentDataType
+import ru.arc.config.Config
+import ru.arc.logging.ArcLogging.info
+import ru.arc.logging.ArcLogging.warn
+import java.util.concurrent.CancellationException
+
+/** One vanilla layer on surveyed outdoor verges. Never loads a chunk or replaces existing snow. */
+internal class OriginWinterSnow(
+    createLayer: () -> Snow = { (Material.SNOW.createBlockData() as Snow).apply { layers = 1 } },
+) {
+    private val layer by lazy(createLayer)
+
+    data class Cell(val x: Int, val y: Int, val z: Int) {
+        val column get() = (x shr 4) to (z shr 4)
+        fun block(chunk: Chunk) = chunk.getBlock(x and 15, y, z and 15)
+    }
+
+    private var world: World? = null
+    private var layout = emptyMap<Pair<Int, Int>, Set<Cell>>()
+    private val pending = linkedMapOf<Pair<Int, Int>, Chunk>()
+    private val owned = mutableSetOf<Cell>()
+    private val warned = mutableSetOf<Pair<Int, Int>>()
+    private var starting = false
+    private var requested = 0
+
+    fun start(target: World?, cells: List<Cell>) {
+        clear()
+        if (target == null || target.name != GUILD_WORLD) return
+        world = target
+        layout = cells.groupBy { it.column }.mapValues { it.value.toSet() }
+        requested = 0
+        starting = cells.isNotEmpty()
+        target.loadedChunks.sortedBy { it.x * it.x + it.z * it.z }.forEach(::loaded)
+    }
+
+    fun loaded(chunk: Chunk) {
+        if (world !== chunk.world) return
+        val column = chunk.x to chunk.z
+        // A crash can leave a journal even when the new season is disabled.
+        if (column in layout) pending[column] = chunk
+        else if (chunk.persistentDataContainer.has(KEY)) reconcile(chunk, emptySet())
+    }
+
+    fun unloading(chunk: Chunk, save: Boolean) {
+        if (world !== chunk.world) return
+        val column = chunk.x to chunk.z
+        pending.remove(column)
+        if (save && chunk.isLoaded && chunk.persistentDataContainer.has(KEY)) reconcile(chunk, emptySet())
+        layout[column]?.let { owned.removeAll(it) }
+    }
+
+    fun clear() {
+        val target = world ?: return
+        world = null
+        pending.clear()
+        starting = false
+        for (chunk in target.loadedChunks) {
+            if (chunk.persistentDataContainer.has(KEY)) reconcile(chunk, emptySet())
+        }
+        layout = emptyMap()
+        owned.clear()
+        warned.clear()
+    }
+
+    fun tick() {
+        // A full town is thousands of block updates. Commit whole chunks, spreading work across ticks.
+        var budget = 256
+        var remaining = 4
+        while (pending.isNotEmpty() && remaining-- > 0) {
+            val (column, chunk) = pending.entries.first()
+            val cells = layout.getValue(column)
+            if (cells.size > budget) break
+            pending.remove(column)
+            if (!chunk.isLoaded) continue
+            if (starting) requested += cells.size
+            reconcile(chunk, cells)
+            budget -= cells.size
+        }
+        if (starting && pending.isEmpty()) {
+            starting = false
+            info("Origin winter snow: {} active, {} requested in loaded chunks", owned.size, requested)
+        }
+    }
+
+    fun onFade(event: BlockFadeEvent) {
+        val block = event.block
+        if (world === block.world && block.type == Material.SNOW && event.newState.type.isAir &&
+            Cell(block.x, block.y, block.z) in owned && block.isLayer()) event.isCancelled = true
+    }
+
+    private fun Block.isLayer() = (blockData as? Snow)?.layers == 1
+
+    private fun reconcile(chunk: Chunk, wanted: Set<Cell>) {
+        val column = chunk.x to chunk.z
+        try {
+            val storage = chunk.persistentDataContainer
+            val previous = storage.get(KEY, PersistentDataType.INTEGER_ARRAY)?.let { decode(it, chunk) }.orEmpty()
+            val next = linkedMapOf<Cell, Int>()
+            for ((cell, ground) in previous) {
+                val block = cell.block(chunk)
+                if (block.isLayer() && cell in wanted) {
+                    next[cell] = ground
+                    owned += cell
+                    continue
+                }
+                owned -= cell
+                if (block.isLayer()) block.setType(Material.AIR, false)
+                if (ground != 0 && block.type == Material.AIR) setSnowy(block, ground, false)
+            }
+            val install = mutableListOf<Cell>()
+            for (cell in wanted) {
+                if (cell in next || cell.y !in (chunk.world.minHeight + 1) until chunk.world.maxHeight) continue
+                val block = cell.block(chunk)
+                if (block.type != Material.AIR) continue
+                val below = block.getRelative(BlockFace.DOWN)
+                if (!below.type.isSolid || !layer.isSupported(block)) continue
+                if (block.world.getHighestBlockYAt(cell.x, cell.z, HeightMap.WORLD_SURFACE) != cell.y - 1) continue
+                val ground = below.blockData
+                // Remember only grass sides we change. Existing snowy surfaces belong to the map.
+                next[cell] = if (ground is Snowable && !ground.isSnowy) {
+                    SNOWABLE.indexOf(below.type).coerceAtLeast(0)
+                } else 0
+                install += cell
+            }
+            if (previous != next) {
+                if (next.isEmpty()) storage.remove(KEY)
+                else storage.set(KEY, PersistentDataType.INTEGER_ARRAY, encode(next))
+            }
+            for (cell in install) {
+                val block = cell.block(chunk)
+                block.setBlockData(layer, false)
+                owned += cell
+                val ground = next.getValue(cell)
+                if (ground != 0) setSnowy(block, ground, true)
+            }
+        } catch (failure: RuntimeException) {
+            if (failure is CancellationException) throw failure
+            if (warned.add(column)) warn("Origin winter snow skipped chunk {}: {}", column,
+                failure.message ?: failure.javaClass.simpleName)
+        }
+    }
+
+    private fun setSnowy(block: Block, ground: Int, value: Boolean) {
+        val below = block.getRelative(BlockFace.DOWN)
+        if (below.type != SNOWABLE[ground]) return
+        val data = below.blockData as? Snowable ?: return
+        if (data.isSnowy == value) return
+        data.isSnowy = value
+        below.setBlockData(data, false)
+    }
+
+    companion object {
+        private val KEY = NamespacedKey("arc", "origin_winter_snow")
+        // Persist stable codes instead of Material ordinals. Zero means no grass change.
+        private val SNOWABLE = listOf(null, Material.GRASS_BLOCK, Material.PODZOL, Material.MYCELIUM)
+        private const val WIDTH = 4
+        private const val RESOURCE = "/origin-winter-snow.txt"
+
+        fun read(source: Config): List<Cell> {
+            val winter = source.map<Any?>("plaza-decor.new-year", emptyMap())
+            if (winter["enabled"] != true || winter["ground-snow"] != true) return emptyList()
+            return try {
+                requireNotNull(OriginWinterSnow::class.java.getResourceAsStream(RESOURCE)) { "Missing snow map" }
+                    .bufferedReader().useLines(::parse)
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                warn("Skipping Origin ground snow: {}", failure.message ?: failure.javaClass.simpleName)
+                emptyList()
+            }
+        }
+
+        // Inclusive X runs. One cell per horizontal position keeps every chunk within the tick budget.
+        fun parse(lines: Sequence<String>): List<Cell> {
+            val cells = linkedMapOf<Pair<Int, Int>, Cell>()
+            lines.forEachIndexed { index, line ->
+                val row = line.split(' ').map(String::toInt)
+                require(index < 10_000 && row.size == 5) { "Invalid snow row ${index + 1}" }
+                val (first, last, y, z, depth) = row
+                require(first in -320..320 && last in first..320 && y in 48..111 && z in -256..256 && depth == 1) {
+                    "Invalid snow run ${index + 1}"
+                }
+                for (x in first..last) {
+                    require(cells.put(x to z, Cell(x, y, z)) == null && cells.size <= 25_000) {
+                        "Duplicate or excessive snow cover at row ${index + 1}"
+                    }
+                }
+            }
+            require(cells.isNotEmpty()) { "Empty snow map" }
+            return cells.values.toList()
+        }
+
+        private fun encode(rows: Map<Cell, Int>) = rows.flatMap { (cell, ground) ->
+            listOf(cell.x, cell.y, cell.z, ground)
+        }.toIntArray()
+
+        private fun decode(saved: IntArray, chunk: Chunk): Map<Cell, Int> {
+            require(saved.size <= WIDTH * 256 && saved.size % WIDTH == 0) { "Invalid snow record size" }
+            val entries = mutableMapOf<Cell, Int>()
+            for (i in saved.indices step WIDTH) {
+                val cell = Cell(saved[i], saved[i + 1], saved[i + 2])
+                val ground = saved[i + 3]
+                require(cell.column == (chunk.x to chunk.z) && cell.y in 48..111 &&
+                    cell.y in (chunk.world.minHeight + 1) until chunk.world.maxHeight &&
+                    ground in SNOWABLE.indices && entries.put(cell, ground) == null) { "Invalid snow record" }
+            }
+            return entries
+        }
+    }
+}

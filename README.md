@@ -14,11 +14,12 @@ ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should 
 The portal module reads optional `plaza-decor` settings from ARC's
 `modules/origin-spawn.yml`. Only `rc_origin_spawn` receives the packet displays.
 Enable `new-year.enabled` to show the `new-year.props` list. Each placement uses
-an ItemsAdder `item`, a FIXED model origin (`x`, `y`, `z`), `yaw` in degrees and
+an `item`, a FIXED model origin (`x`, `y`, `z`), `yaw` in degrees and
 `scale`. Optional `scale-x` sets a cable span independently of its drop.
 Use `scale-y` to change a tree's height and adjust its origin to keep its
-foot on the ground. The module accepts up to 64 props and 32 naturally lit
-`new-year.snow-banks` using the bank and drift models in the resource pack.
+foot on the ground. The module accepts up to 192 props. The path lantern,
+wreath, stockings, bells and candy cane use native PAPER item models under
+`arc_frost`. Other placements continue to use their ItemsAdder item IDs.
 
 Enable `new-year.santa.enabled` with one `arc_frost:ded_moroz` placement
 (the existing item ID for Santa) and one nearby `arc_frost:presents` marked
@@ -27,15 +28,24 @@ the parcels awards three gingerbread cookies once per Moscow calendar day.
 The label is personal. A full inventory leaves the gift available. The claim
 date is stored in the player's persistent data on Spawn.
 
-`new-year.atmosphere.enabled` sets a fixed per-player `time` in ticks and
-sends up to `flakes` snow particles per five ticks under open sky. Setting
-`flakes` to zero keeps the lighting. Leaving Spawn restores the player's
-clock. This does not change the world clock, weather or biomes.
+`new-year.atmosphere.enabled` sets a fixed per-player `time` in ticks.
+With `snowfall: true`, the server sends the native snowy plains biome for
+nearby chunks already sent to that player, then enables personal downfall.
+Minecraft draws the snow and tests the roof. Custom clocks and clear weather
+are respected. A reload restores the real loaded palettes and releases owned
+weather and time. No world biome, global weather or game rule changes.
+
+`new-year.ground-snow` lays one vanilla snow layer on surveyed outdoor blocks
+from `origin-winter-snow.txt`. A chunk journal records only layers installed
+in empty air and any snowy grass sides changed by the module. Fade protection
+is limited to those layers. The controller queues at most four chunks and
+256 cells per tick and releases unchanged layers at shutdown or saving unload.
+Use a journal-aware build when disabling winter after an unclean shutdown.
 
 Façade lighting has its own switch, `plaza-decor.facade-lighting.enabled`.
 Each entry under `groups` is a building name and a list of integer
-`[x, y, z, level]` rows. The list is limited to 256 unique positions across
-the plaza. Use levels 1–15. The lights use the public winter clock while it
+`[x, y, z, level]` rows. The list is limited to 1,024 unique positions across
+the plaza and 256 per chunk. Use levels 1–15. The lights use the public winter clock while it
 is fixed, then follow world time from 12000 inclusive to 23500 exclusive.
 An individual player's custom clock cannot change the light for other viewers.
 
@@ -52,6 +62,12 @@ Its caption fits the repair screen model. It is shown only while the
 `survival` entrance is disabled and the screen is beside its anchor.
 Reopening the portal removes both the screen and caption on reload.
 This screen and the seasonal displays leave the portal routes intact.
+
+Bran's training cycle uses the exercise dummy when the station is free.
+A player approach, a trainer interaction or an active exercise takes priority.
+Practice moves the sword and plays a contact effect without dealing damage,
+changing the dummy's health or recording an exercise hit. The smiths align
+their mace handles to the hand and their striking faces to the forge target.
 
 ## Build and verification
 

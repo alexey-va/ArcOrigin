@@ -2,25 +2,14 @@ package ru.arc.origin
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import org.bukkit.HeightMap
 import org.bukkit.Location
-import org.bukkit.Particle
-import org.bukkit.World
-import org.bukkit.entity.Player
 import ru.arc.config.ConfigManager
 import ru.arc.origin.OriginWinterAtmosphere.Settings
-import ru.arc.paper.particle.PaperViewerParticles
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
-import java.util.UUID
-import kotlin.math.hypot
-import kotlin.random.Random
 
 class OriginWinterAtmosphereTest : FreeSpec({
-    "both switches are required and malformed overrides cannot create an unbounded effect" {
+    "the fixed clock needs both switches, and precipitation requires explicit opt-in" {
         val directory = Files.createTempDirectory("origin-winter")
         try {
             val file = Files.createDirectories(directory.resolve("modules")).resolve("origin-spawn.yml")
@@ -29,7 +18,7 @@ class OriginWinterAtmosphereTest : FreeSpec({
             val path = "plaza-decor.new-year.atmosphere"
             Settings.read(source) shouldBe null
             source.setBoolean("$path.enabled", true)
-            Settings.read(source) shouldBe Settings(13_000, 3)
+            Settings.read(source) shouldBe Settings(13_000, false)
             source.setBoolean("$path.enabled", false)
             Settings.read(source) shouldBe null
             source.setBoolean("$path.enabled", true)
@@ -37,16 +26,16 @@ class OriginWinterAtmosphereTest : FreeSpec({
             Settings.read(source) shouldBe null
             source.setBoolean("plaza-decor.new-year.enabled", true)
             source.setInt("$path.time", 23_999)
-            source.setInt("$path.flakes", 6)
-            Settings.read(source) shouldBe Settings(23_999, 6)
-            source.setInt("$path.flakes", 7)
+            source.setBoolean("$path.snowfall", true)
+            Settings.read(source) shouldBe Settings(23_999, true)
+            source.setString("$path.snowfall", "yes")
             Settings.read(source) shouldBe null
-            source.setInt("$path.flakes", 0)
+            source.setBoolean("$path.snowfall", false)
             source.setInt("$path.time", 24_000)
             Settings.read(source) shouldBe null
             source.setInt("$path.time", 0)
-            Settings.read(source) shouldBe Settings(0, 0)
-            source.setString("$path.flakes", "1.5")
+            Settings.read(source) shouldBe Settings(0, false)
+            source.setString("$path.time", "1.5")
             Settings.read(source) shouldBe null
         } finally {
             ConfigManager.clear()
@@ -66,9 +55,9 @@ class OriginWinterAtmosphereTest : FreeSpec({
             var opens = 0
             val winter = OriginWinterAtmosphere {
                 opens++
-                error("Particle provider unavailable")
+                throw NoSuchMethodException("Biome codec unavailable")
             }
-            val settings = Settings(13_000, 0)
+            val settings = Settings(13_000, false)
             winter.start(settings, other)
             winter.update(player)
             player.isPlayerTimeRelative shouldBe true
@@ -83,7 +72,7 @@ class OriginWinterAtmosphereTest : FreeSpec({
             player.playerTimeOffset shouldBe 0L
             player.teleport(at)
             winter.update(player)
-            winter.start(Settings(12_800, 0), world)
+            winter.start(Settings(12_800, false), world)
             player.playerTimeOffset shouldBe 12_800L
             personal.playerTimeOffset shouldBe 13_000L
             player.setPlayerTime(6_000L, false)
@@ -100,64 +89,13 @@ class OriginWinterAtmosphereTest : FreeSpec({
             player.isPlayerTimeRelative shouldBe true
             winter.clear()
             opens shouldBe 0
-            winter.start(Settings(12_900, 3), world)
+            winter.start(Settings(12_900, true), world)
             repeat(20, winter::tick)
             opens shouldBe 1
             player.playerTimeOffset shouldBe 12_900L
+            player.playerWeather shouldBe null
             winter.clear()
             player.isPlayerTimeRelative shouldBe true
-        }
-    }
-
-    "only open loaded columns receive drifting snow at a bounded distance from each viewer" {
-        MockBukkitTestRuntime.open().use {
-            val world = mockk<World>()
-            val viewer = mockk<Player>()
-            val eye = Location(world, -.5, 73.62, -.5)
-            val particles = mockk<PaperViewerParticles>(relaxUnitFun = true)
-            val samples = mutableListOf<Location>()
-            every { world.name } returns GUILD_WORLD
-            every { world.players } returns listOf(viewer)
-            every { world.minHeight } returns -64
-            every { world.maxHeight } returns 320
-            every { viewer.world } returns world
-            every { viewer.uniqueId } returns UUID.randomUUID()
-            every { viewer.entityId } returns -4
-            every { viewer.isOnline } returns true
-            every { viewer.isDead } returns false
-            every { viewer.hasMetadata("NPC") } returns false
-            every { viewer.isPlayerTimeRelative } returns false
-            every { viewer.eyeLocation } returns eye
-            every { particles.emit(viewer, capture(samples), Particle.SNOWFLAKE, 0, .012, -.035, .004, 1.0) } returns Unit
-            val winter = OriginWinterAtmosphere(Random(421)) { particles }
-            winter.start(Settings(13_000, 3), world)
-            fun pass() = repeat(5, winter::tick)
-
-            every { world.isChunkLoaded(any(), any()) } returns false
-            pass()
-            verify(exactly = 1) { world.isChunkLoaded(-1, -1) }
-            verify(exactly = 0) { world.getHighestBlockYAt(any(), any(), HeightMap.MOTION_BLOCKING) }
-            every { world.isChunkLoaded(any(), any()) } returns true
-            every { world.getHighestBlockYAt(any(), any(), HeightMap.MOTION_BLOCKING) } returns 82
-            pass()
-            verify(exactly = 1) { world.getHighestBlockYAt(any(), any(), HeightMap.MOTION_BLOCKING) }
-            every { world.getHighestBlockYAt(any(), any(), HeightMap.MOTION_BLOCKING) } answers {
-                if (firstArg<Int>() == -1 && secondArg<Int>() == -1) 71 else 82
-            }
-            pass()
-            samples.size shouldBe 0
-            every { world.getHighestBlockYAt(any(), any(), HeightMap.MOTION_BLOCKING) } returns 71
-            repeat(4) { pass() }
-            samples.size shouldBe 12
-            samples.all { hypot(it.x - eye.x, it.z - eye.z) in 3.75..12.0 && it.y - eye.y in .35..4.5 } shouldBe true
-            samples.map { (it.x > eye.x) to (it.z > eye.z) }.toSet().size shouldBe 4
-            winter.leave(viewer)
-            pass()
-            samples.size shouldBe 12
-            winter.clear()
-            winter.clear()
-            verify(exactly = 1) { particles.close() }
-            verify(exactly = 0) { viewer.resetPlayerTime() }
         }
     }
 })

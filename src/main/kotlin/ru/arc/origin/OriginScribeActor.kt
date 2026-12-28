@@ -74,8 +74,8 @@ internal class OriginScribeActor(
             swing(npc.id, actor, 3)
         }
 
-        fun swing(id: Int, actor: LivingEntity, contact: Long) {
-            active[id]?.swing(actor, contact)
+        fun swing(id: Int, actor: LivingEntity, contact: Long, target: JobPoint? = null) {
+            active[id]?.swing(actor, contact, target)
         }
     }
 }
@@ -201,8 +201,8 @@ internal class OriginScribeBody(
         blend = 0
     }
 
-    fun swing(actor: LivingEntity, contact: Long) {
-        if (actor === native && work == null) motion.swing(contact)
+    fun swing(actor: LivingEntity, contact: Long, target: JobPoint?) {
+        if (actor === native && work == null) motion.swing(contact, target)
     }
 
     fun update(currentWorld: World, viewers: List<Player>?, greetings: DeskGreetingSettings) = guarded {

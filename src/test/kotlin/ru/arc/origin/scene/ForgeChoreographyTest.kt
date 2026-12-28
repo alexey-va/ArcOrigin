@@ -118,7 +118,7 @@ class ForgeChoreographyTest : StringSpec({
         val strikes = forge.cycles.flatMap { it.steps }.filterIsInstance<OriginSceneStep.Swing>()
         strikes.filter { it.contactTicks > 0 && (it.feedbackAnchor != null || it.feedbackSurface != null) }
             .map { it.actorId }.toSet() shouldBe setOf(349, 350, 351, 354, 355, 358, 362)
-        strikes.filter { it.damageTargetNpcId == 364 }.map { it.contactOffset }.distinct().size shouldBe 6
+        strikes.filter { it.actorId == 355 && it.feedbackAnchor == "dummy" }.map { it.contactOffset }.distinct().size shouldBe 6
     }
 })
 

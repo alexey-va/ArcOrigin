@@ -7,6 +7,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
+import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
@@ -16,10 +17,21 @@ import ru.arc.config.ConfigManager
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
 
 class OriginPlazaDecorTest : FreeSpec({
     afterTest { ConfigManager.clear() }
+
+    "native festive models select their exact resource path on plain paper" {
+        MockBukkitTestRuntime.open().use {
+            for (name in listOf("path_lantern", "wreath", "candy_cane", "stocking_pair", "bells")) {
+                val stack = winterModel("arc_frost:$name")
+                stack.type shouldBe Material.PAPER
+                stack.itemMeta.itemModel.toString() shouldBe "arc_frost:$name"
+            }
+        }
+    }
 
     "the seasonal switch is independent of the closed portal and never enables a route" {
         val closed = plazaConfig()

@@ -23,6 +23,8 @@ internal data class OriginArtisanStep(
     fun validate(scene: OriginSceneDefinition, cycle: OriginSceneCycle, index: Int) {
         require(cycle.actorIds == setOf(actorId) && range in 4.0..24.0)
         require(when (role) {
+            Artisan.BRAN -> scene.id == "forge" && cycle.id == "blade-practice" && through == "lower-blade" &&
+                bench == "dummy" && cycle.yieldAnchor == bench && cycle.yieldRange >= 2.0
             Artisan.EMMA -> scene.id == "mount-yard" && cycle.id == "saddler-work" && through == "empty-hand" &&
                 bench == "saddler-bench" && scene.propSurfaces[bench]?.searchRadius == 0
             Artisan.DORAN -> scene.id == "forge" && cycle.id == "hammer-rhythm" && through == "pack" &&
@@ -37,6 +39,7 @@ internal data class OriginArtisanStep(
             it is OriginSceneStep.Move || it is OriginSceneStep.MoveGroup || it is OriginArtisanStep ||
                 (it is OriginSceneStep.Swing && it.damageTargetNpcId != null)
         }) { "An artisan cannot skip a route, another performance or combat" }
+        if (role == Artisan.BRAN) validateBranPractice(scene, cycle, index, end)
         if (role == Artisan.EMMA) {
             require(cycle.stepIds.getOrNull(end + 1) == "carry-seat")
             for (name in listOf("start", "stitch-line", "ready")) {
@@ -50,6 +53,10 @@ internal data class OriginArtisanStep(
              execution: OriginSceneExecution, index: Int, available: () -> Boolean, speak: (String) -> Unit) {
         if (actor == null || !actor.isSpawned || actor.uniqueId != role.uuid) {
             execution.interrupt("artisan-changed", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
+            return
+        }
+        if (role == Artisan.BRAN) {
+            playBranPractice(actor, scene, cycle, resources, execution, index, available)
             return
         }
         val body = actor.entity

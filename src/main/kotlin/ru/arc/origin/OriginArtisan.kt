@@ -26,6 +26,9 @@ internal enum class Artisan(
     val trousers: Material,
     val glove: Material,
 ) {
+    BRAN(355, UUID.fromString("7b7a6529-09d8-4f63-8cd9-0d99e93248ff"),
+        Material.RED_TERRACOTTA, Material.CUT_COPPER, Material.BROWN_TERRACOTTA,
+        Material.GRAY_TERRACOTTA, Material.BROWN_WOOL),
     DORAN(358, UUID.fromString("be2b2460-4d86-4558-9629-3b7ff6ccbc73"),
         Material.CYAN_TERRACOTTA, Material.COPPER_BLOCK, Material.BROWN_TERRACOTTA,
         Material.BROWN_WOOL, Material.GRAY_TERRACOTTA),

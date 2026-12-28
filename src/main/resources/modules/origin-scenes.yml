@@ -100,7 +100,7 @@ scenes:
       ore-return-load: "72.5,70.0,65.5,90,0"
       ore-chest-stand: "69.11,70.0,76.21"
       ore-chest: "69.5,70.5,77.5"
-      dummy-stage: "70.0,70.0,71.4"
+      dummy-stage: "70.5,70.0,72.5"
       dummy: "71.6355,71.1,72.6105"
       hammer-anvil: "75.5,71.01,80.5"
       furnace-stand: "79.8,70.0,79.5"
@@ -1210,34 +1210,31 @@ scenes:
           home: {"type": "MOVE", "actor-id": 351, "anchor": "ore-cart-stand", "route-profile": "ore-haul", "timeout-ticks": 240}
       blade-practice:
         actor-ids: ["355"]
-        initial-delay-seconds: 18
-        cooldown-min-seconds: 58
-        cooldown-max-seconds: 86
+        initial-delay-seconds: 4
+        cooldown-min-seconds: 12
+        cooldown-max-seconds: 22
         yield-anchor: dummy
         yield-range: 2.0
-        step-ids: [stage, face, blade, measure, warmup, reset, backhand, settle, combo, high-guard, shoulder, turn-wrist, return-cut, guard, breathe, redraw, line-up, finish, lower-blade, sheathe, line]
+        # The jointed drill and the native fallback share these strike times and contacts.
+        step-ids: [stage, face, blade, practice, measure, warmup, reset, backhand, settle, combo, high-guard, shoulder, turn-wrist, return-cut, breathe, finish, lower-blade]
         steps:
           stage: {type: MOVE, actor-id: 355, anchor: dummy-stage, route-profile: floor, timeout-ticks: 220}
           face: {type: LOOK_AT_POINT, actor-id: 355, anchor: dummy}
           blade: {type: EQUIP, actor-id: 355, material: IRON_SWORD}
-          measure: {type: WAIT, ticks: 13}
-          warmup: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 15, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.3, sound-pitch: 0.93, contact-ticks: 3, contact-offset: '-0.17,0.23,-0.16'}
-          reset: {type: WAIT, ticks: 12}
-          backhand: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 12, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.3, sound-pitch: 1.04, contact-ticks: 3, contact-offset: '0.13,0.18,-0.21'}
-          settle: {type: WAIT, ticks: 24}
-          combo: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 9, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.13, contact-ticks: 3, contact-offset: '0.13,-0.29,-0.16'}
-          high-guard: {type: WAIT, ticks: 10}
-          shoulder: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 11, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.0, contact-ticks: 3, contact-offset: '-0.19,0.28,-0.09'}
-          turn-wrist: {type: WAIT, ticks: 8}
-          return-cut: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 8, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: SWEEP_ATTACK, particle-count: 1, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.34, sound-pitch: 1.21, contact-ticks: 3, contact-offset: '-0.1,-0.18,-0.22'}
-          guard: {type: EQUIP, actor-id: 355, material: SHIELD}
-          breathe: {type: WAIT, ticks: 18}
-          redraw: {type: EQUIP, actor-id: 355, material: IRON_SWORD}
-          line-up: {type: WAIT, ticks: 10}
-          finish: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 16, feedback-anchor: dummy, damage-target-npc-id: 364, damage-amount: 1.0, particle: CRIT, particle-count: 4, particle-every: 1, sound: ENTITY_ARMOR_STAND_HIT, sound-every: 1, sound-volume: 0.42, sound-pitch: 0.84, contact-ticks: 3, contact-offset: '-0.07,0.05,-0.18'}
-          lower-blade: {type: WAIT, ticks: 12}
-          sheathe: {type: EQUIP, actor-id: 355, material: AIR}
-          line: {type: SPEECH, actor-id: 355, text: "Двадцать четыре. Теперь ещё раз — без лишнего замаха."}
+          practice: {type: ARTISAN, actor-id: 355, bench: dummy, through: lower-blade, range: 20.0}
+          measure: {type: WAIT, ticks: 16}
+          warmup: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 18, feedback-anchor: dummy, particle: CRIT, particle-count: 3, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-volume: 0.26, sound-pitch: 0.93, contact-ticks: 4, contact-offset: '-0.16,0.12,-0.05'}
+          reset: {type: WAIT, ticks: 24}
+          backhand: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 14, feedback-anchor: dummy, particle: CRIT, particle-count: 3, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-volume: 0.26, sound-pitch: 1.04, contact-ticks: 4, contact-offset: '-0.17,0.08,0.05'}
+          settle: {type: WAIT, ticks: 30}
+          combo: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 12, feedback-anchor: dummy, particle: CRIT, particle-count: 3, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-volume: 0.29, sound-pitch: 1.13, contact-ticks: 4, contact-offset: '-0.16,-0.09,0.03'}
+          high-guard: {type: WAIT, ticks: 24}
+          shoulder: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 16, feedback-anchor: dummy, particle: CRIT, particle-count: 3, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-volume: 0.29, sound-pitch: 1.0, contact-ticks: 4, contact-offset: '-0.16,0.24,-0.07'}
+          turn-wrist: {type: WAIT, ticks: 20}
+          return-cut: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 12, feedback-anchor: dummy, particle: CRIT, particle-count: 3, particle-every: 2, sound: ENTITY_ARMOR_STAND_HIT, sound-volume: 0.29, sound-pitch: 1.21, contact-ticks: 4, contact-offset: '-0.17,-0.05,-0.04'}
+          breathe: {type: WAIT, ticks: 32}
+          finish: {type: SWING, actor-id: 355, repetitions: 4, period-ticks: 20, feedback-anchor: dummy, particle: CRIT, particle-count: 5, sound: ENTITY_ARMOR_STAND_HIT, sound-volume: 0.36, sound-pitch: 0.84, contact-ticks: 4, contact-offset: '-0.18,0.16,0.0'}
+          lower-blade: {type: WAIT, ticks: 20}
       master-rivet:
         actor-ids: ["349"]
         initial-delay-seconds: 4

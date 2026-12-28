@@ -4,6 +4,7 @@ import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import org.joml.Quaterniond
 import org.joml.Vector3d
+import org.joml.Vector3f
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -18,6 +19,13 @@ private class Stroke(phase: Double) {
     val lift = smooth(4 * phase) - down
     val contact = down - smooth(2 * phase - 1)
 }
+
+private const val MACE_SIZE = .74
+private const val MACE_GRIP = 4.5 / 16
+
+// With the shaft horizontal at impact, the diagonal lower edge of the head faces the iron.
+private fun Stroke.maceRotation(yaw: Double) = Quaterniond().rotationY(yaw - .23 + .66 * contact)
+    .rotateX(.058 - .79 * lift + (PI / 4 - .058) * contact).rotateY(-PI / 2)
 
 // Local X is the actor's left. This is the same frame as the native scene's actorAnchor.
 private fun JobPoint.local(yaw: Double, x: Double, y: Double, z: Double): JobPoint {
@@ -46,14 +54,32 @@ private fun ScribePose.eye() = feet.local(yaw, .0, hipHeight + .720 * cos(lean) 
 internal fun scribeWalkingPose(
     feet: JobPoint, yaw: Double, direction: JobPoint, distance: Double, moving: Double,
     main: Material? = null, off: Material? = null, swing: Double = .0,
-    saddle: Boolean = false, tongs: Boolean = false,
+    saddle: Boolean = false, tongs: Boolean = false, strikeAt: JobPoint? = null,
 ): ScribePose {
     val speed = moving.coerceIn(.0, 1.0)
     // At mid-stance the planted boot travels back one block per block of forward motion.
     val phase = if (speed == .0) .0 else distance / .196
     val stroke = Stroke(if (saddle || tongs) .0 else swing)
     val lean = .032 * speed + .084 * stroke.contact - .038 * stroke.lift
-    val body = ScribePose(feet, yaw, direction, lean = lean, stride = phase, strideWeight = speed)
+    var body = ScribePose(feet, yaw, direction, lean = lean, stride = phase, strideWeight = speed)
+    var impact: JobPoint? = null
+    if (main == Material.MACE && strikeAt != null && stroke.contact > .0 && speed == .0) {
+        val delta = strikeAt - feet
+        val reach = hypot(delta.x, delta.z)
+        if (reach in .60..1.95 && delta.y in .90..1.50) {
+            val aim = -Math.toDegrees(atan2(delta.x, delta.z))
+            // The five lowest pixel corners run from (12, 11) to (16, 7). Aim their midpoint.
+            val face = Stroke(.5).maceRotation(-Math.toRadians(aim))
+                .transform(Vector3d(MACE_GRIP + 6.0 / 16, MACE_GRIP - 1.0 / 16, .0).mul(MACE_SIZE))
+            impact = strikeAt.offset(-face.x, -face.y, -face.z)
+            // Brace on the far side of the anvil. The rear boot stays planted as the other steps in.
+            val brace = ((reach - 1.28) / .42).coerceIn(.0, 1.0) * stroke.contact
+            val bend = ((reach - .95) * .85).coerceIn(.0, .66) * stroke.contact
+            body = body.copy(feet = feet.local(aim, .0, .0, .196 * brace),
+                yaw = yaw + Math.IEEEremainder(aim - yaw, 360.0) * stroke.contact,
+                lean = lean + bend, stride = PI / 2, strideWeight = brace)
+        }
+    }
     val step = body.step
     val eye = body.eye()
     fun hand(right: Boolean, material: Material?): JobPoint? {
@@ -66,11 +92,13 @@ internal fun scribeWalkingPose(
             else feet.local(yaw, side * .342, 1.018 + .022 * abs(step), .316 + side * .055 * step)
         if (!right || stroke.lift + stroke.contact == .0) return carry
         val rest = carry ?: scribeRestHand(body, true)
-        val raised = feet.local(yaw, -.386, 1.445, .322)
-        val hit = feet.local(yaw, -.217, 1.148, .564)
-        return rest - (rest - raised) * stroke.lift - (rest - hit) * stroke.contact
+        val raised = feet.local(yaw, if (main == Material.MACE) -.49 else -.386, 1.445, .322)
+        val hit = impact ?: feet.local(yaw, -.217, if (main == Material.MACE) 1.23 else 1.148, .564)
+        val hand = rest - (rest - raised) * stroke.lift - (rest - hit) * stroke.contact
+        // Lift the head clear before drawing it back across the near edge of the anvil.
+        return if (impact != null && swing > .5) hand.offset(dy = .15 * sin(PI * stroke.contact)) else hand
     }
-    return body.copy(look = eye.offset(direction.x, direction.y, direction.z),
+    return body.copy(look = strikeAt?.takeIf { impact != null } ?: eye.offset(direction.x, direction.y, direction.z),
         right = hand(true, main), left = hand(false, off))
 }
 
@@ -104,6 +132,24 @@ private data class HeldStack(val stack: ItemStack) : () -> ItemStack {
     override fun invoke() = stack
 }
 
+// ItemDisplayRenderer and generated's FIXED transform each turn 180° around Y. In the resulting
+// model space the handle is below and left of centre. Grip the mace one pixel farther down its shaft.
+internal fun scribeHandheld(
+    key: String, grip: JobPoint, material: Material, rotation: Quaterniond, size: Double,
+    item: (() -> ItemStack)? = null,
+): JobPart {
+    // JobPart stores X-Y-X, just as for the tilted features in FairTavernModel.
+    val sum = atan2(rotation.x, rotation.w)
+    val difference = atan2(rotation.z, rotation.y)
+    val tool = JobPart(key, grip, material, size, item = item, fixed = true,
+        basePitch = sum + difference, yaw = 2 * atan2(hypot(rotation.y, rotation.z), hypot(rotation.w, rotation.x)),
+        pitch = sum - difference)
+    // Use the exact float rotation sent to the client, including at the X-Y-X seam.
+    val arm = (size * if (material == Material.MACE) MACE_GRIP else 3.5 / 16).toFloat()
+    val center = tool.rotation().transform(Vector3f(arm, arm, 0f))
+    return tool.copy(at = grip.offset(center.x.toDouble(), center.y.toDouble(), center.z.toDouble()))
+}
+
 internal fun scribeEquipment(
     pose: ScribePose, main: ItemStack? = null, off: ItemStack? = null, swing: Double = .0,
 ): List<JobPart> {
@@ -128,19 +174,14 @@ internal fun scribeEquipment(
             return
         }
         val stroke = Stroke(if (right) swing else .0)
+        if (stack.type == Material.MACE) {
+            parts.add(scribeHandheld(key, grip, stack.type, stroke.maceRotation(yaw), MACE_SIZE, item))
+            return
+        }
         val pitch = .058 - .83 * stroke.lift + 1.04 * stroke.contact
-        val rotation = Quaterniond().rotationY(yaw).rotateX(pitch).rotateY(PI / 2 + if (right) -.27 else .27)
-        // A FIXED handheld sprite faces backwards. Rotate the model around its lower handle pixel.
+        val rotation = Quaterniond().rotationY(yaw).rotateX(pitch).rotateY(-PI / 2 + if (right) -.27 else .27)
         val size = if (stack.type == Material.SHEARS) .45 else .59
-        val arm = size * .21875
-        val center = rotation.transform(Vector3d(-arm, arm, .0))
-        val at = grip.offset(center.x, center.y, center.z)
-        // JobPart stores X-Y-X, just as for the tilted features in FairTavernModel.
-        val sum = atan2(rotation.x, rotation.w)
-        val difference = atan2(rotation.z, rotation.y)
-        parts.add(JobPart(key, at, stack.type, size, item = item, fixed = true,
-            basePitch = sum + difference, yaw = 2 * atan2(hypot(rotation.y, rotation.z), hypot(rotation.w, rotation.x)),
-            pitch = sum - difference))
+        parts.add(scribeHandheld(key, grip, stack.type, rotation, size, item))
     }
     show(main, true)
     show(off, false)

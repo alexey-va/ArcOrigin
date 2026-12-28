@@ -1,6 +1,7 @@
 package ru.arc.origin
 
 import org.bukkit.GameMode
+import org.bukkit.Material
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
@@ -20,6 +21,7 @@ internal class OriginScribeFollow(private val id: Int) {
     private var off: ItemStack? = null
     private var carrying = false
     private var stroke = .0
+    private var strikeAt: JobPoint? = null
     private var contact = 0
     private var elapsed = 0
     private var dirty = true
@@ -36,6 +38,7 @@ internal class OriginScribeFollow(private val id: Int) {
         moving = .0
         contact = 0
         stroke = .0
+        strikeAt = null
         greeting?.stop()
         gesture = null
         props = emptyList()
@@ -50,9 +53,10 @@ internal class OriginScribeFollow(private val id: Int) {
         dirty = true
     }
 
-    fun swing(at: Long) {
+    fun swing(at: Long, target: JobPoint? = null) {
         pause()
         contact = at.coerceIn(2L, 6L).toInt()
+        strikeAt = target
         elapsed = 0
     }
 
@@ -98,10 +102,14 @@ internal class OriginScribeFollow(private val id: Int) {
         moving = speed
         if (contact != 0) {
             elapsed += OriginArtisan.FRAME
-            stroke = (elapsed / (2.0 * contact)).coerceAtMost(1.0)
+            // A three-tick smithing beat falls between two samples. Keep one actual impact frame.
+            val beat = if (strikeAt != null && main?.type == Material.MACE)
+                Math.ceilDiv(contact, OriginArtisan.FRAME) * OriginArtisan.FRAME else contact
+            stroke = (elapsed / (2.0 * beat)).coerceAtMost(1.0)
             if (stroke == 1.0) {
                 stroke = .0
                 contact = 0
+                strikeAt = null
             }
         }
         val interrupted = gesture != null && (displaced || carrying || contact != 0 || !free())
@@ -128,7 +136,7 @@ internal class OriginScribeFollow(private val id: Int) {
         fun walking(): ScribePose {
             val view = if (faceHall) JobPoint(1.0, .0, .0) else location.direction.let { JobPoint(it.x, it.y, it.z) }
             val pose = scribeWalkingPose(feet, yaw, view, distance, moving,
-                main?.type, off?.type, stroke, saddle, tongs)
+                main?.type, off?.type, stroke, saddle, tongs, strikeAt)
             return if (greeting != null && moving == .0 && contact == 0) deskStance(id, pose, main?.type) else pose
         }
         if (greeting?.playing == true) {

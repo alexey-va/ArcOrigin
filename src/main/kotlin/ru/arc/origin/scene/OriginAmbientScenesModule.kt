@@ -33,6 +33,7 @@ import ru.arc.origin.OriginScribeActor
 import ru.arc.origin.ArcOriginPlugin
 import ru.arc.origin.Artisan
 import ru.arc.origin.OriginNpcHolograms
+import ru.arc.origin.jobPoint
 import ru.arc.npc.CitizensNpcRouteController
 import ru.arc.npc.NpcRouteCell
 import ru.arc.npc.NpcRouteEvent
@@ -43,6 +44,7 @@ import ru.arc.npc.smoothNpcRotation
 import ru.arc.observability.StructuredDebugLine
 import ru.arc.logging.ArcLogging.info
 import ru.arc.logging.ArcLogging.warn
+import ru.arc.origin.OriginTrainingDummyModule
 import ru.arc.origin.util.SoundUtils
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -459,6 +461,9 @@ private class OriginSceneService(
         val anchorId = cycle.yieldAnchor ?: return false
         val world = Bukkit.getWorld(plan.world) ?: return false
         val anchor = scene.anchors.getValue(anchorId).inWorld(world)
+        if (cycle.id == "blade-practice" && scene.id == "forge") {
+            return !OriginTrainingDummyModule.practiceOpen(anchor, cycle.yieldRange)
+        }
         val rangeSquared = cycle.yieldRange * cycle.yieldRange
         return world.players.any { it.location.distanceSquared(anchor) <= rangeSquared }
     }
@@ -809,7 +814,7 @@ private class OriginSceneService(
         }
         (actor?.entity as? LivingEntity)?.let {
             it.swingMainHand()
-            OriginScribeActor.swing(step.actorId, it, step.contactTicks)
+            OriginScribeActor.swing(step.actorId, it, step.contactTicks, feedbackLocation?.jobPoint())
         }
         fun contact() {
             if (step.contactTicks > 0 && (actor?.isSpawned != true || hasDeniedFlag(running) ||
@@ -817,7 +822,13 @@ private class OriginSceneService(
                 finish(running, "contact-preempted")
                 return
             }
-            if (step.damageTargetNpcId != null && step.damageAmount > 0.0) {
+            // Older scene files still carry damage fields. A demonstration never attacks the dummy.
+            if (running.scene.id == "forge" && running.cycle.id == "blade-practice") {
+                if (!OriginTrainingDummyModule.practiceContact(actor, feedbackLocation)) {
+                    finish(running, "dummy-unavailable")
+                    return
+                }
+            } else if (step.damageTargetNpcId != null && step.damageAmount > 0.0) {
                 damageNpc(running, actor, step.damageTargetNpcId, step.damageAmount)
             }
             val strike = repetition + 1

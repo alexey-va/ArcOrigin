@@ -125,7 +125,7 @@ class OriginSantaSceneTest : FreeSpec({
                 plaza-decor:
                   new-year:
                     enabled: true
-                    atmosphere: {enabled: true, time: 13000, flakes: 3}
+                    atmosphere: {enabled: true, time: 13000, snowfall: true}
                     santa: {enabled: true, greet-range: 6.5, wave-cooldown-ticks: 360, reach: 4.25}
                     # Keep comments on the key, outside the sequence of flow mappings.
                     props:
@@ -143,11 +143,12 @@ class OriginSantaSceneTest : FreeSpec({
             }
             val first = load(data)
             first.santa shouldBe OriginSantaSettings(actor, presents, 6.5, 360, 4.25)
-            first.plazaProps.single { it.snow }.scaleY shouldBe 1f
+            // Retired snow-banks in an older config must never recreate display entities.
+            first.plazaProps.none { it.item.startsWith("arc_frost:snow/") } shouldBe true
             val tree = first.plazaProps.single { it.item == "arc_frost:fir_tree" }
             tree.scaleY shouldBe 4f
             tree.scaleX shouldBe 3f
-            first.plazaProps.size shouldBe 5
+            first.plazaProps.size shouldBe 4
             ConfigManager.ofModule(folder, "origin-spawn.yml").saveStrict()
             val again = load(Files.readString(file))
             again.santa shouldBe first.santa

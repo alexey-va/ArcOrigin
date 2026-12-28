@@ -22,8 +22,10 @@ class OriginScribeMotionTest : StringSpec({
         val v = Math.toRadians(pitch)
         return JobPoint(-sin(h) * cos(v), -sin(v), cos(h) * cos(v))
     }
-    fun JobPart.point(x: Double, y: Double): JobPoint {
-        val v = rotation().transform(Vector3f(x.toFloat(), y.toFloat(), .0f))
+    // The generated model and the native ItemDisplay renderer each turn 180° about Y.
+    // Pixel coordinates on the original texture run right and down.
+    fun JobPart.pixel(x: Double, y: Double): JobPoint {
+        val v = rotation().transform(Vector3f(((x - 8) * width / 16).toFloat(), ((8 - y) * height / 16).toFloat(), .0f))
         return at.offset(v.x.toDouble(), v.y.toDouble(), v.z.toDouble())
     }
 
@@ -124,12 +126,11 @@ class OriginScribeMotionTest : StringSpec({
                 val frame = pose(t, yaw.toDouble())
                 val items = scribeEquipment(frame, mace, cup, t)
                 val tool = items.first()
-                val arm = tool.width * .21875
-                check(tool.fixed && tool.point(arm, -arm).near(frame.right!!, 1e-6))
+                check(tool.fixed && tool.pixel(3.5, 12.5).near(frame.right!!, 1e-6))
                 check(tool.item == rest.first().item)
                 check(items.last() == scribeEquipment(pose(.0, yaw.toDouble()), off = cup).single())
-                val tip = tool.point(-arm, arm)
-                if (i == 4) check(tip.y > home.y + 1.74)
+                val tip = tool.pixel(14.0, 9.0)
+                if (i == 4) check(tool.pixel(10.5, 5.5).y > home.y + 1.74)
                 if (i == 8) {
                     check(tip.y in home.y + .99..home.y + 1.07)
                     check((tip - home).dot(look(yaw.toDouble())) > .87)
@@ -137,6 +138,48 @@ class OriginScribeMotionTest : StringSpec({
             }
             val empty = scribeWalkingPose(home, .0, look(.0), .0, .0, swing = .5)
             check(empty.right!!.z > home.z + .50 && scribeEquipment(empty).isEmpty())
+        }
+    }
+
+    "both smiths hit the blade, guard and pommel with the face on a three-tick beat" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            val actor = runtime.addPlayer("Smith")
+            actor.inventory.setItemInMainHand(ItemStack(Material.MACE))
+            fun strike(id: Int, feet: JobPoint, target: JobPoint, beat: Long = 3) {
+                val facing = target - feet
+                val at = feet.inWorld(actor.world)
+                at.direction = org.bukkit.util.Vector(facing.x, facing.y - 1.62, facing.z)
+                check(actor.teleport(at))
+                val motion = OriginScribeFollow(id)
+                fun next(): Pair<ScribePose, JobPart> {
+                    val pose = checkNotNull(motion.sample(actor, false, false, emptySet()))
+                    val tool = motion.held(pose).single()
+                    val hand = scribeActorFrame(id, pose).single { it.key == "right-hand" }
+                    check(tool.pixel(3.5, 12.5).near(hand.at, 1e-6))
+                    return pose to tool
+                }
+                val rest = next()
+                repeat(2) {
+                    motion.swing(beat, target)
+                    val (_, raised) = next()
+                    val (hit, hammer) = next()
+                    check(raised.pixel(14.0, 9.0).y > target.y + .40)
+                    check(hammer.pixel(14.0, 9.0).near(target, 1e-6))
+                    check(abs(hammer.pixel(12.0, 11.0).y - hammer.pixel(16.0, 7.0).y) < 1e-6)
+                    check((hammer.pixel(10.5, 5.5) - hit.right!!).dot(facing) > .0)
+                    check(next().second.pixel(14.0, 9.0).y > target.y)
+                    next() shouldBe rest
+                }
+            }
+            val edgar = JobPoint(76.5, 70.0, 70.5)
+            val doran = JobPoint(75.5, 70.0, 70.5)
+            val anvil = JobPoint(76.5, 71.04, 71.5)
+            strike(358, doran, anvil.offset(-.05, .12, .03))
+            strike(349, edgar, anvil.offset(.045, .09, -.16))
+            strike(349, edgar, anvil.offset(-.055, .06, .25))
+            strike(358, doran, anvil.offset(-.08, .06, .35))
+            strike(358, doran, anvil.offset(-.10, .075, .49))
+            strike(358, JobPoint(76.6215, 70.0, 79.2315), JobPoint(75.66, 71.22, 80.5), 4)
         }
     }
 })

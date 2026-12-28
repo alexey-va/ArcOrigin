@@ -11,7 +11,7 @@ import ru.arc.logging.ArcLogging.info
 import ru.arc.logging.ArcLogging.warn
 import java.util.concurrent.CancellationException
 
-/** Real light for the masonry. Only empty air can be borrowed, never an existing map light. */
+/** Night lighting for the streets, façades and entrances. Only empty air can be borrowed, never an existing map light. */
 internal class OriginFacadeLights {
     data class Lamp(val x: Int, val y: Int, val z: Int, val level: Int) {
         val column get() = (x shr 4) to (z shr 4)
@@ -115,7 +115,8 @@ internal class OriginFacadeLights {
 
     companion object {
         private val KEY = NamespacedKey("arc", "origin_facade_lights")
-        private const val LIMIT = 256
+        private const val LIMIT = 1024
+        private const val CHUNK_LIMIT = 256
         private const val WIDTH = 4
 
         fun isNight(time: Long) = time in 12_000L until 23_500L
@@ -139,6 +140,9 @@ internal class OriginFacadeLights {
                 require(lamps.isNotEmpty() && lamps.distinctBy { Triple(it.x, it.y, it.z) }.size == lamps.size) {
                     "Expected unique facade light positions"
                 }
+                require(lamps.groupingBy { it.column }.eachCount().values.all { it <= CHUNK_LIMIT }) {
+                    "Too many light sources in one chunk"
+                }
                 lamps
             } catch (invalid: IllegalArgumentException) {
                 warn("Skipping Origin facade lighting: {}", invalid.message)
@@ -149,7 +153,7 @@ internal class OriginFacadeLights {
         private fun encode(lamps: Set<Lamp>) = lamps.flatMap { listOf(it.x, it.y, it.z, it.level) }.toIntArray()
 
         private fun decode(saved: IntArray, chunk: Chunk): Set<Lamp> {
-            require(saved.size <= LIMIT * WIDTH && saved.size % WIDTH == 0) { "Invalid light record size" }
+            require(saved.size <= CHUNK_LIMIT * WIDTH && saved.size % WIDTH == 0) { "Invalid light record size" }
             return (saved.indices step WIDTH).mapTo(linkedSetOf()) { i ->
                 val lamp = Lamp(saved[i], saved[i + 1], saved[i + 2], saved[i + 3])
                 require(lamp.column == (chunk.x to chunk.z) && lamp.level in 1..15 &&

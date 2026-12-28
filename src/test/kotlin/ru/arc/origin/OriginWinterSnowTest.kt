@@ -1,0 +1,159 @@
+package ru.arc.origin
+
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FreeSpec
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
+import org.bukkit.block.BlockState
+import org.bukkit.block.data.Snowable
+import org.bukkit.block.data.type.Snow
+import org.bukkit.event.block.BlockFadeEvent
+import org.bukkit.persistence.PersistentDataType
+import ru.arc.config.ConfigManager
+import ru.arc.origin.OriginWinterSnow.Cell
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.nio.file.Files
+
+// MockBukkit does not implement BlockData.isSupported. The world, block writes and chunk journal are real mocks.
+private fun testLayer(depth: Int = 1, accepts: (Block) -> Boolean = { true }): Snow {
+    val snow = mockk<Snow>()
+    every { snow.material } returns Material.SNOW
+    every { snow.layers } returns depth
+    every { snow.clone() } returns snow
+    every { snow.isSupported(any<Block>()) } answers { accepts(firstArg()) }
+    return snow
+}
+
+private fun OriginWinterSnow.cancelled(block: Block, after: Material = Material.AIR): Boolean {
+    val state = mockk<BlockState> { every { type } returns after }
+    return BlockFadeEvent(block, state).also(::onFade).isCancelled
+}
+
+class OriginWinterSnowTest : FreeSpec({
+    val key = NamespacedKey("arc", "origin_winter_snow")
+    val west = Cell(-46, 70, -5)
+    val east = Cell(39, 70, 5)
+
+    "a winter switch opts in to a checked outdoor layout and the old display list does not" {
+        val root = Files.createTempDirectory("origin-winter-snow")
+        try {
+            val file = Files.createDirectories(root.resolve("modules")).resolve("origin-spawn.yml")
+            Files.writeString(file, "plaza-decor: {new-year: {enabled: true, snow-banks: []}}")
+            val source = ConfigManager.ofModule(root, "origin-spawn.yml")
+            OriginWinterSnow.read(source) shouldBe emptyList()
+            source.setBoolean("plaza-decor.new-year.ground-snow", true)
+            val layout = OriginWinterSnow.read(source)
+            check(layout.size in 1..25_000)
+            check(layout.any { it.x in -30..-22 && it.z in 4..15 })
+            check(layout.any { it.x in -75..-32 && it.z in -95..-30 })
+            layout.distinctBy { it.x to it.z }.size shouldBe layout.size
+            source.setBoolean("plaza-decor.new-year.enabled", false)
+            OriginWinterSnow.read(source) shouldBe emptyList()
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "a corrupt run cannot create a partial cover, a second layer or an unbounded update" {
+        val run = "-3 -1 70 21 1"
+        OriginWinterSnow.parse(sequenceOf(run)) shouldBe (-3..-1).map { Cell(it, 70, 21) }
+        for (invalid in listOf("0 1 70 10", "0 1 70 10 2", "0 -1 70 10 1", "0 1 23 10 1",
+            "-2 0 71 21 1", "0 5 70 -257 1", "2 9999999 70 10 1", "a 3 70 21 1")) {
+            shouldThrow<IllegalArgumentException> { OriginWinterSnow.parse(sequenceOf(run, invalid)) }
+        }
+        shouldThrow<IllegalArgumentException> {
+            OriginWinterSnow.parse((0..40).asSequence().map { "-320 320 70 $it 1" })
+        }
+    }
+
+    "only owned single layers resist melting, while roofs, water and map snow stay untouched" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld(GUILD_WORLD)
+            val other = paper.addSimpleWorld("elsewhere")
+            val chunk = world.getChunkAt(-3, -1)
+            val cells = (0..7).map { west.copy(x = west.x + it) }
+            val blocks = cells.map { it.block(chunk) }
+            blocks.forEach { it.getRelative(BlockFace.DOWN).setType(Material.STONE, false) }
+            val grass = blocks[0].getRelative(BlockFace.DOWN)
+            grass.setType(Material.GRASS_BLOCK, false)
+            blocks[1].setBlockData(testLayer(), false)
+            blocks[2].setType(Material.WATER, false)
+            blocks[3].getRelative(BlockFace.UP, 4).setType(Material.STONE, false)
+            blocks[4].getRelative(BlockFace.DOWN).setType(Material.AIR, false)
+            val snow = OriginWinterSnow { testLayer { it.x != blocks[5].x } }
+            snow.start(world, cells + east)
+            blocks[0].type shouldBe Material.AIR
+            snow.tick()
+            world.isChunkLoaded(2, 0) shouldBe false
+            blocks[0].type shouldBe Material.SNOW
+            (grass.blockData as Snowable).isSnowy shouldBe true
+            blocks[1].type shouldBe Material.SNOW
+            blocks[2].type shouldBe Material.WATER
+            for (i in 3..5) blocks[i].type shouldBe Material.AIR
+            snow.cancelled(blocks[0]) shouldBe true
+            snow.cancelled(blocks[0], Material.ICE) shouldBe false
+            snow.cancelled(blocks[1]) shouldBe false
+            snow.cancelled(blocks[2]) shouldBe false
+            val elsewhere = other.getBlockAt(west.x, west.y, west.z)
+            elsewhere.setBlockData(testLayer(), false)
+            snow.cancelled(elsewhere) shouldBe false
+            blocks[6].setBlockData(testLayer(2), false)
+            blocks[7].setType(Material.BRICKS, false)
+            snow.cancelled(blocks[6]) shouldBe false
+            chunk.persistentDataContainer.has(key) shouldBe true
+            snow.unloading(chunk, true)
+            blocks[0].type shouldBe Material.AIR
+            (grass.blockData as Snowable).isSnowy shouldBe false
+            blocks[1].type shouldBe Material.SNOW
+            blocks[2].type shouldBe Material.WATER
+            (blocks[6].blockData as Snow).layers shouldBe 2
+            blocks[7].type shouldBe Material.BRICKS
+            chunk.persistentDataContainer.has(key) shouldBe false
+            snow.loaded(chunk)
+            snow.tick()
+            blocks[0].type shouldBe Material.SNOW
+            snow.clear()
+            blocks[0].type shouldBe Material.AIR
+            blocks[1].type shouldBe Material.SNOW
+            elsewhere.type shouldBe Material.SNOW
+        }
+    }
+
+    "late loads, pending unloads, crash recovery and corrupt ownership stay local to their chunk" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld(GUILD_WORLD)
+            val snow = OriginWinterSnow { testLayer() }
+            snow.start(world, listOf(east, west))
+            val chunk = world.getChunkAt(2, 0)
+            val block = east.block(chunk)
+            block.getRelative(BlockFace.DOWN).setType(Material.STONE, false)
+            snow.loaded(chunk)
+            snow.unloading(chunk, false)
+            snow.tick()
+            block.type shouldBe Material.AIR
+            snow.loaded(chunk)
+            snow.tick()
+            block.type shouldBe Material.SNOW
+            val resumed = OriginWinterSnow { testLayer() }
+            resumed.start(world, listOf(east))
+            resumed.tick()
+            resumed.cancelled(block) shouldBe true
+            OriginWinterSnow().start(world, emptyList())
+            block.type shouldBe Material.AIR
+            val broken = intArrayOf(west.x, west.y, west.z, 1)
+            chunk.persistentDataContainer.set(key, PersistentDataType.INTEGER_ARRAY, broken)
+            val recovery = OriginWinterSnow { testLayer() }
+            recovery.start(world, listOf(east))
+            recovery.tick()
+            block.type shouldBe Material.AIR
+            chunk.persistentDataContainer.get(key, PersistentDataType.INTEGER_ARRAY)?.toList() shouldBe broken.toList()
+            world.isChunkLoaded(-3, -1) shouldBe false
+        }
+    }
+})
