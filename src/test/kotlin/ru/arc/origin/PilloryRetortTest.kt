@@ -20,6 +20,21 @@ class PilloryRetortTest : StringSpec({
     beforeEach { paper = MockBukkitTestRuntime.open() }
     afterEach { paper.close() }
 
+    "a skeleton still answers manure that follows a tomato from a second visitor" {
+        val at = Location(paper.addSimpleWorld("square"), 0.0, 68.0, 1.0)
+        val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+        val replies = mutableListOf<Boolean>()
+        PilloryImpact(renderer, at, null, { bones, _ -> replies += bones; "Опять?!" }) { item, _ -> item.name }.use { impact ->
+            impact.show(PilloryThrow.TOMATO, at)
+            repeat(5) { impact.tick() }
+            impact.show(PilloryThrow.MANURE, at)
+            repeat(25) { impact.tick() }
+            replies.size shouldBe 0
+            impact.tick()
+            replies shouldBe listOf(true)
+        }
+    }
+
     "a dunk splash cannot hide the manure hit or immediately cut off the rider's answer" {
         val at = Location(paper.addSimpleWorld("square"), 0.0, 68.0, 1.0)
         val renderer = mockk<PaperPacketDisplays>(relaxed = true)
@@ -30,6 +45,7 @@ class PilloryRetortTest : StringSpec({
         }
         val reaction = PilloryImpact(renderer, at, PilloryKind.DUNK, { _, _ -> "Опять?!" }) { _, _ -> "По уши!" }
         reaction.show(PilloryThrow.MANURE, at)
+        reaction.retort(at) shouldBe true
         repeat(18) { reaction.tick() }
         reaction.splash()
         lines.size shouldBe 1

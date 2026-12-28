@@ -2,6 +2,7 @@ package ru.arc.origin
 
 import io.papermc.paper.event.player.PlayerArmSwingEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
+import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
@@ -20,6 +21,7 @@ import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
@@ -49,6 +51,7 @@ internal class PillorySpectators(
     private val nextHit = mutableMapOf<UUID?, Long>()
     private val ignoreSwing = mutableMapOf<UUID, Gesture>()
     private val pileClicks = mutableMapOf<UUID, PileClick>()
+    private val replies = mutableMapOf<PilloryKind, PilloryReply>()
     private var nextCleanup = 0L
     private val piles = game.settings.piles.mapValues { originPilloryPileBounds(it.value) }
     private val boxes = buildMap {
@@ -85,14 +88,74 @@ internal class PillorySpectators(
 
     internal fun canTargetPlayer(thrower: Player, target: Player) =
         target.uniqueId != thrower.uniqueId && Bukkit.getPlayer(target.uniqueId) === target &&
-            !target.hasMetadata("NPC") && near(target) && !target.isInvisible && thrower.canSee(target) &&
+            target.isOnline && !target.hasMetadata("NPC") && near(target) && !target.isInvisible && thrower.canSee(target) &&
             !game.active(target.uniqueId)
+
+    fun offerReply(player: Player, kind: PilloryKind, hit: PilloryHit, now: Long) {
+        val reply = PilloryReply(player, hit.thrower, hit.item, now)
+        replies[kind] = reply
+        showReply(kind, reply, now)
+    }
+
+    private fun showReply(kind: PilloryKind, reply: PilloryReply, now: Long) {
+        reply.hint(now, !reply.thrown && !onCooldown(reply.player, reply.thrower.uniqueId, now) &&
+            canTargetPlayer(reply.player, reply.thrower),
+            !reply.spoken && !reply.player.isSneaking && visuals.canRetort(kind))
+    }
+
+    fun clearReply(kind: PilloryKind) {
+        replies.remove(kind)?.clear()
+    }
+
+    private fun reply(player: Player, kind: PilloryKind): PilloryReply? {
+        val reply = replies[kind] ?: return null
+        return reply.takeIf { it.player === player && it.until > clock() && player.isOnline && !player.isDead &&
+            player.gameMode != GameMode.SPECTATOR && game.inPlace(player, kind) }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    fun onSwap(event: PlayerSwapHandItemsEvent) {
+        val player = event.player
+        if (player.isSneaking || replies.isEmpty()) return
+        val kind = game.seated(player)?.kind ?: return
+        val reply = reply(player, kind) ?: return
+        event.isCancelled = true
+        if (reply.spoken || !visuals.retort(kind, player.eyeLocation)) return
+        reply.spoken = true
+        showReply(kind, reply, clock())
+    }
+
+    private fun throwBack(player: Player, kind: PilloryKind) {
+        val reply = reply(player, kind) ?: return
+        if (reply.thrown) return
+        val target = reply.thrower
+        if (!canTargetPlayer(player, target)) {
+            showReply(kind, reply, clock())
+            return
+        }
+        // A prisoner cannot always turn to aim. Lock the point at release, never track a dodge.
+        val from = originPilloryRelease(player)
+        val impact = target.boundingBox.center.toLocation(game.world)
+        val direction = impact.toVector().subtract(from.toVector())
+        val distance = direction.length()
+        if (distance !in .8..10.0 || blocked(from, direction, distance)) {
+            val english = player.locale().language == "en"
+            player.sendActionBar(Component.text(if (english) "Out of reach" else "Не докинуть!"))
+            return
+        }
+        if (cooling(player, target.uniqueId, clock())) return
+        reply.thrown = true
+        game.throwAtPlayer(player, target, reply.item, from, impact)
+        showReply(kind, reply, clock())
+    }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
         if (game.fair?.blocksInput(event.player.uniqueId) == true) return
-        if (game.seated(event.player) != null) {
+        game.seated(event.player)?.let {
             event.isCancelled = true
+            throwBack(event.player, it.kind)
+            ignoreNextSwing(event.player)
             return
         }
         if (!game.hasTargets || !near(event.player)) return
@@ -128,6 +191,12 @@ internal class PillorySpectators(
         if (game.fair?.blocksInput(event.player.uniqueId) == true) return
         val player = event.player
         if (!game.hasTargets || !near(player)) return
+        game.seated(player)?.let {
+            event.isCancelled = true
+            if (event.hand == EquipmentSlot.HAND) throwBack(player, it.kind)
+            ignoreNextSwing(player, true)
+            return
+        }
         if (suppressed(player)?.consumedUse == true) {
             event.isCancelled = true
             return
@@ -145,7 +214,7 @@ internal class PillorySpectators(
             interact(player)
             return
         }
-        if (held == null || target == null || game.seated(player) != null) return
+        if (held == null || target == null) return
         if (game.seated(target) != null) {
             if (player.hasPermission("arc.origin.pillory.admin")) return
         } else if (!canTargetPlayer(player, target)) return
@@ -172,6 +241,15 @@ internal class PillorySpectators(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
         if (game.fair?.blocksInput(event.player.uniqueId) == true) return
+        game.seated(event.player)?.let {
+            event.isCancelled = true
+            if (event.hand == EquipmentSlot.HAND && (event.action.isLeftClick || event.action.isRightClick) &&
+                suppressed(event.player) == null) {
+                throwBack(event.player, it.kind)
+                ignoreNextSwing(event.player, event.action.isRightClick)
+            }
+            return
+        }
         if (event.action.isRightClick) {
             if (suppressed(event.player)?.consumedUse == true) {
                 event.isCancelled = true
@@ -206,7 +284,11 @@ internal class PillorySpectators(
     fun onSwing(event: PlayerArmSwingEvent) {
         if (game.fair?.blocksInput(event.player.uniqueId) == true) return
         if (event.hand != EquipmentSlot.HAND || !game.hasTargets || suppressed(event.player) != null) return
-        if (game.seated(event.player) != null) event.isCancelled = true else interact(event.player)
+        val record = game.seated(event.player)
+        if (record == null) interact(event.player) else {
+            event.isCancelled = true
+            throwBack(event.player, record.kind)
+        }
     }
 
     internal fun onPile(player: Player) = interact(player, pickupOnly = true)
@@ -334,12 +416,15 @@ internal class PillorySpectators(
         } else {
             val horizontal = direction.setY(0.0)
             if (horizontal.lengthSquared() > .001) centre.subtract(horizontal.normalize().multiply(.32))
-            visuals.throwAt(kind, item, fromHand, centre)
+            visuals.throwAt(kind, item, fromHand, centre, player)
         }
     }
 
+    private fun onCooldown(player: Player, target: UUID?, now: Long) =
+        (nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[target] ?: 0L) > now
+
     private fun cooling(player: Player, target: UUID?, now: Long): Boolean {
-        if ((nextThrow[player.uniqueId] ?: 0L) > now || (nextHit[target] ?: 0L) > now) return true
+        if (onCooldown(player, target, now)) return true
         nextThrow[player.uniqueId] = now + 1200
         nextHit[target] = now + 250
         return false
@@ -350,6 +435,10 @@ internal class PillorySpectators(
 
     fun tick() {
         val now = clock()
+        replies.entries.removeIf { (kind, reply) ->
+            if (now >= reply.until) reply.clear() else showReply(kind, reply, now)
+            now >= reply.until
+        }
         if (now >= nextControls) {
             updateControls()
             nextControls = now + if (viewers.isEmpty()) 400 else 100
@@ -378,6 +467,7 @@ internal class PillorySpectators(
     }
 
     fun clear() {
+        replies.keys.toList().forEach(::clearReply)
         nextThrow.clear()
         nextHit.clear()
         ignoreSwing.clear()

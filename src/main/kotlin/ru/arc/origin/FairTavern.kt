@@ -2,7 +2,6 @@ package ru.arc.origin
 
 import org.bukkit.FluidCollisionMode
 import org.bukkit.Location
-import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.attribute.Attribute
 import org.bukkit.block.BlockFace
@@ -344,8 +343,7 @@ internal class FairTavern(
         if (hitPlayer) {
             val head = heads.getOrPut(victim.uniqueId) { foam(victim) }
             head.expires = now + 200
-            val eye = victim.eyeLocation
-            victim.spawnParticle(Particle.SNOWFLAKE, eye.add(eye.direction.multiply(.75)), 12, .23, .14, .08, .025)
+            victim.showFoamSplash()
             world.playSound(contact.inWorld(world), Sound.ENTITY_PLAYER_SPLASH, .34f, 1.65f)
         }
         if (f.motion.returning) return
@@ -402,7 +400,6 @@ internal class FairTavern(
         try {
             val prop = OriginWorkshopProp(renderer, player.location, parts, onSpawn = { pending.add(it) })
             for (d in pending) {
-                d.hideFrom(player.uniqueId)
                 d.displayWidth = 0f
                 d.displayHeight = 0f
                 d.viewRange = (if (diner == null) 20f else 24f) / 64f
@@ -420,7 +417,9 @@ internal class FairTavern(
         val pose = PilloryPose(player.bodyYaw, player.yaw, player.pitch, player.pose == Pose.SNEAKING, false)
             .on(PillorySurface.HAIR)
         if (head.pose == pose && head.height == player.height) return
-        head.prop.carry(player, pose.copy(center = pose.center.copy(y = pose.center.y * head.scale)))
+        // The entire cap is above the eye in head space, even with the head tilted.
+        head.prop.carry(player, pose.copy(center = pose.center.copy(y = pose.center.y * head.scale)),
+            pose.wornInterpolation(head.pose))
         head.pose = pose
         head.height = player.height
     }

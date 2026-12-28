@@ -7,6 +7,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.SoundCategory
 import org.bukkit.World
@@ -15,6 +16,7 @@ import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import org.bukkit.inventory.MainHand
 import org.bukkit.util.BoundingBox
+import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -206,6 +208,8 @@ class FairTavernTest : StringSpec({
                 every { fair.free(any()) } returns true
                 val thrower = tavernGuest(a, Location(world, -5.0, 70.0, 50.5, 180f, 0f))
                 val other = tavernGuest(b, Location(world, -5.0, 70.0, 47.5, 180f, 0f))
+                val droplets = mutableListOf<Particle.Trail>()
+                every { other.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, capture(droplets)) } returns Unit
                 val guests = listOf(thrower, other)
                 every { world.players } returns guests
                 every { world.rayTraceBlocks(any(), any(), any(), any(), any()) } returns null
@@ -221,22 +225,41 @@ class FairTavernTest : StringSpec({
                     verify(exactly = 1) { fair.drop(a) }
                     for (t in 1..4) act.tick(t, guests)
                     verify(exactly = 0) { block.attachTo(other) }
+                    droplets.isEmpty() shouldBe true
                     act.tick(5, guests)
                     verify(exactly = 1) { thrower.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, .64f, 1.65f) }
                     verify(exactly = 0) { other.playSound(any<Location>(), Sound.BLOCK_NOTE_BLOCK_SNARE, SoundCategory.PLAYERS, any(), any()) }
-                    verify(exactly = FairTavernModel.foam.size) { block.hideFrom(b) }
+                    verify(exactly = 0) { block.hideFrom(b) }
                     verify(exactly = FairTavernModel.foam.size) { block.attachTo(other) }
+                    droplets.map { it.color.asRGB() } shouldBe List(4) { 0xFFF6DC }
+                    verify(exactly = 0) { thrower.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, any<Particle.Trail>()) }
                     verify(exactly = 1) { fair.say(any(), any(), false, any()) }
                     for (t in 6..24) act.tick(t, guests)
                     act.targets(thrower).size shouldBe 2
                     act.click(other, spot.key)
                     act.tick(25, emptyList())
+                    droplets.size shouldBe 4
                     act.owns(b) shouldBe false
                     verify(exactly = 1) { fair.drop(b) }
                     verify(exactly = 0) { other.damage(any<Double>()) }
                 }
             }
         }
+    }
+
+    "foam stays above the wearer's line of sight, snapping only across large turns" {
+        fun cap(yaw: Float, pitch: Float = 0f, sneak: Boolean = false) =
+            PilloryPose(0f, yaw, pitch, sneak, seated = false).on(PillorySurface.HAIR)
+        for (sneak in listOf(false, true)) for (pitch in -90..90 step 5) {
+            val pose = cap(117f, pitch.toFloat(), sneak)
+            val height = if (sneak) 1.27 else 1.62
+            val eye = pose.rotation.transformInverse(Vector3f(0f, (height - pose.center.y).toFloat(), 0f))
+            FairTavernModel.foam.all { it.at.y - it.height / 2 > eye.y + .06 } shouldBe true
+        }
+        cap(180f).wornInterpolation(cap(0f)) shouldBe 0
+        cap(0f, 75f).wornInterpolation(cap(0f, -75f)) shouldBe 0
+        cap(5f).wornInterpolation(cap(0f)) shouldBe 1
+        cap(179f).wornInterpolation(cap(-179f)) shouldBe 1
     }
 
     "a second direct hit still earns a reply if the first guest walks out during the wind-up" {
@@ -332,6 +355,9 @@ class FairTavernTest : StringSpec({
                             }
                         }
                         verify(exactly = if (outcome == "stay") FairTavernModel.foam.size else 0) { block.attachTo(culprit) }
+                        verify(exactly = if (outcome == "stay") 4 else 0) {
+                            culprit.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, any<Particle.Trail>())
+                        }
                         verify(exactly = 0) { block.attachTo(guest) }
                         verify(exactly = 0) { culprit.damage(any<Double>()) }
                         verify(exactly = if (outcome == "miss") 0 else 1) {

@@ -7,11 +7,13 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import org.bukkit.inventory.ItemStack
+import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
+import java.util.UUID
 
 internal enum class PillorySurface { SHIRT, HEAD, SLEEVE, FOREARM, FACE, HAIR, BACK, RIGHT_LEG, LEFT_LEG }
 
@@ -76,7 +78,7 @@ internal fun originPilloryStain(kind: PilloryKind?, item: PilloryThrow, index: I
         1 -> {
             // Lateral hairline and lower cheek, with a wrap around the side. Never cross the eyes.
             PilloryStain(PillorySurface.HEAD, if (tomato) listOf(
-                pixel(base, .175, .392, .252, .124f, .059f, .058f),
+                pixel(base, .175, .418, .252, .124f, .050f, .058f),
                 pixel(edge, .207, .35, .249, .055f, .065f, .054f),
                 pixel(base, .249, .392, .201, .056f, .052f, .084f),
                 pixel(fleck, .16, .412, .281, .045f, .022f, .014f),
@@ -112,7 +114,7 @@ internal fun originPilloryStain(kind: PilloryKind?, item: PilloryThrow, index: I
             pixel(edge, -.347, -.511, .139, .144f, .075f, .065f),
             pixel(base, -.302, -.535, .14, .068f, .092f, .073f),
         ) else patch(PillorySurface.FACE,
-            pixel(soil, -.018, .406, .248, .421f, .125f, .046f),
+            pixel(soil, -.018, .423, .248, .421f, .088f, .046f),
             pixel(base, .131, .381, .253, .199f, .16f, .064f),
             pixel(edge, .078, .322, .252, .063f, .108f, .076f),
             pixel(fleck, .146, .425, .284, .088f, .026f, .019f),
@@ -155,7 +157,7 @@ internal fun originPilloryStain(kind: PilloryKind?, item: PilloryThrow, index: I
         )
         else -> patch(PillorySurface.FACE,
             pixel(base, -.101, .097, .249, .261f, .113f, .05f),
-            pixel(soil, .065, .061, .252, .202f, .092f, .04f),
+            pixel(soil, .065, .023, .252, .202f, .048f, .04f),
             pixel(edge, -.159, .062, .253, .071f, .123f, .066f),
         )
     }
@@ -202,6 +204,33 @@ internal data class PilloryPose(
     }
 }
 
+/** F5 shares the connection. Test each real cuboid against the wearer's useful view in camera space. */
+internal class PillorySight(eyeHeight: Double, intoView: Quaternionf, limb: OriginWorkshopCarryPose) {
+    private val view = Matrix4f().rotation(intoView)
+        .translate(limb.center.x.toFloat(), (limb.center.y - eyeHeight).toFloat(), limb.center.z.toFloat())
+        .rotate(limb.rotation)
+    private val low = Vector3f()
+    private val high = Vector3f()
+
+    fun coversAim(piece: OriginWorkshopWorkpiecePiece, hidden: Boolean): Boolean {
+        val x = piece.center.x.toFloat()
+        val y = piece.center.y.toFloat()
+        val z = piece.center.z.toFloat()
+        val w = piece.size.x / 2f
+        val h = piece.size.y / 2f
+        val d = piece.size.z / 2f
+        view.transformAab(x - w, y - h, z - d, x + w, y + h, z + d, low, high)
+        if (high.z <= .05f) return false
+        // A broad patch can fill the screen without crossing the exact aim ray. Small flecks can stay closer.
+        // At 70° vertical FOV these openings span 83% and 57% of the screen height respectively.
+        val broad = (high.x - low.x) * (high.y - low.y) > .03f * high.z * high.z
+        val depth = high.z * if (hidden) 1.04f else 1f
+        val side = depth * if (broad) 1.10f else .60f
+        val top = depth * if (broad) .58f else .40f
+        return low.x < side && high.x > -side && low.y < top && high.y > -top
+    }
+}
+
 /** A hit adds a bounded set of passengers. The small spill on the rail stays in the frame's space. */
 internal class OriginPilloryStains(
     private val renderer: PaperPacketDisplays,
@@ -215,11 +244,24 @@ internal class OriginPilloryStains(
         val surface: PillorySurface,
         val worn: OriginWorkshopProp,
         val fixed: OriginWorkshopProp?,
-    )
+    ) {
+        private val hidden = BooleanArray(worn.pieces.size)
+
+        fun protectAim(id: UUID, sight: PillorySight) {
+            worn.pieces.forEachIndexed { index, piece ->
+                val mask = sight.coversAim(piece.geometry, hidden[index])
+                if (mask != hidden[index]) {
+                    if (mask) piece.display?.hideFrom(id) else piece.display?.showTo(id)
+                    hidden[index] = mask
+                }
+            }
+        }
+    }
 
     private val marks = mutableListOf<Mark>()
     private var last: PilloryPose? = null
     private var lastHeight = 0.0
+    private var lastEye = 0.0
 
     private fun pose(): PilloryPose {
         val gear = player.inventory
@@ -241,13 +283,13 @@ internal class OriginPilloryStains(
             OriginWorkshopProp(renderer, feet, parts, onSpawn = { pending.add(it) })
         try {
             val worn = prop(stain.worn)
-            // First-person cameras should never see the inside of a stain while looking down.
-            pending.forEach { it.hideFrom(player.uniqueId) }
             val current = pose()
-            worn.carry(player, current.on(stain.surface, item))
+            val limb = current.on(stain.surface, item)
+            worn.carry(player, limb)
             if (marks.isEmpty()) {
                 last = current
                 lastHeight = player.height
+                lastEye = player.eyeHeight
             }
             val fixed = if (stain.fixed.isEmpty()) null else prop(stain.fixed).also {
                 it.place(feet, Quaternionf().rotationY(-Math.toRadians(feet.yaw.toDouble()).toFloat()))
@@ -265,7 +307,9 @@ internal class OriginPilloryStains(
                 display.audienceGroup = audience
                 display.viewRange = PLAZA_PART_RANGE
             }
-            marks += Mark(item, stain.surface, worn, fixed)
+            val mark = Mark(item, stain.surface, worn, fixed)
+            mark.protectAim(player.uniqueId, PillorySight(player.eyeHeight, current.intoView(), limb))
+            marks += mark
         } catch (failure: Exception) {
             pending.forEach(PacketDisplay::remove)
             throw failure
@@ -275,19 +319,27 @@ internal class OriginPilloryStains(
 
     fun snapshot(): List<PilloryThrow> = buildList(marks.size) { marks.mapTo(this) { it.item } }
 
+    private fun PilloryPose.intoView() = on(PillorySurface.HEAD).rotation.conjugate()
+
     fun tick() {
         if (marks.isEmpty()) return
         val pose = pose()
         val before = last
         // The native passenger anchor can change one tick after the sneak input.
         val height = player.height
-        if (pose == before && height == lastHeight) return
+        val eye = player.eyeHeight
+        if (pose == before && height == lastHeight && eye == lastEye) return
+        val intoView = pose.intoView()
         for (mark in marks) {
             val next = pose.on(mark.surface, mark.item)
-            if (height != lastHeight || next != before?.on(mark.surface, mark.item)) mark.worn.carry(player, next)
+            val previous = before?.on(mark.surface, mark.item)
+            if (height != lastHeight || next != previous) mark.worn.carry(player, next, next.wornInterpolation(previous))
+            // Turning the head can reveal a stationary patch on the shirt without moving that patch.
+            mark.protectAim(player.uniqueId, PillorySight(eye, intoView, next))
         }
         last = pose
         lastHeight = height
+        lastEye = eye
     }
 
     override fun close() {

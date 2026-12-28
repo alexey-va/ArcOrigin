@@ -391,6 +391,7 @@ internal class OriginPillory(
     }
 
     private fun hide(kind: PilloryKind, moving: Boolean = false) {
+        spectators.clearReply(kind)
         val notice = notices.remove(kind)
         chairs.remove(kind)?.carrier?.remove()
         notice?.remove()
@@ -458,10 +459,14 @@ internal class OriginPillory(
     }
 
     internal fun throwAtPlayer(thrower: Player, target: Player, item: PilloryThrow, from: Location, impact: Location) {
+        val seat = seated(thrower)?.kind
+        val scene = notices[seat]
         visuals.throwAtPlayer(item, from, impact) {
-            if (Bukkit.getPlayer(thrower.uniqueId) === thrower && thrower.world.uid == world.uid &&
+            if ((seat == null || notices[seat] === scene && seated(thrower)?.kind == seat && inPlace(thrower, seat)) &&
+                Bukkit.getPlayer(thrower.uniqueId) === thrower && thrower.world.uid == world.uid && !thrower.isDead &&
                 spectators.canTargetPlayer(thrower, target) && target.boundingBox.expand(.15).contains(impact.toVector())) {
                 splashes.hit(target.uniqueId, item, clock())
+                target.showPillorySplash(item)
             }
         }
     }
@@ -510,19 +515,28 @@ internal class OriginPillory(
         if (tick == duration) world.playSound(to, Sound.BLOCK_WOODEN_TRAPDOOR_CLOSE, .62f, 1.1f)
     }
 
-    private fun onHit(kind: PilloryKind, stains: List<PilloryThrow>) {
+    private fun onHit(kind: PilloryKind, hit: PilloryHit) {
         val record = places[kind] ?: return
         val player = Bukkit.getPlayer(record.id) ?: return
         if (!shown(kind) || !player.isOnline || player.isDead || !inPlace(player, kind) || record.until <= clock()) return
+        val stains = hit.stains
         val updated = record.copy(until = record.until - 1000L, stains = stains)
         places[kind] = updated
         world.persistentDataContainer.set(kind.key, PersistentDataType.STRING, updated.encode())
         // Ordinary damage is blocked on the stage. Never kill a player or heal an already lower value.
         val health = player.health
-        if (health > 1.0) player.health = (health - 1.0).coerceAtLeast(1.0)
-        if (updated.until > clock()) countdowns.show(player, updated, clock())
-        if (kind == PilloryKind.SPIN && updated.until > clock()) startMotion(kind)
+        if (health > 1.0) {
+            player.health = (health - 1.0).coerceAtLeast(1.0)
+            player.playHurtAnimation(Location.normalizeYaw(hit.sourceYaw - player.location.yaw))
+        }
+        val now = clock()
+        if (updated.until > now) {
+            countdowns.show(player, updated, now)
+            if (kind == PilloryKind.SPIN) startMotion(kind)
+            spectators.offerReply(player, kind, hit, now)
+        }
         if (record.stains != stains && stains.lastOrNull() == PilloryThrow.MANURE) notices[kind]?.text(settings.notice(updated))
+        player.showPillorySplash(hit.item)
     }
 
     /** At most three UUIDs, including rejoin, respawn and module reload. */

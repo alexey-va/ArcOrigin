@@ -257,14 +257,17 @@ class OriginPilloryVisualsTest : StringSpec({
                 val kind = PilloryKind.HANGING
                 val mud = PilloryThrow.MANURE
                 val full = List(mud.stainLimit()) { mud }
+                val thrower = pilloryPrisoner(hand)
                 val hits = mutableListOf<List<PilloryThrow>>()
-                fun tick() = visuals.tick { target, stains ->
+                fun tick() = visuals.tick { target, shot ->
                     target shouldBe kind
-                    hits += stains
+                    shot.thrower shouldBe thrower
+                    shot.sourceYaw shouldBe -90f
+                    hits += shot.stains
                 }
                 visuals.show(kind, at, pilloryPrisoner(at), full)
                 val duration = OriginPilloryMotion(mud, hand.jobPoint(), hit.jobPoint()).hitTick
-                visuals.throwAt(kind, mud, hand, hit)
+                visuals.throwAt(kind, mud, hand, hit, thrower)
                 repeat(duration - 1) { tick() }
                 labels.size shouldBe 0
                 hits.size shouldBe 0
@@ -273,10 +276,12 @@ class OriginPilloryVisualsTest : StringSpec({
                 val label = labels.single()
                 verify { label.viewRange = 56f / 64f }
                 verify { label.transformation = match { it.translation.x == 0f } }
+                visuals.retort(kind, hit) shouldBe true
+                visuals.retort(kind, hit) shouldBe false
                 repeat(46) { tick() }
                 labels.size shouldBe 3
                 verify(exactly = 1) { label.remove() }
-                visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit)
+                visuals.throwAt(kind, PilloryThrow.TOMATO, hand, hit, thrower)
                 repeat(duration) { tick() }
                 val mixed = full + PilloryThrow.TOMATO
                 hits shouldBe listOf(full, mixed)
@@ -288,8 +293,10 @@ class OriginPilloryVisualsTest : StringSpec({
                 verify(exactly = 0) { tomato.remove() }
                 tick()
                 verify(exactly = 1) { tomato.remove() }
-                repeat(2) { visuals.throwAt(kind, mud, hand, hit) }
-                repeat(duration + 27) { tick() }
+                repeat(2) { visuals.throwAt(kind, mud, hand, hit, thrower) }
+                repeat(duration) { tick() }
+                visuals.retort(kind, hit) shouldBe true
+                repeat(27) { tick() }
                 hits shouldBe listOf(full, mixed, mixed, mixed)
                 labels.size shouldBe 7
                 said.drop(2) shouldBe listOf(mud to mud.name)
@@ -399,7 +406,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     if (bones) "Я уже умер!" else "Я вам покажу!"
                 }) { item, _ -> if (item == mud) "Хлюп!" else "Получай!" }
                 val hits = mutableListOf<Pair<PilloryKind, List<PilloryThrow>>>()
-                fun tick() = visuals.tick { kind, stains -> hits += kind to stains }
+                fun tick() = visuals.tick { kind, shot -> hits += kind to shot.stains }
 
                 visuals.relic(feet, "addscoren")
                 val idle = labels.toMap()
@@ -432,10 +439,12 @@ class OriginPilloryVisualsTest : StringSpec({
                 val body = player.clone().add(.32, 1.31, .0)
                 visuals.show(PilloryKind.CAGE, player, pilloryPrisoner(player))
                 reactions().isEmpty() shouldBe true
-                visuals.throwAt(PilloryKind.CAGE, mud, body.clone().add(4.0, .0, .0), body)
+                visuals.throwAt(PilloryKind.CAGE, mud, body.clone().add(4.0, .0, .0), body, pilloryPrisoner(hand))
                 repeat(duration) { tick() }
                 reactions() shouldBe listOf("Хлюп!")
                 repeat(26) { tick() }
+                reactions().isEmpty() shouldBe true
+                visuals.retort(PilloryKind.CAGE, body) shouldBe true
                 reactions() shouldBe listOf("Я вам покажу!", "▼")
                 replies shouldBe listOf(true to null, false to null)
                 repeat(45) { tick() }
@@ -596,7 +605,7 @@ class OriginPilloryVisualsTest : StringSpec({
                     visuals.show(kind, feet, pilloryPrisoner(feet))
                     val fruit = mockk<PacketBlockDisplay>(relaxed = true)
                     every { renderer.spawnBlock(match { it.distanceSquared(hand) < 1e-8 }, any()) } returns fruit
-                    visuals.throwAt(kind, item, hand, start)
+                    visuals.throwAt(kind, item, hand, start, pilloryPrisoner(hand))
                     visuals.tick()
                     for (tick in 1 until contact - 1) {
                         visuals.animate(kind, feet, tick)
@@ -729,6 +738,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 val hand = Location(world, 15.0, 67.84, 20.5)
                 val high = hanging.clone().add(.0, 2.34, -.32)
                 val prisoner = pilloryPrisoner(cage)
+                val thrower = pilloryPrisoner(hand)
 
                 visuals.supplies(tomatoes, manure)
                 val piles = live.toSet()
@@ -739,11 +749,11 @@ class OriginPilloryVisualsTest : StringSpec({
                 visuals.show(PilloryKind.CAGE, cage, prisoner)
                 val stationary = live.toSet()
                 val low = cage.clone().add(.0, 1.31, -.32)
-                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.MANURE, hand, low)
+                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.MANURE, hand, low, thrower)
                 val keep = live.toSet()
                 (keep - stationary).size shouldBe originPilloryItem(PilloryThrow.MANURE).size
                 visuals.show(PilloryKind.HANGING, hanging, pilloryPrisoner(hanging))
-                visuals.throwAt(PilloryKind.HANGING, PilloryThrow.TOMATO, hand, high)
+                visuals.throwAt(PilloryKind.HANGING, PilloryThrow.TOMATO, hand, high, thrower)
                 val both = live.toSet()
                 (both - keep).size shouldBe originPilloryFrame(PilloryKind.HANGING, hanging).size +
                     originPilloryItem(PilloryThrow.TOMATO).size
@@ -751,16 +761,16 @@ class OriginPilloryVisualsTest : StringSpec({
                 live shouldBe both
 
                 repeat(2) { visuals.hide(PilloryKind.HANGING) }
-                visuals.throwAt(PilloryKind.HANGING, PilloryThrow.TOMATO, hand, high)
+                visuals.throwAt(PilloryKind.HANGING, PilloryThrow.TOMATO, hand, high, thrower)
                 live shouldBe keep
                 val hits = mutableListOf<Pair<PilloryKind, List<PilloryThrow>>>()
-                repeat(22) { visuals.tick { kind, marks -> hits += kind to marks } }
+                repeat(22) { visuals.tick { kind, shot -> hits += kind to shot.stains } }
                 hits shouldBe listOf(PilloryKind.CAGE to listOf(PilloryThrow.MANURE))
                 val stained = live.toSet()
                 val mark = originPilloryStain(PilloryKind.CAGE, PilloryThrow.MANURE, 0)
                 (stained - stationary).size shouldBe mark.worn.size + mark.fixed.size
                 (stationary - stained).size shouldBe 0
-                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.TOMATO, hand, low)
+                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.TOMATO, hand, low, thrower)
                 repeat(2) { visuals.clearFlights() }
                 repeat(22) { visuals.tick { _, _ -> error("cancelled throw left a stain") } }
                 live shouldBe stained
@@ -768,7 +778,7 @@ class OriginPilloryVisualsTest : StringSpec({
                 live shouldBe stained - piles
 
                 visuals.supplies(tomatoes, manure)
-                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.TOMATO, hand, low)
+                visuals.throwAt(PilloryKind.CAGE, PilloryThrow.TOMATO, hand, low, thrower)
                 repeat(2) { visuals.close() }
                 live.size shouldBe 0
                 verify(exactly = 0) { renderer.close() }
@@ -835,7 +845,8 @@ class OriginPilloryVisualsTest : StringSpec({
                 val fixed = displays[first.worn.size]
                 val head = displays[first.worn.size + first.fixed.size]
                 val id = prisoner.uniqueId
-                verify { shirt.attachTo(prisoner); shirt.hideFrom(id); head.attachTo(prisoner) }
+                verify { shirt.attachTo(prisoner); head.attachTo(prisoner) }
+                verify(exactly = 0) { shirt.hideFrom(id) }
                 verify(exactly = 0) { fixed.attachTo(prisoner) }
                 repeat(5) { marks.tick() }
                 every { prisoner.yaw } returns 90f
@@ -900,6 +911,7 @@ private fun trackingPilloryRenderer(live: MutableSet<Int>): PaperPacketDisplays 
 private fun pilloryPrisoner(at: Location) = mockk<Player>(relaxed = true) {
     every { location } answers { at.clone() }
     every { height } returns 1.8
+    every { eyeHeight } returns 1.62
     every { uniqueId } returns UUID.randomUUID()
     every { pose } returns Pose.STANDING
     every { inventory.helmet } returns ItemStack.empty()

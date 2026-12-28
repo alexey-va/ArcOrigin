@@ -204,7 +204,7 @@ internal fun originPilloryItem(item: PilloryThrow): List<JobPart> = if (item == 
 }
 
 /** One free flight. The last target pose gets one interpolation tick before the fruit breaks up. */
-internal class OriginPilloryMotion(val item: PilloryThrow, private val from: JobPoint, private val impact: JobPoint) {
+internal class OriginPilloryMotion(val item: PilloryThrow, val from: JobPoint, private val impact: JobPoint) {
     private val delta = impact - from
     private val distance = sqrt(delta.dot(delta))
     private val yaw = atan2(-delta.x, -delta.z)

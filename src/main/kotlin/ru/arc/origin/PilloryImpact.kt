@@ -56,12 +56,28 @@ internal class PilloryImpact(
 
     fun show(item: PilloryThrow, at: Location) {
         // A crowd can hit every five ticks. Give the first reply a chance to appear and be read.
-        if (pending != null || reading > 0) return
+        if (pending != null || reading > 0 || (!skeleton && display != null && age < 12)) return
         reply.close()
-        if (item == PilloryThrow.MANURE) pending = at.clone()
+        if (skeleton && item == PilloryThrow.MANURE) pending = at.clone()
         val line = hitLine(item, previous[item])
         previous[item] = line
         show(line, if (item == PilloryThrow.TOMATO) 0xFF7865 else 0xFFCF70)
+    }
+
+    val canRetort get() = !skeleton && pending == null && reading == 0
+
+    // Let a player choose whether to speak. A quick response waits for the impact word.
+    fun retort(at: Location): Boolean {
+        if (!canRetort) return false
+        if (display != null) pending = at.clone() else say(at)
+        return true
+    }
+
+    private fun say(at: Location) {
+        val line = retortLine(skeleton, lastReply)
+        lastReply = line
+        reading = 20
+        reply.say(line, at)
     }
 
     fun splash() {
@@ -103,10 +119,7 @@ internal class PilloryImpact(
                 pending = null
                 label.remove()
                 display = null
-                val line = retortLine(skeleton, lastReply)
-                lastReply = line
-                reading = 20
-                reply.say(line, at)
+                say(at)
             }
         }
     }

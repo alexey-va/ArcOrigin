@@ -140,9 +140,23 @@ rider also turns the seat through one complete revolution.
 The player's name sits above a meter that fills in 12 manure hits.
 Six tomato stains fit separately. Each hit removes one second and half a heart,
 including hits at the stain limit. A hit never lowers health below half a heart.
-An impact briefly shows a floating quip, even when the meter is full.
-After a manure hit, a speech bubble replaces the quip after 26 ticks (1.3 seconds).
-Nearby players hear a short grumble. No message goes to chat.
+Each actual loss of health triggers the vanilla red hurt flash for the prisoner
+and nearby observers. Hits still show a floating word at the health floor.
+
+For five seconds after a hit, the prisoner can left-click to throw the same
+kind of prop back once. Right-click also works when the client sends a use
+event. The latest hit replaces the previous opportunity. The throw aims at
+the original thrower's position at release, within ten blocks and in clear
+sight. Stepping aside avoids the stain. A return cannot hurt anyone.
+During the same window, swap hands (default F) once to talk back in a local
+speech bubble. An early reply waits until the hit word clears at tick 26.
+Neither action needs an inventory item. The skeleton still answers manure
+automatically. No reply is sent to chat.
+
+Players can see stains on their own model in third person. The wearer sees
+a brief spray at the edges of the screen on contact. When looking down,
+only obstructing pieces are hidden from the wearer. Restoring a saved stain
+does not replay the hit.
 
 The optional `relic` position keeps the two piles and a reclining skeleton
 beside the stage available even when all seats are empty. `relic-name` is
@@ -184,7 +198,9 @@ the crossing runs from the meadow behind the inn over the square. The
   button for a second player.
 * Take either ready mug from the tray. Walk to a table and use either
   mouse button to throw. A seated guest or passing waiter can intercept the
-  flight. Foam and a short reaction leave meals, health and service intact.
+  flight. Players see their own foam cap in third person for ten seconds
+  and a short cream-coloured splash at impact. Repeated hits refresh the
+  same cap. Foam and a short reaction leave meals, health and service intact.
   Empty-handed clicks keep their ordinary dining actions. A miss hits the
   nearest solid surface or lands on the floor. Hit the innkeeper to make
   him throw back. Step aside after the release to dodge. Two guests breaking

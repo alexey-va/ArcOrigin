@@ -26,6 +26,7 @@ import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -171,6 +172,7 @@ class OriginPilloryTest : StringSpec({
         val updated = f.game.sentences.single()
         updated.until shouldBe deadline - 14_000
         f.target.health shouldBe health - 14.0
+        f.hurts shouldBe List(14) { 0f }
         f.world.persistentDataContainer.get(updated.kind.key, PersistentDataType.STRING) shouldBe updated.encode()
         verify(exactly = 12) { notice.text(any()) }
         f.texts.size shouldBe 1
@@ -189,7 +191,162 @@ class OriginPilloryTest : StringSpec({
         stains += PilloryThrow.TOMATO
         f.hit(stains)
         f.target.health shouldBe .5
+        f.hurts shouldBe listOf(0f)
         f.game.active(f.target.uniqueId) shouldBe true
+    }
+
+    "a prisoner can talk and throw the actual last shot back once without touching items or dealing damage" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            f.aimAtTarget()
+            val other = f.paper.server.addPlayer("Other")
+            other.teleport(f.viewer.location.clone().add(2.0, .0, .0))
+            val before = f.viewer.health
+            f.target.inventory.setItemInMainHand(ItemStack(Material.STICK))
+            val inventory = f.target.inventory.contents.toList()
+            f.replySwing()
+            f.swap().isCancelled shouldBe false
+            verify(exactly = 0) { f.visuals.throwAtPlayer(any(), any(), any(), any()) }
+            val full = List(12) { PilloryThrow.MANURE } + PilloryThrow.TOMATO
+            f.hit(full, source = other)
+            f.hit(full, item = PilloryThrow.MANURE)
+            val sentence = f.game.sentences.single()
+            every { f.visuals.retort(PilloryKind.STOCKS, any()) } returns true
+            repeat(2) { f.swap().isCancelled shouldBe true }
+            verify(exactly = 1) { f.visuals.retort(PilloryKind.STOCKS, f.target.eyeLocation) }
+            var contact: (() -> Unit)? = null
+            every { f.visuals.throwAtPlayer(any(), any(), any(), any()) } answers { contact = lastArg() }
+            f.replySwing(EquipmentSlot.OFF_HAND)
+            contact shouldBe null
+            f.replySwing()
+            f.replySwing()
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.MANURE, originPilloryRelease(f.target),
+                match { f.viewer.boundingBox.contains(it.toVector()) }, any()) }
+            verify(exactly = 0) { f.renderer.spawnBlock(any(), any()) }
+            checkNotNull(contact).invoke()
+            f.step(50)
+            verify(exactly = originPilloryStain(null, PilloryThrow.MANURE, 0).worn.size) {
+                f.renderer.spawnBlock(any(), any())
+            }
+            f.viewer.health shouldBe before
+            f.game.sentences.single() shouldBe sentence
+            f.target.inventory.contents.toList() shouldBe inventory
+            f.hurts.size shouldBe 2
+        }
+    }
+
+    "a wall blocks a return, right click works up to the last millisecond and the thrower can dodge" {
+        failOnUnsupportedMockBukkitOperation {
+            f.target.gameMode = GameMode.CREATIVE
+            f.assign("cage", "Флуд")
+            f.aimAtTarget()
+            f.hit(listOf(PilloryThrow.TOMATO))
+            f.world.obstruction = RayTraceResult(f.viewer.eyeLocation.toVector())
+            f.replySwing()
+            verify(exactly = 0) { f.visuals.throwAtPlayer(any(), any(), any(), any()) }
+            f.world.obstruction = null
+            f.step(4_999)
+            var contact: (() -> Unit)? = null
+            every { f.visuals.throwAtPlayer(any(), any(), any(), any()) } answers { contact = lastArg() }
+            val click = PlayerInteractEvent(f.target, Action.RIGHT_CLICK_AIR, null, null, BlockFace.UP, EquipmentSlot.HAND)
+            f.game.spectators.onBlock(click)
+            f.replySwing()
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.TOMATO, any(), any(), any()) }
+            f.viewer.teleport(f.viewer.location.clone().add(1.0, .0, .0))
+            checkNotNull(contact).invoke()
+            f.step(1)
+            f.swap().isCancelled shouldBe false
+            verify(exactly = 0) { f.renderer.spawnBlock(any(), any()) }
+            f.hit(listOf(PilloryThrow.MANURE))
+            f.step(5_000)
+            f.replySwing()
+            verify(exactly = 1) { f.visuals.throwAtPlayer(any(), any(), any(), any()) }
+        }
+    }
+
+    "no reply switches to a bystander, a hidden player, or another sentence" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            f.aimAtTarget()
+            val mud = listOf(PilloryThrow.MANURE)
+            f.hit(mud)
+            f.viewer.isInvisible = true
+            f.replySwing()
+            f.viewer.isInvisible = false
+            verify(exactly = 0) { f.visuals.throwAtPlayer(any(), any(), any(), any()) }
+            f.hit(mud)
+            f.release()
+            f.assign("stocks", "Флуд")
+            f.replySwing()
+            f.swap().isCancelled shouldBe false
+            verify(exactly = 0) { f.visuals.throwAtPlayer(any(), any(), any(), any()) }
+            f.hit(mud)
+            var contact: (() -> Unit)? = null
+            every { f.visuals.throwAtPlayer(any(), any(), any(), any()) } answers { contact = lastArg() }
+            val bystander = f.paper.server.addPlayer("Bystander")
+            val attack = PrePlayerAttackEntityEvent(f.target, bystander, true)
+            f.game.spectators.onAttack(attack)
+            attack.isCancelled shouldBe true
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.MANURE, any(),
+                match { f.viewer.boundingBox.contains(it.toVector()) }, any()) }
+            f.release()
+            f.assign("stocks", "Флуд")
+            checkNotNull(contact).invoke()
+            f.step(50)
+            verify(exactly = 0) { f.renderer.spawnBlock(any(), any()) }
+        }
+    }
+
+    "suppressed swings cannot extend the gesture guard indefinitely while a prisoner clicks a block" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            f.aimAtTarget()
+            fun block() {
+                val floor = f.target.location.block.getRelative(BlockFace.DOWN)
+                val click = PlayerInteractEvent(f.target, Action.LEFT_CLICK_BLOCK, null, floor, BlockFace.UP, EquipmentSlot.HAND)
+                f.game.spectators.onBlock(click)
+                click.useInteractedBlock() shouldBe org.bukkit.event.Event.Result.DENY
+                f.replySwing()
+            }
+            block()
+            f.hit(listOf(PilloryThrow.MANURE), 100)
+            block()
+            f.step(100)
+            block()
+            verify(exactly = 1) { f.visuals.throwAtPlayer(PilloryThrow.MANURE, any(), any(), any()) }
+        }
+    }
+
+    "a fresh hit waits for each control to be ready and removes a hidden target from the hint" {
+        failOnUnsupportedMockBukkitOperation {
+            f.assign("stocks", "Флуд")
+            f.aimAtTarget()
+            val mud = listOf(PilloryThrow.MANURE)
+            var ready = true
+            every { f.visuals.canRetort(PilloryKind.STOCKS) } answers { ready }
+            every { f.visuals.retort(PilloryKind.STOCKS, any()) } answers { ready = false; true }
+            f.hit(mud)
+            val english = f.target.locale().language == "en"
+            fun hint(throwBack: Boolean, speak: Boolean) {
+                f.bars.last() shouldBe pilloryReplyHint(english, throwBack, speak)
+            }
+            hint(true, true)
+            f.swap()
+            hint(true, false)
+            f.replySwing()
+            f.hit(mud, 250)
+            hint(false, false)
+            f.step(949)
+            hint(false, false)
+            f.step(1)
+            hint(true, false)
+            f.viewer.isInvisible = true
+            ready = true
+            f.step(50)
+            hint(false, true)
+            f.step(4_000)
+            hint(false, false)
+        }
     }
 
     "a hit in the last second frees only its target at contact" {
@@ -219,7 +376,7 @@ class OriginPilloryTest : StringSpec({
             val blocks = mutableListOf<PacketBlockDisplay>()
             every { f.renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true).also(blocks::add) }
             every { f.visuals.tick(any()) } answers {
-                firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(PilloryKind.CAGE, listOf(mud))
+                firstArg<(PilloryKind, PilloryHit) -> Unit>()(PilloryKind.CAGE, PilloryHit(f.target, mud, listOf(mud), -90f))
             }
             f.step(50)
             f.plain(bar.name()) shouldContain "0:59"
@@ -229,7 +386,10 @@ class OriginPilloryTest : StringSpec({
             f.step(1)
             val worn = originPilloryStain(null, mud, 0).worn.size
             blocks.size shouldBe worn
-            blocks.forEach { display -> verify { display.attachTo(f.viewer); display.hideFrom(id) } }
+            blocks.forEach { display ->
+                verify { display.attachTo(f.viewer) }
+                verify(exactly = 0) { display.hideFrom(id) }
+            }
             f.restart()
             blocks.forEach { display -> verify(exactly = 1) { display.remove() } }
             f.step(899_998)
@@ -655,13 +815,13 @@ class OriginPilloryTest : StringSpec({
             f.swing()
             f.carry.held(f.viewer.uniqueId) shouldBe null
             verify(exactly = 1) { f.visuals.miss(PilloryThrow.MANURE, any(), any()) }
-            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
             f.game.moving(kind) shouldBe false
             f.step(1500)
             f.take(PilloryThrow.TOMATO)
             f.aim(f.game.bodyCentre(record))
             f.swing()
-            verify(exactly = 1) { f.visuals.throwAt(kind, PilloryThrow.TOMATO, any(), any()) }
+            verify(exactly = 1) { f.visuals.throwAt(kind, PilloryThrow.TOMATO, any(), any(), f.viewer) }
             f.hit(listOf(PilloryThrow.TOMATO))
             f.game.moving(kind) shouldBe false
             f.step(1500)
@@ -696,7 +856,7 @@ class OriginPilloryTest : StringSpec({
             f.take(PilloryThrow.MANURE)
             f.aim(f.game.bodyCentre(spin))
             f.swing()
-            verify(exactly = 1) { f.visuals.throwAt(kind, PilloryThrow.MANURE, any(), any()) }
+            verify(exactly = 1) { f.visuals.throwAt(kind, PilloryThrow.MANURE, any(), any(), f.viewer) }
             f.game.moving(kind) shouldBe false
             f.hit(listOf(PilloryThrow.MANURE))
             f.game.moving(kind) shouldBe true
@@ -888,7 +1048,7 @@ class OriginPilloryTest : StringSpec({
                     f.step(1500)
                 }
             }
-            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
             verify(atLeast = 1) { f.visuals.tick(any()) }
             f.game.sentences.isEmpty() shouldBe true
             f.list() shouldContain "свободны"
@@ -928,14 +1088,14 @@ class OriginPilloryTest : StringSpec({
             f.aim(PilloryRelic.head(checkNotNull(f.settings.relic)))
             f.swing()
             verify(exactly = 1) { f.visuals.throwAtRelic(PilloryThrow.TOMATO, any(), any()) }
-            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
             f.step(1500)
             f.game.sentences.single() shouldBe prisoner
             f.target.health shouldBe health
             f.take(PilloryThrow.MANURE)
             f.aimAtTarget()
             f.swing()
-            verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any()) }
+            verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any(), f.viewer) }
             f.hit(listOf(PilloryThrow.MANURE))
             f.game.sentences.single().until shouldBe prisoner.until - 1000
             f.target.health shouldBe health - 1.0
@@ -1000,7 +1160,7 @@ class OriginPilloryTest : StringSpec({
                     f.carry.held(f.viewer.uniqueId) shouldBe null
                 }
             }
-            verify(exactly = 4) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 4) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
         }
     }
 
@@ -1104,7 +1264,7 @@ class OriginPilloryTest : StringSpec({
                 f.visuals.throwAtPlayer(PilloryThrow.TOMATO, any(), match { it.distance(eye) in 1.4..2.0 }, any())
             }
             verify(exactly = 0) { f.visuals.miss(any(), any(), any()) }
-            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
             f.step(300)
             f.take(PilloryThrow.MANURE)
             f.aimAtTarget()
@@ -1136,7 +1296,7 @@ class OriginPilloryTest : StringSpec({
             prisonerUse.isCancelled shouldBe true
             f.swing()
             f.carry.held(f.viewer.uniqueId) shouldBe null
-            verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any()) }
+            verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, PilloryThrow.MANURE, any(), any(), f.viewer) }
             verify(exactly = 1) { f.visuals.miss(any(), any(), any()) }
         }
     }
@@ -1238,7 +1398,7 @@ class OriginPilloryTest : StringSpec({
                 val item = PilloryThrow.entries[index]
                 f.aimAtTarget()
                 f.swing()
-                verify(exactly = index) { f.visuals.throwAt(any(), any(), any(), any()) }
+                verify(exactly = index) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
                 f.aimAtPile(item)
                 val ground = f.settings.piles.getValue(item).block.getRelative(BlockFace.DOWN)
                 val click = PlayerInteractEvent(f.viewer, Action.LEFT_CLICK_BLOCK, null, ground, BlockFace.UP, EquipmentSlot.HAND)
@@ -1250,7 +1410,7 @@ class OriginPilloryTest : StringSpec({
                 f.swing()
                 f.swing()
                 f.carry.held(id) shouldBe null
-                verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, item, any(), any()) }
+                verify(exactly = 1) { f.visuals.throwAt(PilloryKind.STOCKS, item, any(), any(), f.viewer) }
                 f.viewer.inventory.contents.toList() shouldBe inventory
                 f.step(1500)
             }
@@ -1274,7 +1434,7 @@ class OriginPilloryTest : StringSpec({
             f.game.spectators.onDrop(drop)
             f.swing()
             verify(exactly = 1) { drop.isCancelled = true }
-            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
             f.carry.held(id) shouldBe null
             f.viewer.inventory.itemInMainHand.amount shouldBe 16
         }
@@ -1303,7 +1463,7 @@ class OriginPilloryTest : StringSpec({
             f.aimAtTarget()
             f.world.obstruction = RayTraceResult(f.viewer.eyeLocation.toVector())
             f.swing()
-            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any()) }
+            verify(exactly = 0) { f.visuals.throwAt(any(), any(), any(), any(), any()) }
             f.world.obstruction = null
             f.carry.held(id) shouldBe null
             f.step(300)
@@ -1329,11 +1489,20 @@ private class PilloryFixture : AutoCloseable {
         it.name = "rc_origin_spawn"
         paper.server.addWorld(it)
     }
-    val target = paper.server.addPlayer("Offender")
+    val hurts = mutableListOf<Float>()
+    val bars = mutableListOf<Component>()
+    val target = object : PlayerMock(paper.server, "Offender") {
+        override fun playHurtAnimation(yaw: Float) { hurts += yaw }
+        override fun sendActionBar(message: Component) { bars += message; super.sendActionBar(message) }
+        override fun getBodyYaw() = location.yaw
+        override fun getHeight() = if (isSneaking) 1.5 else 1.8
+        override fun getMainHand() = MainHand.RIGHT
+    }.also(paper.server::addPlayer)
     var canManage = false
     var dialog: PaperDialogScreen? = null
     val viewer = object : PlayerMock(paper.server, "Viewer") {
         override fun getYaw() = location.yaw
+        override fun playHurtAnimation(yaw: Float) { hurts += yaw }
         override fun hasPermission(name: String) = if (name == "arc.origin.pillory.admin") canManage else super.hasPermission(name)
         override fun getBodyYaw() = location.yaw
         override fun getPitch() = location.pitch
@@ -1389,10 +1558,10 @@ private class PilloryFixture : AutoCloseable {
     }
 
     fun step(millis: Long) { now += millis; scheduler.tick() }
-    fun hit(stains: List<PilloryThrow>, millis: Long = 50) {
+    fun hit(stains: List<PilloryThrow>, millis: Long = 50, source: Player = viewer, item: PilloryThrow = stains.last()) {
         val kind = checkNotNull(game.seated(target)).kind
         every { visuals.tick(any()) } answers {
-            firstArg<(PilloryKind, List<PilloryThrow>) -> Unit>()(kind, stains.toList())
+            firstArg<(PilloryKind, PilloryHit) -> Unit>()(kind, PilloryHit(source, item, stains.toList(), -90f))
         }
         step(millis)
         every { visuals.tick(any()) } returns Unit
@@ -1435,6 +1604,10 @@ private class PilloryFixture : AutoCloseable {
     }
     fun aimAtTarget() = aim(settings.feet.getValue(PilloryKind.STOCKS).clone().add(.0, 1.31, .0))
     fun swing() = game.spectators.onSwing(PlayerArmSwingEvent(viewer, EquipmentSlot.HAND))
+    fun replySwing(hand: EquipmentSlot = EquipmentSlot.HAND) =
+        game.spectators.onSwing(PlayerArmSwingEvent(target, hand))
+    fun swap() = PlayerSwapHandItemsEvent(target, target.inventory.itemInOffHand, target.inventory.itemInMainHand)
+        .also(game.spectators::onSwap)
 
     override fun close() {
         game.close()

@@ -2,12 +2,157 @@ package ru.arc.origin
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.bukkit.Location
+import org.bukkit.Particle
+import org.bukkit.entity.Player
+import org.bukkit.entity.Pose
+import org.bukkit.inventory.ItemStack
+import org.joml.Intersectionf
+import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.tan
 
 class PilloryGrimeTest : StringSpec({
     val still = PilloryPose(0f, 0f, 0f, crouching = false, seated = false)
     val texel = .9375 / 16
+
+    "F5 keeps both colours and the face, looking down masks only obstructing pieces for the wearer" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val at = Location(paper.addSimpleWorld("square"), 15.5, 67.0, 25.5)
+            val wearer = UUID.randomUUID()
+            val player = mockk<Player>(relaxed = true) {
+                every { uniqueId } returns wearer
+                every { location } answers { at.clone() }
+                every { yaw } answers { at.yaw }
+                every { pitch } answers { at.pitch }
+                every { height } returns 1.8
+                every { eyeHeight } returns 1.62
+                every { pose } returns Pose.STANDING
+                every { inventory.helmet } returns ItemStack.empty()
+                every { inventory.chestplate } returns ItemStack.empty()
+            }
+            val renderer = mockk<PaperPacketDisplays>()
+            val pieces = mutableListOf<PacketBlockDisplay>()
+            every { renderer.spawnBlock(any(), any()) } answers {
+                mockk<PacketBlockDisplay>(relaxed = true).also(pieces::add)
+            }
+            OriginPilloryStains(renderer, null, at, player).use { stains ->
+                val mud = PilloryThrow.MANURE
+                fun add(item: PilloryThrow): List<PacketBlockDisplay> {
+                    val start = pieces.size
+                    stains.add(item)
+                    return pieces.drop(start)
+                }
+                val red = add(PilloryThrow.TOMATO)
+                val brown = List(mud.stainLimit()) { add(mud) }
+                val shirt = brown[0][1]
+                val cheek = brown[1][1]
+                for (p in pieces) {
+                    verify { p.isVisibleByDefault = true; p.attachTo(player) }
+                }
+                for (p in red + brown[0] + listOf(cheek, brown[4].first(), brown[7].first(), brown[11][1])) {
+                    verify(exactly = 0) { p.hideFrom(any<UUID>()) }
+                }
+                verify(exactly = 1) { brown[11].first().hideFrom(wearer) }
+                at.pitch = 68f
+                repeat(3) { stains.tick() }
+                for (p in listOf(shirt, cheek)) verify(exactly = 1) { p.hideFrom(wearer) }
+                verify(exactly = 0) { brown[4].first().hideFrom(any<UUID>()) }
+                at.yaw = 90f
+                stains.tick()
+                verify(exactly = 1) { shirt.showTo(wearer) }
+                verify(exactly = 0) { cheek.showTo(wearer) }
+                at.pitch = 0f
+                stains.tick()
+                verify(exactly = 1) { cheek.showTo(wearer) }
+                verify(exactly = 1) { red.first().attachTo(player) }
+                verify(exactly = 1) { shirt.attachTo(player) }
+                verify(exactly = 0) { player.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, any<Particle.Trail>()) }
+            }
+            for (p in pieces) verify(exactly = 1) { p.remove() }
+        }
+    }
+
+    "even a full coat covers at most a tenth of the ordinary view, including the downward turn" {
+        // Sample 16:9 eye rays against the actual rotated cuboids, not their camera-space bounding boxes.
+        val width = 160
+        val height = 90
+        val step = (2 * tan(Math.toRadians(35.0)) / height).toFloat()
+        for (pitch in listOf(0f, 45f, 68f, 90f)) {
+            val pose = still.copy(pitch = pitch)
+            val camera = pose.on(PillorySurface.HEAD).rotation
+            val intoView = Quaternionf(camera).conjugate()
+            val rays = Array(width * height) { i ->
+                camera.transform(Vector3f((i % width - width / 2 + .5f) * step, (i / width - height / 2 + .5f) * step, 1f))
+            }
+            val blocked = BooleanArray(rays.size)
+            val ray = Vector3f()
+            for (item in PilloryThrow.entries) for (index in 0 until item.stainLimit()) {
+                val mark = originPilloryStain(null, item, index)
+                val limb = pose.on(mark.surface, item)
+                val sight = PillorySight(1.62, intoView, limb)
+                val eye = limb.rotation.transformInverse(Vector3f(-limb.center.x.toFloat(),
+                    (1.62 - limb.center.y).toFloat(), -limb.center.z.toFloat()))
+                for (piece in mark.worn) {
+                    if (sight.coversAim(piece, hidden = false)) continue
+                    val center = Vector3f(piece.center.x.toFloat(), piece.center.y.toFloat(), piece.center.z.toFloat())
+                    val half = Vector3f(piece.size.x, piece.size.y, piece.size.z).mul(.5f)
+                    val min = Vector3f(center).sub(half)
+                    val max = Vector3f(center).add(half)
+                    for (i in rays.indices) if (!blocked[i]) {
+                        limb.rotation.transformInverse(rays[i], ray)
+                        blocked[i] = Intersectionf.testRayAab(eye, ray, min, max)
+                    }
+                }
+            }
+            (blocked.count { it } <= blocked.size / 10) shouldBe true
+            blocked[(height / 2) * width + width / 2] shouldBe false
+        }
+    }
+
+    "coloured droplets move outwards, never cross the aim and do not stack on rapid hits" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val eye = Location(paper.addSimpleWorld("docks"), 2.0, 71.62, 3.0, -117f, -90f)
+            var tick = 0
+            val starts = mutableListOf<Location>()
+            val paths = mutableListOf<Particle.Trail>()
+            val player = mockk<Player>(relaxed = true) {
+                every { isOnline } returns true
+                every { eyeLocation } answers { eye.clone() }
+                every { ticksLived } answers { tick }
+                every { spawnParticle(Particle.TRAIL, capture(starts), 1, .0, .0, .0, .0, capture(paths)) } returns Unit
+            }
+            for (pitch in listOf(-90f, 0f, 90f)) {
+                eye.pitch = pitch
+                val before = paths.size
+                player.showPillorySplash(PilloryThrow.TOMATO)
+                tick += 7
+                player.showPillorySplash(PilloryThrow.MANURE)
+                paths.size shouldBe before + 4
+                tick++
+                player.showPillorySplash(PilloryThrow.MANURE)
+                paths.size shouldBe before + 8
+                paths.drop(before).map { it.color.asRGB() }.distinct() shouldBe listOf(0xED4935, 0xA96A39)
+                val right = eye.clone().apply { yaw += 90f; this.pitch = 0f }.direction
+                for (i in before until paths.size) {
+                    val start = starts[i].toVector().subtract(eye.toVector())
+                    val end = paths[i].target.toVector().subtract(eye.toVector())
+                    (abs(start.dot(eye.direction) - .82) < 1e-6) shouldBe true
+                    (abs(start.dot(right)) > .35 && end.dot(right) / start.dot(right) > 1) shouldBe true
+                    (paths[i].duration in 4..7) shouldBe true
+                }
+                tick += 8
+            }
+        }
+    }
 
     "manure alone covers the outfit down to both boots and leaves the eyes clear" {
         PilloryThrow.MANURE.stainLimit() shouldBe 12

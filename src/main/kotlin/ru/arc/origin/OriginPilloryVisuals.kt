@@ -3,6 +3,7 @@ package ru.arc.origin
 import org.bukkit.Location
 import org.bukkit.Sound
 import org.bukkit.entity.Player
+import ru.arc.npc.npcRouteYaw
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.display.PaperVisualAudience
@@ -13,6 +14,9 @@ internal const val PILLORY_VIEW_RANGE = 48f / 64f
 internal const val PLAZA_PART_RANGE = PILLORY_VIEW_RANGE + 8f / 64f
 internal const val PLAZA_DISTANCE = PILLORY_VIEW_RANGE * 64.0
 internal const val FLIGHT_SOURCE = "pillory-flights"
+
+// Keep the actual shot even when the matching stain layer is already full.
+internal class PilloryHit(val thrower: Player, val item: PilloryThrow, val stains: List<PilloryThrow>, val sourceYaw: Float)
 
 // Keep every pose inside throwing range. Static props need no interpolation change on approach.
 internal fun PaperPacketDisplays.plazaGroup(center: Location, radius: Double, animated: Boolean = true) =
@@ -44,6 +48,7 @@ internal class OriginPilloryVisuals(
         val scene: OriginJobScene,
         val onContact: (() -> Unit)?,
         val relicTarget: PilloryRelicScene?,
+        val thrower: Player?,
         var age: Int = 0,
         var led: Boolean = false,
     )
@@ -166,9 +171,12 @@ internal class OriginPilloryVisuals(
         flights.clear()
     }
 
-    fun throwAt(kind: PilloryKind, item: PilloryThrow, from: Location, impact: Location) {
-        launch(kind, item, from, impact, null)
+    fun throwAt(kind: PilloryKind, item: PilloryThrow, from: Location, impact: Location, thrower: Player) {
+        launch(kind, item, from, impact, null, thrower = thrower)
     }
+
+    fun canRetort(kind: PilloryKind) = frames[kind]?.impact?.canRetort == true
+    fun retort(kind: PilloryKind, at: Location) = frames[kind]?.impact?.retort(at) == true
 
     fun throwAtRelic(item: PilloryThrow, from: Location, impact: Location, inStocks: Boolean = false) {
         val target = (if (inStocks) standing?.takeUnless { it.muted } else relic) ?: return
@@ -191,19 +199,19 @@ internal class OriginPilloryVisuals(
 
     private fun launch(
         kind: PilloryKind?, item: PilloryThrow, from: Location, impact: Location,
-        onContact: (() -> Unit)?, relicTarget: PilloryRelicScene? = null,
+        onContact: (() -> Unit)?, relicTarget: PilloryRelicScene? = null, thrower: Player? = null,
     ) {
         val world = from.world ?: return
         if (world != impact.world || kind != null && kind !in frames) return
         val motion = OriginPilloryMotion(item, from.jobPoint(), impact.jobPoint())
         val scene = OriginJobScene(flightRenderer, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
         scene.render(motion.frame(0))
-        flights += Flight(kind, motion, impact.clone(), scene, onContact, relicTarget)
+        flights += Flight(kind, motion, impact.clone(), scene, onContact, relicTarget, thrower)
         launches++
         world.playSound(from, Sound.ENTITY_SNOWBALL_THROW, .43f, if (item == PilloryThrow.TOMATO) 1.21f else .78f)
     }
 
-    fun tick(onHit: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
+    fun tick(onHit: (PilloryKind, PilloryHit) -> Unit = { _, _ -> }) {
         relic?.tick()
         standing?.tick()
         frames.values.forEach {
@@ -226,7 +234,10 @@ internal class OriginPilloryVisuals(
                     kind == null -> flight.relicTarget?.hit(flight.motion.item, flight.impact)
                     else -> frames[kind]?.let { target ->
                         val stains = target.stains.add(flight.motion.item) ?: target.stains.snapshot()
-                        onHit(kind, stains)
+                        val at = flight.impact
+                        val from = flight.motion.from
+                        val yaw = npcRouteYaw(at.x, at.z, from.x, from.z)
+                        onHit(kind, PilloryHit(checkNotNull(flight.thrower), flight.motion.item, stains, yaw))
                         target.impact.show(flight.motion.item, flight.impact)
                     }
                 }
