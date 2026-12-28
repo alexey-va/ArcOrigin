@@ -12,7 +12,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** An old pair of stocks has collapsed under the skeleton. Local +Z faces the square. */
+/** The two skeletons share a skull, jaw and recoil. Local +Z faces the square. */
 internal object PilloryRelic {
     const val DURATION = 16
     const val REST_Y = .30 // Pivot height with the tilted jaw on the ground.
@@ -44,7 +44,29 @@ internal object PilloryRelic {
         BoundingBox(.886, .0, .204, 1.32, .254, .468),
     )
 
-    fun hit(feet: Location, eye: JobPoint, ray: JobPoint, reach: Double, withSkull: Boolean = true): Double? {
+    fun hit(feet: Location, eye: JobPoint, ray: JobPoint, reach: Double, withSkull: Boolean = true) =
+        hit(feet, eye, ray, reach, bounds, withSkull)
+
+    // Hands sit inside the real cuffs. Leave the space under the yoke and between the legs open.
+    private val standingBounds = listOf(
+        BoundingBox(-.29, 1.46, -.14, .29, 2.102, .47),
+        BoundingBox(-.28, .65, -.19, .28, 1.46, .265),
+        BoundingBox(-.48, .625, -.16, -.28, 1.37, .19),
+        BoundingBox(.28, .625, -.16, .48, 1.37, .19),
+        BoundingBox(-.32, .0, -.13, -.09, .69, .31),
+        BoundingBox(.095, .0, -.225, .335, .69, .17),
+    )
+    private val festiveBounds = standingBounds + listOf(
+        BoundingBox(-.32, 2.01, -.185, .32, 2.354, .46),
+        BoundingBox(-.17, 2.354, -.02, .356, 2.498, .39),
+        BoundingBox(.28, 2.16, .08, .482, 2.46, .297),
+    )
+
+    fun hitStocks(feet: Location, eye: JobPoint, ray: JobPoint, reach: Double, winter: Boolean) =
+        hit(feet, eye, ray, reach, if (winter) festiveBounds else standingBounds, true)
+
+    private fun hit(feet: Location, eye: JobPoint, ray: JobPoint, reach: Double,
+                    boxes: List<BoundingBox>, withSkull: Boolean): Double? {
         if (!reach.isFinite() || reach <= .0 || ray.dot(ray) !in 1e-12..Double.MAX_VALUE || !eye.dot(eye).isFinite()) return null
         val yaw = Math.toRadians(feet.yaw.toDouble())
         val c = cos(yaw)
@@ -53,7 +75,7 @@ internal object PilloryRelic {
         val origin = local(eye - feet.jobPoint())
         val direction = local(ray)
         var nearest: Double? = null
-        for ((i, box) in bounds.withIndex()) {
+        for ((i, box) in boxes.withIndex()) {
             if (i == 0 && !withSkull) continue
             val contact = box.rayTrace(origin, direction, nearest ?: reach) ?: continue
             nearest = contact.hitPosition.distance(origin)
@@ -61,10 +83,12 @@ internal object PilloryRelic {
         return nearest
     }
 
-    fun frame(feet: Location, tick: Int, stains: List<PilloryThrow>, withSkull: Boolean = true): List<JobPart> = PilloryModel(feet).apply {
+    fun frame(feet: Location, tick: Int, stains: List<PilloryThrow>, withSkull: Boolean = true,
+              winter: Boolean = false): List<JobPart> = PilloryModel(feet).apply {
         stocks()
         torso()
         limbs()
+        if (winter) scarf()
         val marks = stains.takeLast(8)
         if (withSkull) skull(tick.coerceIn(0, DURATION), marks)
         for (i in 1 until marks.size) {
@@ -83,6 +107,64 @@ internal object PilloryRelic {
 
     private fun PilloryThrow.stain() = if (this == PilloryThrow.TOMATO) Material.RED_WOOL else Material.SOUL_SOIL
 
+    // This is tied around the collarbone, so the goose still borrows exactly one bare skull.
+    private fun PilloryModel.scarf() {
+        box("scarf", Material.RED_WOOL, -.57, .587, -.012, .624, .162, .158, PI / 2, .54)
+        box("knot", Material.RED_WOOL, -.55, .536, .307, .19, .166, .16, .18)
+        box("tassel", Material.RED_WOOL, -.542, .353, .404, .157, .336, .078, .085, -.32)
+        box("stripe", Material.WHITE_WOOL, -.534, .255, .437, .161, .057, .082, .085, -.32)
+        box("fringe", Material.WHITE_WOOL, -.531, .174, .465, .165, .047, .084, .085, -.32)
+    }
+
+    /** Static shoulder board, chain, bound wrists and a slightly bent, uneven stance. */
+    fun stocksBody(feet: Location): List<JobPart> = originPilloryFrame(PilloryKind.STOCKS, feet) + PilloryModel(feet).apply {
+        rod("neck", JobPoint(.0, 1.24, -.03), JobPoint(.0, 1.747, .092), .125)
+        rod("spine", JobPoint(.0, .658, -.072), JobPoint(.0, 1.25, -.03), .098)
+        box("clavicle", bone, .0, 1.206, -.021, .786, .102, .113)
+        for (i in 0..2) {
+            val span = .51 - i * .052
+            val y = 1.109 - i * .111
+            box("rib$i", bone, .0, y, .125, span, .063, .071)
+            for (side in listOf(-1, 1)) {
+                box("arc$i-$side", bone, side * (span / 2 - .034), y, .022, .069, .067, .209)
+            }
+        }
+        box("sternum", bone, .0, 1.01, .145, .067, .312, .068)
+        box("pelvis", bone, .0, .683, -.067, .386, .126, .18, .10)
+        for (side in listOf(-1, 1)) {
+            val x = .369 * side
+            rod("arm$side", JobPoint(.331 * side, 1.21, -.02), JobPoint(x, .92, .0), .101)
+            box("wrist$side", bone, x, .832, .0, .101, .195, .108)
+            box("hand$side", bone, x, .7, .04, .129, .16, .167, side * .14, -.37)
+            box("thumb$side", bone, .30 * side, .735, .106, .066, .091, .096, side * .24)
+            val knee = if (side < 0) JobPoint(-.202, .389, .128) else JobPoint(.212, .35, -.037)
+            val ankle = if (side < 0) JobPoint(-.242, .079, .066) else JobPoint(.234, .079, -.145)
+            rod("thigh$side", JobPoint(.151 * side, .655, -.064), knee, .112)
+            box("knee$side", bone, knee.x, knee.y, knee.z, .143, .12, .142)
+            rod("shin$side", knee, ankle, .087)
+            box("toe$side", bone, ankle.x, .054, ankle.z + .069, .153, .108, .309, side * .192)
+        }
+    }.parts
+
+    fun stocksFace(feet: Location, tick: Int, stains: List<PilloryThrow>, winter: Boolean) = PilloryModel(feet).apply {
+        val marks = stains.takeLast(8)
+        skull(tick.coerceIn(0, DURATION), marks, upright = true, winter = winter)
+        // Keep the lock and both eye sockets clear as the board accumulates stains.
+        for (i in 1 until marks.size) {
+            val x = when (i) {
+                1 -> .451
+                2 -> -.602
+                3 -> -.236
+                4 -> .211
+                5 -> -.407
+                6 -> .774
+                else -> .0
+            }
+            val y = if (i == 1 || i == 2 || i == 5 || i == 6) 1.46 else 1.26
+            box("stain$i", marks[i].stain(), x, y, .27, .142, .096, .034, .065 * i)
+        }
+    }.parts
+
     private fun PilloryModel.stocks() {
         box("stump", timber, -1.05, .189, -.038, .496, .378, .751)
         box("yoke", board, -.769, .308, -.044, .655, .15, 1.128, PI / 2, .421)
@@ -94,18 +176,22 @@ internal object PilloryRelic {
         box("hem", Material.CYAN_TERRACOTTA, -.718, .116, .299, .131, .154, .183, PI / 2, .421)
     }
 
-    private fun PilloryModel.skull(tick: Int, marks: List<PilloryThrow>) {
+    private fun PilloryModel.skull(tick: Int, marks: List<PilloryThrow>, upright: Boolean = false, winter: Boolean = false) {
         val decay = 1.0 - tick.toDouble() / DURATION
         val kick = sin(PI * tick / 5) * decay * decay
         val chatter = abs(sin(PI * tick / 4)) * decay
-        face(HEAD_X, HEAD_Y + .078 * kick, HEAD_Z - .09 * kick, PITCH - .316 * kick, chatter, marks.firstOrNull())
+        val x = if (upright) .0 else HEAD_X
+        val y = if (upright) 1.804 else HEAD_Y
+        val z = if (upright) .135 else HEAD_Z
+        val pitch = if (upright) .135 else PITCH
+        face(x, y + .078 * kick, z - .09 * kick, pitch - .316 * kick, chatter, marks.firstOrNull(), winter = winter)
     }
 
     fun detached(pivot: Location, pitch: Double = PITCH, chatter: Double = .0, glow: Int? = null) =
         PilloryModel(pivot).apply { face(.0, .0, .0, pitch, chatter, null, glow) }.parts
 
     private fun PilloryModel.face(cx: Double, cy: Double, cz: Double, pitch: Double, chatter: Double,
-                                  mark: PilloryThrow?, glow: Int? = null) {
+                                  mark: PilloryThrow?, glow: Int? = null, winter: Boolean = false) {
         val c = cos(pitch)
         val s = sin(pitch)
         fun face(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double) {
@@ -126,6 +212,14 @@ internal object PilloryRelic {
         }
         face("jaw", bone, .0, -.261 - .084 * chatter, .13 - .04 * chatter, .389, .087, .276)
         if (mark != null) face("stain0", mark.stain(), -.123, .17, .299, .161, .098, .04)
+        if (winter) {
+            face("brim", Material.WHITE_WOOL, .0, .287, -.012, .636, .112, .562)
+            face("cap", Material.RED_WOOL, .0, .423, -.019, .548, .173, .483)
+            face("fold", Material.RED_WOOL, .056, .557, -.024, .417, .115, .355)
+            face("tip", Material.RED_WOOL, .206, .628, -.016, .301, .094, .207)
+            face("curl", Material.RED_WOOL, .347, .566, -.012, .107, .157, .153)
+            face("pom", Material.WHITE_WOOL, .396, .452, -.003, .164, .164, .164)
+        }
     }
 
     private fun PilloryModel.torso() {

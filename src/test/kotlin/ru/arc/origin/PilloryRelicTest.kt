@@ -116,6 +116,65 @@ class PilloryRelicTest : StringSpec({
         relic.frame(zero, relic.DURATION, stains) shouldBe start.values.toList()
     }
 
+    "the second skeleton wears the real stocks and its hat clears the board throughout recoil" {
+        val support = originPilloryFrame(PilloryKind.STOCKS, zero)
+        val body = relic.stocksBody(zero)
+        body.take(support.size) shouldBe support
+        for (side in listOf(-1, 1)) {
+            val wrist = body.single { it.key == "wrist$side" }
+            val cuff = support.single { it.key == "cuff${side}1" }
+            wrist.at.x shouldBe cuff.at.x
+            (wrist.at.y + wrist.height / 2 >= cuff.at.y) shouldBe true
+            val foot = body.single { it.key == "toe$side" }
+            foot.at.y - foot.height / 2 shouldBe .0
+        }
+        fun face(tick: Int) = relic.stocksFace(zero, tick, PilloryThrow.entries, winter = true).associateBy { it.key }
+        val start = face(0)
+        val peak = face(2)
+        (peak.getValue("skull").at.y - start.getValue("skull").at.y > .04) shouldBe true
+        val board = support.single { it.key == "yoke1" }
+        for (tick in 0..relic.DURATION) {
+            val frame = face(tick)
+            frame.keys shouldBe start.keys
+            val skull = frame.getValue("skull")
+            for (key in listOf("brim", "pom", "stain0")) {
+                val part = frame.getValue(key)
+                part.pitch shouldBe skull.pitch
+                val d = part.at - skull.at
+                val rest = start.getValue(key).at - start.getValue("skull").at
+                (abs(d.dot(d) - rest.dot(rest)) < 1e-8) shouldBe true
+            }
+            val jaw = frame.getValue("jaw")
+            val bottom = jaw.at.y - (abs(cos(jaw.pitch)) * jaw.height + abs(sin(jaw.pitch)) * jaw.depth) / 2
+            (bottom > board.at.y + board.height / 2) shouldBe true
+        }
+        face(relic.DURATION) shouldBe start
+        relic.stocksFace(zero, 0, emptyList(), winter = false).none { it.key == "brim" } shouldBe true
+        val borrowed = relic.frame(zero, 0, emptyList(), withSkull = false, winter = true)
+        borrowed.any { it.key == "scarf" } shouldBe true
+        borrowed.none { it.key == "skull" } shouldBe true
+        relic.detached(zero).none { it.key == "scarf" || it.key == "brim" } shouldBe true
+    }
+
+    "the standing hit volumes follow the facing, hat toggle and open gaps" {
+        for (yaw in listOf(-90f, 0f, 90f, 180f)) {
+            val at = Location(null, -27.0, 68.0, 5.5, yaw, 0f)
+            val forward = at.direction.multiply(6.0)
+            val from = at.jobPoint().offset(forward.x, .62, forward.z)
+            val parts = relic.stocksBody(at) + relic.stocksFace(at, 0, emptyList(), true)
+            for (key in listOf("eye1", "cap", "pom", "rib1", "hand1", "knee-1")) {
+                val ray = parts.single { it.key == key }.at - from
+                val hit = checkNotNull(relic.hitStocks(at, from, ray, 10.0, true)) { key }
+                (hit in 5.0..7.0) shouldBe true
+                relic.hitStocks(at, from, ray, hit - .1, true) shouldBe null
+                if (key == "cap" || key == "pom") relic.hitStocks(at, from, ray, 10.0, false) shouldBe null
+            }
+            val gap = at.jobPoint().offset(dy = .18)
+            relic.hitStocks(at, from, gap - from, 10.0, true) shouldBe null
+            relic.hitStocks(at, from, from - from, 10.0, true) shouldBe null
+        }
+    }
+
     "only the latest eight hits remain, both colours visible and the eye sockets clear" {
         val mix = List(25) { PilloryThrow.entries[it % 2] }
         val parts = relic.frame(zero, 2, mix)

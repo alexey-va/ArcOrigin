@@ -45,7 +45,7 @@ internal class PillorySpectators(
     private data class PileClick(val item: PilloryThrow, val until: Long)
 
     private val nextThrow = mutableMapOf<UUID, Long>()
-    // Each player has a separate cooldown. Null is reserved for the permanent prop.
+    // Each player has a separate cooldown. The fair props share the short null cooldown.
     private val nextHit = mutableMapOf<UUID?, Long>()
     private val ignoreSwing = mutableMapOf<UUID, Gesture>()
     private val pileClicks = mutableMapOf<UUID, PileClick>()
@@ -214,7 +214,7 @@ internal class PillorySpectators(
     private fun interact(player: Player, pickupOnly: Boolean = false): Boolean {
         if (!game.hasTargets || !near(player) || game.seated(player) != null || game.fair?.blocksInput(player.uniqueId) == true) return false
         val now = clock()
-        if (game.settings.relic == null && game.sentences.none { game.shown(it.kind) && it.until > now }) return false
+        if (!game.settings.hasProps && game.sentences.none { game.shown(it.kind) && it.until > now }) return false
         val eye = player.eyeLocation
         val ray = eye.direction
         val origin = eye.toVector()
@@ -293,21 +293,25 @@ internal class PillorySpectators(
         }
         val goose = game.fair?.goose
         val aim = JobPoint(ray.x, ray.y, ray.z)
+        val standingHit = if (visuals.stocksSkeletonVisible) PilloryRelic.hitStocks(
+            game.settings.feet.getValue(PilloryKind.STOCKS), eye.jobPoint(), aim, nearest, game.settings.winterAccessories
+        ) else null
         val relicHit = game.settings.relic?.let {
-            PilloryRelic.hit(it, eye.jobPoint(), aim, nearest, withSkull = goose?.headAway != true)
+            PilloryRelic.hit(it, eye.jobPoint(), aim, standingHit ?: nearest, withSkull = goose?.headAway != true)
         }
+        val skeletonHit = relicHit ?: standingHit
         if (goose != null && item == PilloryThrow.TOMATO) {
-            goose.tomatoHit(eye.jobPoint(), aim, relicHit ?: nearest)?.let { distance ->
+            goose.tomatoHit(eye.jobPoint(), aim, skeletonHit ?: nearest)?.let { distance ->
                 nearest = distance
                 if (cooling(player, null, now)) return miss()
                 visuals.throwAtPlayer(item, fromHand, eye.clone().add(ray.clone().multiply(distance)), goose.onTomato())
                 return
             }
         }
-        relicHit?.let { distance ->
+        skeletonHit?.let { distance ->
             nearest = distance
             if (distance < .8 || cooling(player, null, now)) return miss()
-            visuals.throwAtRelic(item, fromHand, eye.clone().add(ray.clone().multiply(distance)))
+            visuals.throwAtRelic(item, fromHand, eye.clone().add(ray.clone().multiply(distance)), inStocks = relicHit == null)
             return
         }
         if (passerby != null) {

@@ -100,7 +100,7 @@ internal class OriginPillory(
     }
 
     val spectators = PillorySpectators(this, visuals, carry, clock)
-    internal val hasTargets get() = settings.relic != null || notices.isNotEmpty()
+    internal val hasTargets get() = settings.hasProps || notices.isNotEmpty()
 
     fun open() {
         val storage = world.persistentDataContainer
@@ -114,10 +114,10 @@ internal class OriginPillory(
             if (record != null && paused[record.id] == null) paused.save(record, now)
             storage.remove(kind.key)
         }
-        settings.relic?.let {
-            visuals.relic(it, settings.relicName)
-            showSupplies()
-        }
+        settings.relic?.let { visuals.relic(it, settings.relicName, settings.winterAccessories) }
+        if (settings.stocksSkeleton) visuals.stocksSkeleton(settings.feet.getValue(PilloryKind.STOCKS),
+            settings.winterAccessories, settings::stocksRetort)
+        if (settings.hasProps) showSupplies()
         for (player in Bukkit.getOnlinePlayers()) if (paused[player.uniqueId] != null) waiting += player.uniqueId
         resumeWaiting(now)
         if (hasTargets || places.isNotEmpty() || waiting.isNotEmpty() || splashes.active) startTimer()
@@ -127,6 +127,9 @@ internal class OriginPillory(
         visuals.supplies(settings.piles.getValue(PilloryThrow.TOMATO), settings.piles.getValue(PilloryThrow.MANURE))
 
     override fun owns(targetId: UUID) = sentences.any { it.id == targetId && it.kind in notices }
+
+    internal fun usingStage(id: UUID): Boolean =
+        active(id) || carry.held(id) != null || fair?.blocksInput(id) == true
 
     override fun active(playerId: UUID): Boolean {
         val now = clock()
@@ -381,7 +384,7 @@ internal class OriginPillory(
 
     private fun stopIfIdle() {
         if (waiting.isNotEmpty()) nextUpdate = 0L
-        else if (places.isEmpty() && settings.relic == null && fair == null && !splashes.active) {
+        else if (places.isEmpty() && !settings.hasProps && fair == null && !splashes.active) {
             ticker?.cancel()
             ticker = null
         }
@@ -391,7 +394,7 @@ internal class OriginPillory(
         val notice = notices.remove(kind)
         chairs.remove(kind)?.carrier?.remove()
         notice?.remove()
-        visuals.hide(kind)
+        visuals.hide(kind, restoreProps = !moving)
         if (!moving && !hasTargets) {
             spectators.clear()
             visuals.clearFlights()

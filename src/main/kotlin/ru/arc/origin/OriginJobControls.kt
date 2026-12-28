@@ -84,8 +84,12 @@ internal fun <A : Any> jobControl(
 internal class OriginJobControls(
     plugin: Plugin,
     displays: PaperPacketDisplays,
+    private val input: SpatialInputProfile,
     click: (Player) -> Boolean,
 ) : AutoCloseable {
+    constructor(plugin: Plugin, displays: PaperPacketDisplays, click: (Player) -> Boolean) :
+        this(plugin, displays, SpatialInputProfile.ENTITY_BOTH, click)
+
     private class State(
         val key: SpatialSceneKey, val world: UUID, val boxes: Map<String, OriginWorkshopAabb>, val reach: Double,
         val frame: SpatialControlFrame<UUID, String>, val view: JobView,
@@ -141,7 +145,7 @@ internal class OriginJobControls(
         val view = JobView(player.eyeLocation.jobPoint(), SpatialReach.NativeInteraction.distance(player))
         val frame = SpatialControlFrame(order, SceneAudience.Private(id), SpatialSceneScope.Viewer(id),
             boxes.map { (name, bounds) -> jobControl(world, name, name, bounds, view, reach) },
-            SpatialInputProfile.ENTITY_BOTH, SpatialReach.Fixed(reach))
+            input, SpatialReach.Fixed(reach))
         shown[id] = State(key, world.uid, boxes.toMap(), reach, frame, view)
         controls.apply(key, frame)
     }

@@ -58,20 +58,32 @@ internal class OriginPilloryVisuals(
         val airborne = flights.count { it.age < it.motion.hitTick }
         return "airborne=$airborne bursts=${flights.size - airborne} " +
             "launched=$launches landed=$contacts stepTicks=1 " +
-            "plazaFixtures=${frames.size + piles.size + (if (relic == null) 0 else 1)}"
+            "plazaFixtures=${frames.size + piles.size + listOfNotNull(relic, standing?.takeUnless { it.muted }).size}"
     }
 
     private val piles = mutableMapOf<PilloryThrow, PilloryDisplayFixture>()
     var relic: PilloryRelicScene? = null
         private set
+    private var standing: PilloryRelicScene? = null
+    val stocksSkeletonVisible get() = standing?.muted == false
 
-    fun relic(feet: Location, name: String) {
+    fun relic(feet: Location, name: String, winter: Boolean = false) {
         check(relic == null)
         val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.0, .0), 2.0, 1)
-        val impact = PilloryImpact(renderer, feet, null, retortLine, fixture.audience, hitLine)
-        val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue, fixture)
+        val impact = PilloryImpact(renderer, feet, null, retortLine, fixture.audience, hitLine = hitLine)
+        val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue, fixture, winter)
         relic = prop
         prop.open(name)
+        prop.muted = frames.isNotEmpty()
+    }
+
+    fun stocksSkeleton(feet: Location, winter: Boolean, reply: (String?) -> String) {
+        check(standing == null)
+        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.4, .0), 2.0, 1)
+        val impact = PilloryImpact(renderer, feet, null, { _, previous -> reply(previous) }, fixture.audience,
+            upright = true, hitLine = hitLine)
+        val prop = PilloryRelicScene(renderer, feet.clone(), impact, emptyList(), fixture, winter, upright = true)
+        standing = prop
         prop.muted = frames.isNotEmpty()
     }
 
@@ -90,13 +102,17 @@ internal class OriginPilloryVisuals(
     }
 
     fun show(kind: PilloryKind, feet: Location, player: Player, stains: List<PilloryThrow> = emptyList()): PacketDisplayAudienceGroup {
-        hide(kind)
+        hide(kind, restoreProps = false)
         val moving = kind == PilloryKind.DUNK || kind == PilloryKind.SPIN
         val height = (kind.impactAnchor(feet).y - feet.y + kind.noticeLift) / 2
         val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, height, .0), height + 1.0, if (moving) 1 else 0)
         val marks = OriginPilloryStains(renderer, kind, feet.clone(), player, fixture.audience)
-        frames[kind] = Frame(fixture, marks, PilloryImpact(renderer, feet, kind, retortLine, fixture.audience, hitLine))
+        frames[kind] = Frame(fixture, marks, PilloryImpact(renderer, feet, kind, retortLine, fixture.audience, hitLine = hitLine))
         try {
+            standing?.let { prop ->
+                prop.muted = true
+                discardFlights { it.relicTarget === prop }
+            }
             fixture.scene.show(originPilloryFrame(kind, feet))
             stains.forEach { marks.add(it) }
             relic?.muted = true
@@ -121,15 +137,24 @@ internal class OriginPilloryVisuals(
         if (kind == PilloryKind.DUNK && tick == PilloryDunk.SPLASH) frame.impact.splash()
     }
 
-    fun hide(kind: PilloryKind) {
+    fun hide(kind: PilloryKind, restoreProps: Boolean = true) {
         frames.remove(kind)?.let {
             it.impact.close()
             it.stains.close()
             it.fixture.close()
-            if (frames.isEmpty()) relic?.muted = false
         }
+        // A transfer or shutdown also removes the last fixture. Do not mount a hundred
+        // temporary displays between the old and new seats or while the world is closing.
+        if (restoreProps && frames.isEmpty()) {
+            relic?.muted = false
+            standing?.muted = false
+        }
+        discardFlights { it.kind == kind }
+    }
+
+    private fun discardFlights(matches: (Flight) -> Boolean) {
         flights.removeIf { flight ->
-            if (flight.kind != kind) false else {
+            if (!matches(flight)) false else {
                 flight.scene.close()
                 true
             }
@@ -145,8 +170,8 @@ internal class OriginPilloryVisuals(
         launch(kind, item, from, impact, null)
     }
 
-    fun throwAtRelic(item: PilloryThrow, from: Location, impact: Location) {
-        val target = relic ?: return
+    fun throwAtRelic(item: PilloryThrow, from: Location, impact: Location, inStocks: Boolean = false) {
+        val target = (if (inStocks) standing?.takeUnless { it.muted } else relic) ?: return
         launch(null, item, from, impact, null, target)
     }
 
@@ -180,6 +205,7 @@ internal class OriginPilloryVisuals(
 
     fun tick(onHit: (PilloryKind, List<PilloryThrow>) -> Unit = { _, _ -> }) {
         relic?.tick()
+        standing?.tick()
         frames.values.forEach {
             it.impact.tick()
             it.stains.tick()
@@ -231,6 +257,8 @@ internal class OriginPilloryVisuals(
         clearFlights()
         relic?.close()
         relic = null
+        standing?.close()
+        standing = null
         clearSupplies()
         PilloryKind.entries.forEach(::hide)
     }

@@ -9,6 +9,7 @@ import org.bukkit.entity.Display
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.logging.ArcLogging.warn
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.DialogTextLayout
@@ -20,7 +21,12 @@ internal class PilloryRelicScene(
     private val impact: PilloryImpact,
     monologue: List<List<String>>,
     private val fixture: PilloryDisplayFixture,
+    private val winter: Boolean = false,
+    upright: Boolean = false,
 ) : AutoCloseable {
+    // Keep the large, fixed yoke out of the per-tick jaw animation. Both share one sightline.
+    private val stocks = if (upright) OriginJobScene(renderer, requireNotNull(at.world), 0,
+        displayRange = PLAZA_PART_RANGE) { fixture.audience } else null
     private val marks = ArrayDeque<PilloryThrow>()
     private val story = PilloryMonologue(monologue, ::showSource)
     private var nameplate: Component = Component.empty()
@@ -31,11 +37,28 @@ internal class PilloryRelicScene(
     private var recall: (() -> Unit)? = null
     val headAway get() = recall != null
     private val quiet get() = muted || headAway
-    var muted = false
+    // The reclining figure only goes quiet. The one in stocks leaves the stage entirely.
+    var muted = upright
         set(value) {
             if (field == value) return
             field = value
             if (value && headAway) returnHead() else updateVoice()
+            val body = stocks ?: return
+            if (!value) {
+                try {
+                    body.show(PilloryRelic.stocksBody(at))
+                    render()
+                    return
+                } catch (failure: Exception) {
+                    // A missing decoration must not prevent a real prisoner's release.
+                    field = true
+                    warn("ORIGIN_PILLORY phase=STOCKS_PROP_FAILED", failure)
+                }
+            }
+            marks.clear()
+            age = -1
+            fixture.scene.close()
+            body.close()
         }
 
     private fun updateVoice() {
@@ -48,7 +71,7 @@ internal class PilloryRelicScene(
 
     // The exhibit can become occupied in the middle of a pass. Reclaim the one prop immediately.
     fun borrowHead(onRecall: () -> Unit): Boolean {
-        if (quiet || age in 0 until PilloryRelic.DURATION) return false
+        if (stocks != null || quiet || age in 0 until PilloryRelic.DURATION) return false
         recall = onRecall
         updateVoice()
         render()
@@ -63,7 +86,10 @@ internal class PilloryRelicScene(
         updateVoice()
     }
 
-    private fun render() = fixture.scene.show(PilloryRelic.frame(at, age, marks, withSkull = !headAway))
+    private fun render() = fixture.scene.show(
+        if (stocks == null) PilloryRelic.frame(at, age, marks, withSkull = !headAway, winter = winter)
+        else PilloryRelic.stocksFace(at, age, marks, winter)
+    )
 
     private fun showSource(quoting: Boolean, twoLines: Boolean) {
         val display = title ?: return
@@ -97,6 +123,7 @@ internal class PilloryRelicScene(
     }
 
     fun hit(item: PilloryThrow, at: Location) {
+        if (stocks != null && muted) return
         story.interrupt()
         if (marks.size == 8) marks.removeFirst()
         marks.addLast(item)
@@ -130,6 +157,7 @@ internal class PilloryRelicScene(
         impact.close()
         title?.remove()
         title = null
+        stocks?.close()
         fixture.close()
     }
 }

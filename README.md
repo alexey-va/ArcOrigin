@@ -16,6 +16,21 @@ The portal module reads optional `plaza-decor` settings from ARC's
 Enable `new-year.enabled` to show the `new-year.props` list. Each placement uses
 an ItemsAdder `item`, a FIXED model origin (`x`, `y`, `z`), `yaw` in degrees and
 `scale`. Optional `scale-x` sets a cable span independently of its drop.
+Use `scale-y` to change a tree's height and adjust its origin to keep its
+foot on the ground. The module accepts up to 64 props and 32 naturally lit
+`new-year.snow-banks` using the bank and drift models in the resource pack.
+
+Enable `new-year.santa.enabled` with one `arc_frost:ded_moroz` placement
+(the existing item ID for Santa) and one nearby `arc_frost:presents` marked
+`daily-gift: true`. The animated model greets visible visitors. Right-clicking
+the parcels awards three gingerbread cookies once per Moscow calendar day.
+The label is personal. A full inventory leaves the gift available. The claim
+date is stored in the player's persistent data on Spawn.
+
+`new-year.atmosphere.enabled` sets a fixed per-player `time` in ticks and
+sends up to `flakes` snow particles per five ticks under open sky. Setting
+`flakes` to zero keeps the lighting. Leaving Spawn restores the player's
+clock. This does not change the world clock, weather or biomes.
 
 `new-biomes-repair` has its own `enabled` switch and a single placement.
 Its caption fits the repair screen model. It is shown only while the
@@ -50,6 +65,10 @@ For composite development, set `arcCoreDir` to a local `arc-core` checkout. CI u
 ## Pillory on the Origin plaza
 
 Enable `plugins/ARC/modules/origin-pillory.yml` only on Spawn with Origin Spawn enabled.
+With `stocks-skeleton: true`, an empty stage shows a skeleton in the stocks.
+It disappears while any of the three places is occupied. The separate
+`winter-accessories` setting adds a cap to the skeleton and a scarf to Skoren.
+
 ARC must provide `arc-origin-api` 0.1.4. ARC authenticates `/pillory` with
 `arc.origin.pillory.admin` (op by default). Completion combines visible players
 on Spawn, Survival and Parkour. The player's current backend confirms their

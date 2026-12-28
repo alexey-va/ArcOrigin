@@ -1,0 +1,105 @@
+package ru.arc.origin
+
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/** The five item models share the FIXED coordinate system and the same origin at Santa's belt. */
+internal enum class SantaPart(val model: String, val pivot: Vector3f) {
+    BASE("base", Vector3f(0f, -.5f, 0f)),
+    COAT("coat", Vector3f(0f, .0625f, 0f)),
+    HEAD("head", Vector3f(0f, .765625f, -.015625f)),
+    RIGHT("right", Vector3f(.3725f, .65125f, 0f)),
+    LEFT("left", Vector3f(-.3725f, .65125f, 0f)),
+}
+
+internal data class OriginSantaPose(
+    val bodyYaw: Float = 0f, val bodyPitch: Float = 0f,
+    val headYaw: Float = 0f, val headPitch: Float = 0f,
+    val armLift: Float = 0f, val armOut: Float = 0f, val bagLift: Float = 0f,
+) {
+    fun transform(part: SantaPart, prop: OriginPlazaProp): Transformation {
+        fun turn(y: Float, x: Float, z: Float = 0f) =
+            Quaternionf().rotateY(y.rad()).rotateX(x.rad()).rotateZ(z.rad())
+
+        val base = turn(-prop.yaw, 0f)
+        val torso = if (part == SantaPart.BASE) Quaternionf() else turn(bodyYaw, bodyPitch)
+        val joint = when (part) {
+            SantaPart.HEAD -> turn(headYaw, headPitch, if (headYaw == 0f) headPitch * .10f else 0f)
+            SantaPart.RIGHT -> turn(0f, armLift, armOut)
+            SantaPart.LEFT -> turn(0f, bagLift)
+            else -> Quaternionf()
+        }
+        // T(waist) R(torso) T(-waist) T(joint) R(joint) T(-joint).
+        // Keep a single rigid rotation so client interpolation never shears the cuffs.
+        val waist = SantaPart.COAT.pivot
+        val jointOffset = Vector3f(part.pivot).sub(joint.transform(Vector3f(part.pivot)))
+        val local = torso.transform(jointOffset.sub(waist)).add(waist)
+        val offset = base.transform(local).mul(prop.scale)
+        return Transformation(offset, base.mul(torso).mul(joint), Vector3f(prop.scale), Quaternionf())
+    }
+
+    private fun mix(to: OriginSantaPose, t: Float): OriginSantaPose {
+        val u = t * t * (3f - 2f * t)
+        fun blend(a: Float, b: Float) = a + (b - a) * u
+        return OriginSantaPose(
+            blend(bodyYaw, to.bodyYaw), blend(bodyPitch, to.bodyPitch),
+            blend(headYaw, to.headYaw), blend(headPitch, to.headPitch),
+            blend(armLift, to.armLift), blend(armOut, to.armOut), blend(bagLift, to.bagLift),
+        )
+    }
+
+    companion object {
+        val REST = OriginSantaPose()
+        private val POINT = OriginSantaPose(-26f, -3f, -43f, -17f, 16f, 63f, 2f)
+        private val OFFER = OriginSantaPose(0f, -3f, -3f, -3f, 63f, 8f, 3f)
+        private val BOW = OriginSantaPose(0f, -11f, -3f, -8f, 68f, 8f, 7f)
+        const val GREETING_TICKS = 44
+        const val GIFT_TICKS = 59
+
+        private fun Float.rad() = Math.toRadians(toDouble()).toFloat()
+
+        /** Accept visitors from the path. Don't turn the face through the hat towards the back of the stage. */
+        fun look(prop: OriginPlazaProp, eye: JobPoint): OriginSantaPose? {
+            val relative = Vector3f(
+                (eye.x - prop.x).toFloat(),
+                (eye.y - prop.y).toFloat() - SantaPart.HEAD.pivot.y * prop.scale,
+                (eye.z - prop.z).toFloat(),
+            ).rotateY(prop.yaw.rad())
+            val distance = hypot(relative.x, relative.z)
+            if (distance < .25f) return null
+            val yaw = Math.toDegrees(atan2(-relative.x, -relative.z).toDouble()).toFloat()
+            if (kotlin.math.abs(yaw) > 85f) return null
+            val tilt = Math.toDegrees(atan2(relative.y, distance).toDouble()).toFloat().coerceIn(-15f, 14f)
+            val lean = yaw.coerceIn(-55f, 55f) * .22f
+            return OriginSantaPose(bodyYaw = lean, headYaw = (yaw - lean).coerceIn(-46f, 46f), headPitch = tilt)
+        }
+
+        fun wave(tick: Int, look: OriginSantaPose): OriginSantaPose {
+            val high = look.copy(armLift = 126f, armOut = 34f, bagLift = 1f)
+            val low = high.copy(armOut = 21f, headPitch = high.headPitch + 2f)
+            return when (tick) {
+                in 0..6 -> REST.mix(look, tick / 7f)
+                in 7..15 -> look.mix(high, (tick - 7) / 9f)
+                in 16..20 -> high.mix(low, (tick - 16) / 5f)
+                in 21..25 -> low.mix(high, (tick - 21) / 5f)
+                in 26..35 -> high.mix(look, (tick - 26) / 10f)
+                in 36..43 -> look.mix(REST, (tick - 36) / 8f)
+                else -> REST
+            }
+        }
+
+        fun offer(tick: Int, start: OriginSantaPose): OriginSantaPose = when (tick) {
+            in 0..10 -> start.mix(POINT, tick / 11f)
+            in 11..18 -> POINT
+            in 19..30 -> POINT.mix(OFFER, (tick - 19) / 12f)
+            in 31..36 -> OFFER.mix(BOW, (tick - 31) / 6f)
+            in 37..40 -> BOW
+            in 41..48 -> BOW.mix(OFFER, (tick - 41) / 8f)
+            in 49..58 -> OFFER.mix(REST, (tick - 49) / 10f)
+            else -> REST
+        }
+    }
+}

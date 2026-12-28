@@ -813,6 +813,37 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
+    "the second skeleton works alone with both supplies and leaves every player bay available" {
+        failOnUnsupportedMockBukkitOperation {
+            f.settings.stocksSkeleton shouldBe false
+            f.settings.winterAccessories shouldBe false
+            f.restart(withoutRelic = true, standing = true)
+            f.settings.relic shouldBe null
+            val stocks = f.settings.feet.getValue(PilloryKind.STOCKS)
+            verify(exactly = 1) { f.visuals.stocksSkeleton(stocks, true, any()) }
+            every { f.visuals.stocksSkeletonVisible } returns true
+            f.game.hasTargets shouldBe true
+            f.scheduler.timerCount() shouldBe 1
+            val reply = f.settings.stocksRetort(null)
+            (f.settings.stocksRetort(reply) != reply) shouldBe true
+            for ((mode, item) in listOf(GameMode.CREATIVE to PilloryThrow.TOMATO, GameMode.SURVIVAL to PilloryThrow.MANURE)) {
+                f.viewer.gameMode = mode
+                f.take(item)
+                f.aim(stocks.clone().add(.38, 1.81, .0))
+                f.swing()
+                f.carry.held(f.viewer.uniqueId) shouldBe null
+                verify(exactly = 1) { f.visuals.throwAtRelic(item, any(), any(), inStocks = true) }
+                f.step(1500)
+            }
+            f.game.sentences.isEmpty() shouldBe true
+            f.list() shouldContain "свободны"
+            f.assign("stocks", "Флуд")
+            f.assignTo(f.paper.server.addPlayer("Second"), "cage", "Спам")
+            f.assignTo(f.paper.server.addPlayer("Third"), "hanging", "Спам")
+            f.game.sentences.map { it.slot }.toSet() shouldBe PilloryKind.bays.toSet()
+        }
+    }
+
     "addscoren accepts both props in Creative and Survival with all three prisoner bays empty" {
         failOnUnsupportedMockBukkitOperation {
             val feet = checkNotNull(f.settings.relic)
@@ -1309,9 +1340,11 @@ private class PilloryFixture : AutoCloseable {
         override fun getHeight() = if (isSneaking) 1.5 else 1.8
         override fun getMainHand() = MainHand.RIGHT
     }.also(paper.server::addPlayer)
-    private fun loadSettings(withoutRelic: Boolean = false) = Files.createTempFile("pillory", ".yml").let { path ->
+    private fun loadSettings(withoutRelic: Boolean = false, standing: Boolean = false) = Files.createTempFile("pillory", ".yml").let { path ->
         try {
             val yaml = checkNotNull(javaClass.getResource("/modules/origin-pillory.yml")).readText()
+                .replace("stocks-skeleton: false", "stocks-skeleton: $standing")
+                .replace("winter-accessories: false", "winter-accessories: $standing")
             Files.writeString(path, if (withoutRelic) yaml.lineSequence()
                 .filterNot { it.startsWith("relic:") || it.startsWith("relic-name:") }.joinToString("\n") else yaml)
             PillorySettings(Config(path.parent, path.fileName.toString()), world)
@@ -1373,9 +1406,9 @@ private class PilloryFixture : AutoCloseable {
         game.onJoin(mockk<PlayerJoinEvent> { every { player } returns target })
         scheduler.tick(2)
     }
-    fun restart(withoutRelic: Boolean = false) {
+    fun restart(withoutRelic: Boolean = false, standing: Boolean = false) {
         game.close()
-        if (withoutRelic) settings = loadSettings(withoutRelic = true)
+        if (withoutRelic || standing) settings = loadSettings(withoutRelic, standing)
         game = createGame()
     }
     fun plain(text: Component) = PlainTextComponentSerializer.plainText().serialize(text)

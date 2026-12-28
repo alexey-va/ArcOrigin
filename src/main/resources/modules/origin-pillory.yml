@@ -9,6 +9,10 @@ manure: "-24.25,67,-1.25"
 # Permanent stage prop only. No account lookup or sentence is attached to this label.
 relic: "-24.38,67,-4.18"
 relic-name: "addscoren"
+# A removable target at the stocks anchor while the stage is empty. Never reserves a player bay.
+stocks-skeleton: false
+# A scarf on the fallen skeleton and a wool cap on the one in stocks.
+winter-accessories: false
 exit: "-22,67,1"
 yaw: -90
 
@@ -33,6 +37,11 @@ retort-prisoner:
   - "Вас бы в это дерьмо!"
   - "Вот выйду — попляшете!"
   - "Чтоб ты так завтракал!"
+retort-stocks-skeleton:
+  - "Я тут с прошлого года!"
+  - "Хоть нос бы почесали!"
+  - "У меня руки заняты!"
+  - "А ключ-то у кого?"
 retort-relic:
   - "Я сдох, а вы всё тут?!"
   - "Дайте сдохнуть тихо!"

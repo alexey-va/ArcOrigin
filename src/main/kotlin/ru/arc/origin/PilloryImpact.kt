@@ -39,12 +39,14 @@ internal class PilloryImpact(
     kind: PilloryKind?,
     private val retortLine: (Boolean, String?) -> String,
     private val audience: PacketDisplayAudienceGroup? = null,
+    upright: Boolean = false,
     private val hitLine: (PilloryThrow, String?) -> String,
 ) : AutoCloseable {
-    private val anchor = kind?.impactAnchor(feet) ?: relicImpactAnchor(feet)
+    private val anchor = if (upright) feet.clone().add(.0, 2.64, .0)
+        else kind?.impactAnchor(feet) ?: relicImpactAnchor(feet)
     private val skeleton = kind == null
     private val besideHead = kind == PilloryKind.STOCKS
-    private val reply = PilloryRetort(renderer, anchor, skeleton, audience = audience)
+    private val reply = PilloryRetort(renderer, anchor, skeleton, reclining = skeleton && !upright, audience = audience)
     private var lastReply: String? = null
     private var pending: Location? = null
     private var reading = 0

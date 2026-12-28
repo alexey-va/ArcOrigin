@@ -300,6 +300,80 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "the spare skeleton yields to the first prisoner and returns clean after the last, without old flights or speech" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val at = Location(paper.addSimpleWorld("square"), -27.0, 68.0, 5.5, -90f, 0f)
+                val hand = at.clone().add(5.0, .68, .0)
+                val head = at.clone().add(.39, 1.8, .0)
+                val mud = PilloryThrow.MANURE
+                val duration = OriginPilloryMotion(mud, hand.jobPoint(), head.jobPoint()).hitTick
+                val live = mutableSetOf<Int>()
+                val renderer = trackingPilloryRenderer(live)
+                val labels = mutableListOf<String>()
+                every { renderer.spawnText(any(), any()) } answers {
+                    (firstArg<Location>().y > at.y + 2.55) shouldBe true
+                    val line = PlainTextComponentSerializer.plainText().serialize(secondArg()).trim()
+                    labels.add(line)
+                    mockk<PacketTextDisplay>(relaxed = true).also { display ->
+                        every { display.remove() } answers { check(labels.remove(line)) }
+                    }
+                }
+                val visuals = OriginPilloryVisuals(renderer, renderer, { _, _ -> error("wrong speaker") }) { _, _ -> "Шмяк!" }
+                fun ticks(n: Int) = repeat(n) { visuals.tick { _, _ -> error("display changed a sentence") } }
+                fun throwMud() = visuals.throwAtRelic(mud, hand, head, inStocks = true)
+                visuals.stocksSkeletonVisible shouldBe false
+                visuals.stocksSkeleton(at, true) { "Руки заняты!" }
+                val clean = live.toSet()
+                clean.size shouldBe PilloryRelic.stocksBody(at).size + PilloryRelic.stocksFace(at, 0, emptyList(), true).size
+                ticks(220)
+                labels.isEmpty() shouldBe true
+                throwMud()
+                ticks(duration - 1)
+                labels.isEmpty() shouldBe true
+                ticks(1)
+                labels shouldBe listOf("Шмяк!")
+                ticks(26)
+                labels shouldBe listOf("Руки заняты!", "▼")
+                throwMud()
+                ticks(duration - 1)
+                val cage = at.clone().subtract(.0, .0, 9.0)
+                visuals.show(PilloryKind.CAGE, cage, pilloryPrisoner(cage))
+                visuals.stocksSkeletonVisible shouldBe false
+                (live intersect clean).isEmpty() shouldBe true
+                labels.isEmpty() shouldBe true
+                throwMud()
+                visuals.show(PilloryKind.STOCKS, at, pilloryPrisoner(at))
+                visuals.hide(PilloryKind.CAGE)
+                visuals.stocksSkeletonVisible shouldBe false
+                visuals.hide(PilloryKind.STOCKS)
+                visuals.stocksSkeletonVisible shouldBe true
+                ticks(duration + 32)
+                labels.isEmpty() shouldBe true
+                live.size shouldBe clean.size
+                throwMud()
+                ticks(duration + 25)
+                visuals.show(PilloryKind.SPIN, at, pilloryPrisoner(at))
+                visuals.hide(PilloryKind.SPIN, restoreProps = false)
+                live.isEmpty() shouldBe true
+                visuals.stocksSkeletonVisible shouldBe false
+                visuals.show(PilloryKind.STOCKS, at, pilloryPrisoner(at))
+                visuals.hide(PilloryKind.STOCKS)
+                ticks(10)
+                labels.isEmpty() shouldBe true
+                live.size shouldBe clean.size
+                visuals.show(PilloryKind.STOCKS, at, pilloryPrisoner(at))
+                every { renderer.spawnBlock(any(), any()) } throws IllegalStateException("prop unavailable")
+                visuals.hide(PilloryKind.STOCKS)
+                visuals.stocksSkeletonVisible shouldBe false
+                live.isEmpty() shouldBe true
+                repeat(2) { visuals.close() }
+                live.isEmpty() shouldBe true
+                visuals.stocksSkeletonVisible shouldBe false
+            }
+        }
+    }
+
     "only manure draws a delayed reply, and the skeleton never counts as a prisoner hit" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->

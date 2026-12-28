@@ -48,6 +48,7 @@ internal object OriginPilloryModule : PluginModule {
     private var game: OriginPillory? = null
 
     fun flightStatus() = game?.flightStatus() ?: "pillory=inactive"
+    fun usingStage(id: UUID) = game?.usingStage(id) == true
     fun mugInput(id: UUID) = game?.fair?.mugInput(id) == true
     fun takeAtPlate(player: Player, plate: Entity) = game?.fair?.takeAtPlate(player, plate) == true
 
@@ -109,6 +110,9 @@ internal class PillorySettings(source: Config, world: World) {
     val piles = PilloryThrow.entries.associateWith { point(source, it.name.lowercase(), world) }
     val relic = source.string("relic", "").takeIf { it.isNotBlank() }?.let { point(source, "relic", world) }
     val relicName = source.string("relic-name", "addscoren").also { require(NetworkPlayerName.parseOrNull(it) != null) }
+    val stocksSkeleton = source.bool("stocks-skeleton", false)
+    val winterAccessories = source.bool("winter-accessories", false)
+    val hasProps = relic != null || stocksSkeleton
     val exit = point(source, "exit", world).apply { yaw = Location.normalizeYaw(yaw + 180f) }
     private val openers = source.stringListOrNull("openers").orEmpty().distinct()
     private val hits = PilloryThrow.entries.associateWith { item ->
@@ -127,14 +131,16 @@ internal class PillorySettings(source: Config, world: World) {
 
     private val prisoners = replies(source, "retort-prisoner", "Я вам ещё покажу!")
     private val bones = replies(source, "retort-relic", "Я сдох, а вы всё тут?!")
+    private val bound = replies(source, "retort-stocks-skeleton", "Руки заняты!")
     val monologue = source.stringListOrNull("relic-monologue").orEmpty()
         .map { episode -> episode.split('|').map(String::trim) }
         .filter { lines -> lines.size in 1..6 && lines.all { it.length <= 23 && validPilloryText(it) } }
 
-    fun retort(skeleton: Boolean, previous: String?): String {
-        val lines = if (skeleton) bones else prisoners
-        return if (lines.size == 1) lines.first() else lines.filterNot { it == previous }.random()
-    }
+    private fun reply(lines: List<String>, previous: String?) =
+        if (lines.size == 1) lines.first() else lines.filterNot { it == previous }.random()
+
+    fun retort(skeleton: Boolean, previous: String?) = reply(if (skeleton) bones else prisoners, previous)
+    fun stocksRetort(previous: String?) = reply(bound, previous)
 
     init {
         require(feet.values.all { at ->

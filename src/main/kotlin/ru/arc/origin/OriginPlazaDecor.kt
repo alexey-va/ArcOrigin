@@ -7,9 +7,12 @@ import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Color
 import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.inventory.ItemStack
@@ -36,7 +39,11 @@ internal data class OriginPlazaProp(
     val scale: Float,
     val scaleX: Float,
     val repair: Boolean,
+    val scaleY: Float = scale,
+    val dailyGift: Boolean = false,
 ) {
+    val snow get() = item == "arc_frost:snow/bank" || item == "arc_frost:snow/drift"
+
     // The sign sits just outside the front of the repair model. Text and FIXED items
     // have opposite forward axes. TextDisplay positions the bottom of its two rows.
     fun signLocation(world: World?): Location {
@@ -51,6 +58,11 @@ internal data class OriginPlazaProp(
             val root = source.map<Any?>("plaza-decor", emptyMap())
             val winter = root["new-year"] as? Map<*, *>
             if (winter?.get("enabled") == true) {
+                val snow = winter["snow-banks"] as? List<*>
+                if (snow != null && snow.size <= 32) snow.forEachIndexed { index, row ->
+                    val bank = parse(row, repair = false)
+                    if (bank?.snow == true) add(bank) else warn("Ignoring invalid Origin snow bank #{}", index + 1)
+                }
                 val rows = winter["props"] as? List<*>
                 if (rows == null || rows.size > 64) warn("Origin plaza requires a list of at most 64 winter props")
                 else rows.forEachIndexed { index, row ->
@@ -77,42 +89,66 @@ internal data class OriginPlazaProp(
             val scale = number("scale")?.takeIf { it in 0.05..12.0 }?.toFloat() ?: return null
             val scaleX = if ("scale-x" !in row) scale else
                 number("scale-x")?.takeIf { !repair && it in 0.05..12.0 }?.toFloat() ?: return null
+            val scaleY = if ("scale-y" !in row) scale else
+                number("scale-y")?.takeIf { !repair && it in 0.05..12.0 }?.toFloat() ?: return null
             return OriginPlazaProp(
                 item, number("x") ?: return null, number("y") ?: return null, number("z") ?: return null,
-                number("yaw")?.takeIf { it in -360.0..360.0 }?.toFloat() ?: return null, scale, scaleX, repair,
+                number("yaw")?.takeIf { it in -360.0..360.0 }?.toFloat() ?: return null, scale, scaleX, repair, scaleY,
+                !repair && item == "arc_frost:presents" && row["daily-gift"] == true,
             )
         }
     }
 }
 
+internal fun winterModel(key: String) = ItemStack(Material.PAPER).apply {
+    check(editMeta { it.setItemModel(requireNotNull(NamespacedKey.fromString(key))) })
+}
+
 /** Only owns its handles on the shared prop renderer. Never edits the map or loads chunks. */
 internal class OriginPlazaDecor {
     private val handles = mutableListOf<PacketDisplay>()
-    val size get() = handles.size
+    private var santa: OriginSantaScene? = null
+    val size get() = handles.size + (santa?.size ?: 0)
 
     fun show(
         world: World,
         props: List<OriginPlazaProp>,
         renderer: () -> PaperPacketDisplays,
+        settings: OriginSantaSettings? = null,
         resolve: (String) -> ItemStack? = { CustomStack.getInstance(it)?.itemStack },
     ) {
         clear()
         if (world.name != GUILD_WORLD || props.isEmpty()) return
         try {
-            val items = props.map { it.item }.distinct().associateWith(resolve)
+            val items = props.distinctBy { it.item }.associate {
+                it.item to if (it.snow) winterModel(it.item) else resolve(it.item)
+            }
             val missing = items.filterValues { it == null }.keys
             if (missing.isNotEmpty()) warn("Origin plaza waiting for ItemsAdder models: {}", missing.joinToString())
             val displays = renderer()
+            if (settings != null && settings.actor in props && settings.presents in props &&
+                items[settings.presents.item] != null && items[settings.actor.item] != null
+            ) {
+                val scene = OriginSantaScene(world, settings, displays)
+                try {
+                    scene.open()
+                    santa = scene
+                } catch (failure: Exception) {
+                    scene.close()
+                    warn("Origin Santa scene unavailable, using static model: {}", failure.message ?: failure.javaClass.simpleName)
+                }
+            }
             for (prop in props) {
+                if (santa != null && prop == settings?.actor) continue
                 val stack = items[prop.item] ?: continue
                 val at = Location(world, prop.x, prop.y, prop.z)
                 displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-                    brightness = Display.Brightness(11, 15)
+                    if (!prop.snow) brightness = Display.Brightness(11, 15)
                     viewRange = 1f
                     // Use the full angle instead of quantized packet yaw at cable joints.
                     transformation = Transformation(Vector3f(), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),
-                        Vector3f(prop.scaleX, prop.scale, prop.scale), Quaternionf())
+                        Vector3f(prop.scaleX, prop.scaleY, prop.scale), Quaternionf())
                 }
                 if (prop.repair) {
                     val sign = Component.text(OriginPortalId.SURVIVAL.defaultLabel, NamedTextColor.WHITE)
@@ -133,7 +169,13 @@ internal class OriginPlazaDecor {
         }
     }
 
+    fun tick(tick: Int) = santa?.tick(tick)
+
+    fun leave(player: Player) = santa?.leave(player.uniqueId)
+
     fun clear() {
+        santa?.close()
+        santa = null
         handles.forEach(PacketDisplay::remove)
         handles.clear()
     }

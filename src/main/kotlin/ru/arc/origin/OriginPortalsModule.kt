@@ -8,7 +8,9 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.server.PluginDisableEvent
@@ -379,6 +381,9 @@ internal class OriginPortalsConfig private constructor(
 ) {
     val plazaProps = OriginPlazaProp.read(source, anchors.single { it.id == OriginPortalId.SURVIVAL })
 
+    val winterAtmosphere = OriginWinterAtmosphere.Settings.read(source)
+    val santa = OriginSantaSettings.read(source, plazaProps)
+
     fun persistFeet(id: OriginPortalId, location: Location) =
         persistFeet(id, location.x, location.y, location.z, location.yaw)
 
@@ -716,6 +721,7 @@ object OriginPortalsModule : PluginModule, Listener {
     private var config: OriginPortalsConfig? = null
     private var visuals: List<OriginPortalVisual> = emptyList()
     private val plaza = OriginPlazaDecor()
+    private val winter = OriginWinterAtmosphere()
     private var modelListener: Listener? = null
     internal val plazaDisplayCount get() = plaza.size
     private var task: ScheduledTask? = null
@@ -738,6 +744,7 @@ object OriginPortalsModule : PluginModule, Listener {
     override fun shutdown() {
         HandlerList.unregisterAll(this)
         clearPlaza()
+        winter.clear()
         task?.cancel()
         task = null
         transferTasks.close()
@@ -798,6 +805,8 @@ object OriginPortalsModule : PluginModule, Listener {
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
+        winter.leave(event.player)
+        plaza.leave(event.player)
         inside.remove(event.player.uniqueId)
         transfers.clearPlayer(event.player.uniqueId)
     }
@@ -839,13 +848,27 @@ object OriginPortalsModule : PluginModule, Listener {
     internal fun anchors(): List<OriginPortalAnchor> = config?.anchors.orEmpty()
 
     @EventHandler(priority = EventPriority.MONITOR)
+    fun onJoin(event: PlayerJoinEvent) = winter.update(event.player)
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onWorldChange(event: PlayerChangedWorldEvent) {
+        plaza.leave(event.player)
+        winter.update(event.player)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     fun onWorldLoad(event: WorldLoadEvent) {
-        if (event.world.name == GUILD_WORLD) showPlaza(event.world)
+        if (event.world.name != GUILD_WORLD) return
+        winter.start(config?.takeIf { it.enabled }?.winterAtmosphere, event.world)
+        showPlaza(event.world)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onWorldUnload(event: WorldUnloadEvent) {
-        if (event.world.name == GUILD_WORLD) plaza.clear()
+        if (event.world.name == GUILD_WORLD) {
+            winter.clear()
+            plaza.clear()
+        }
     }
 
     @EventHandler
@@ -876,11 +899,12 @@ object OriginPortalsModule : PluginModule, Listener {
 
     private fun showPlaza(world: World?) {
         if (world == null || modelListener == null) return
-        plaza.show(world, config?.plazaProps.orEmpty(), ArcOriginPlugin.instance::propDisplays)
+        plaza.show(world, config?.plazaProps.orEmpty(), ArcOriginPlugin.instance::propDisplays, config?.santa)
     }
 
     private fun apply() {
         clearPlaza()
+        winter.clear()
         task?.cancel()
         task = null
         visuals.forEach(OriginPortalVisual::remove)
@@ -890,11 +914,14 @@ object OriginPortalsModule : PluginModule, Listener {
         val next = OriginPortalsConfig.load(ArcOriginPlugin.instance.legacyDataPath, mergeDefaults = false)
         config = next
         if (!next.enabled) return
+        winter.start(next.winterAtmosphere, Bukkit.getWorld(GUILD_WORLD))
         if (Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) startPlaza()
         visuals = next.anchors.filter { it.enabled }.map { OriginPortalVisual(it, next) }
-        if (visuals.isEmpty()) return
+        if (visuals.isEmpty() && next.winterAtmosphere == null && next.santa == null) return
         val hasParticles = next.anchors.any { it.enabled && it.particlesEnabled }
         task = repeating(1.ticks, delay = 1.ticks) {
+            winter.tick(tick)
+            plaza.tick(tick)
             val viewers = if (hasParticles) originPortalViewers(Bukkit.getOnlinePlayers()) else emptyMap()
             visuals.forEach { it.tick(tick, viewers) }
             tick = if (tick == Int.MAX_VALUE) 0 else tick + 1
