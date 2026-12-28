@@ -4,6 +4,12 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.TranslatableComponent
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.Style
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import org.joml.Vector3f
@@ -95,8 +101,20 @@ class OriginSantaSceneTest : FreeSpec({
 
     "personal holo distinguishes collectors and the next reset" {
         val plain = PlainTextComponentSerializer.plainText()
-        plain.serialize(santaGiftLabel(false)) shouldBe "Подарок Санты\nПКМ · Забрать"
-        plain.serialize(santaGiftLabel(true)) shouldBe "Подарок получен\nЗавтра в 00:00 МСК"
+        val ready = santaGiftLabel(false)
+        val done = santaGiftLabel(true)
+        plain.serialize(ready) shouldBe "Подарок Санты\nПКМ · Забрать"
+        plain.serialize(done) shouldBe "Подарок получен\nЗавтра в 00:00 МСК"
+        val icon = ready.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>().single()
+        icon.key() shouldBe "arc.ui.control.rmb"
+        icon.fallback() shouldBe "ПКМ"
+        val glyph = icon.arguments().single().value() as TextComponent
+        glyph.content() shouldBe "\uE53C"
+        glyph.font() shouldBe Style.DEFAULT_FONT
+        glyph.color() shouldBe NamedTextColor.WHITE
+        glyph.decoration(TextDecoration.BOLD) shouldBe TextDecoration.State.FALSE
+        glyph.decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
+        done.iterable(ComponentIteratorType.DEPTH_FIRST).none { it is TranslatableComponent } shouldBe true
     }
 
     "the stage survives a server save, rejects ambiguous gifts and leaves ordinary props alone" {
