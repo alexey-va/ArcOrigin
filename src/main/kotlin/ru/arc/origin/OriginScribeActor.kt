@@ -86,6 +86,7 @@ internal class OriginScribeBody(
     private val uuid: UUID, val resident: Boolean,
 ) : Listener, AutoCloseable {
     private val hidden = mutableSetOf<Player>()
+    private val repairClicks = mutableMapOf<UUID, Int>()
     private val artisan = Artisan.byId(npcId)
     private var audience: PacketDisplayAudienceGroup? = null
     fun group() = audience ?: displays.createAudienceGroup { it in hidden && tracking?.admitted(it) != false }.also { audience = it }
@@ -295,6 +296,7 @@ internal class OriginScribeBody(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         hidden.remove(event.player)
+        repairClicks.remove(event.player.uniqueId)
         tracking?.forget(event.player)
     }
 
@@ -347,6 +349,11 @@ internal class OriginScribeBody(
         if (event.callEvent() && citizen() === npc && npc.entity === entity &&
             (target === hit || (target == null && npcId !in active && player.canSee(entity)))) {
             if (artisan == Artisan.DORAN && hand == CommandTrait.Hand.RIGHT) {
+                // Match the native forge listener's two-tick limit only after Citizens accepts the click.
+                val tick = Bukkit.getCurrentTick()
+                val previous = repairClicks[player.uniqueId]
+                if (previous != null && tick - previous in 0..1) return
+                repairClicks[player.uniqueId] = tick
                 // Citizens received the click above. Denizen listens for a Bukkit click on the real
                 // NPC, which this Interaction replaces. Use the same task without firing a second click.
                 openDoranRepair(player, npc)

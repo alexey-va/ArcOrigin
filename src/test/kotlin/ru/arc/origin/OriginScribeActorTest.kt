@@ -145,7 +145,7 @@ class OriginScribeActorTest {
     }
 
     @Test
-    fun `one accepted click on the working model reaches Doran repair even when the work pose closes`() {
+    fun `Doran accepts a new repair click after two ticks and cancellation does not consume it`() {
         mockkStatic(::openDoranRepair)
         try {
             every { openDoranRepair(any(), any()) } just Runs
@@ -243,7 +243,7 @@ class OriginScribeActorTest {
                                 @EventHandler fun talk(event: NPCRightClickEvent) {
                                     assertSame(npc, event.npc)
                                     actor.close()
-                                    if (++count == 2) event.isCancelled = true
+                                    if (++count == 4) event.isCancelled = true
                                 }
                             }, plugin)
                             for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
@@ -254,10 +254,16 @@ class OriginScribeActorTest {
                                     verify(exactly = 1) { openDoranRepair(nearby, npc) }
                                     paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
                                     verify(exactly = 1) { openDoranRepair(nearby, npc) }
+                                    paper.performTicks(1)
+                                    paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
+                                    verify(exactly = 1) { openDoranRepair(nearby, npc) }
+                                    paper.performTicks(1)
+                                    paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
+                                    verify(exactly = 1) { openDoranRepair(nearby, npc) }
                                     assertTrue(actor.start())
                                 }
                             }
-                            assertEquals(3, count)
+                            assertEquals(5, count)
                             verify(exactly = 2) { openDoranRepair(nearby, npc) }
                             verify(exactly = 0) { npc.getTraitNullable(CommandTrait::class.java) }
                             return@scene

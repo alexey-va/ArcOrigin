@@ -26,6 +26,40 @@ class ForgeVisitsTest : StringSpec({
         visits.active(6_700) { _, _ -> true } shouldBe emptySet()
     }
 
+    "a second conversation stops the return walk and delays it again including Savva at the supply" {
+        val forge = OriginScenePlan.load(Files.createTempDirectory("forge-walk")).scene("forge")
+        val viewer = UUID(1, 2)
+        for ((actor, name) in listOf(351 to "ore-inspection", 355 to "blade-practice", 358 to "hammer-rhythm")) {
+            val cycle = forge.cycles.single { it.id == name }
+            val visits = ForgeVisits()
+            var starts = 0
+            fun tick(now: Long, open: Boolean, moving: Boolean = false) {
+                val talking = visits.active(now) { _, _ -> open }
+                visits.resume(talking, { moving }) { id, job ->
+                    id shouldBe actor
+                    job shouldBe cycle
+                    starts++
+                    true
+                }
+            }
+            visits.begin(viewer, actor, 0) shouldBe false
+            visits.interrupted(cycle)
+            tick(4_000, true)
+            starts shouldBe 0
+            tick(5_000, false)
+            tick(6_000, false, moving = true)
+            starts shouldBe 1
+            visits.begin(viewer, actor, 6_200) shouldBe true
+            tick(10_000, true)
+            starts shouldBe 1
+            tick(11_000, false)
+            tick(12_000, false)
+            tick(13_000, false)
+            starts shouldBe 2
+            visits.begin(viewer, actor, 14_000) shouldBe false
+        }
+    }
+
     "the paper hammer stays stowed and a conversation cancels a blow before contact" {
         MockBukkitTestRuntime.open().use { runtime ->
             val actor = runtime.addPlayer("Doran")

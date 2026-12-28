@@ -234,7 +234,6 @@ private class OriginSceneService(
     private val coordinator = OriginSceneCoordinator()
     private val savva = OriginSavvaSeat(plan)
     private val visits = ForgeVisits()
-    private val returnAfterVisit = mutableMapOf<Int, OriginSceneCycle>()
     private val routeController = CitizensNpcRouteController(::logRouteEvent, NpcRouteObstacleSource(::originFurnitureObstacleCells))
     private val active = mutableMapOf<UUID, ActiveOriginSceneCycle>()
     private val speech = mutableMapOf<Int, OriginSceneSpeech>()
@@ -247,13 +246,18 @@ private class OriginSceneService(
     fun protectsCrop(world: String, actorId: Int, material: Material): Boolean =
         cropProtection.protects(world, actorId, material)
 
+    private fun forgeSpeaker(actor: NPC): Boolean {
+        if (actor.id == OriginSavvaSeat.ID) return actor.uniqueId == OriginSavvaSeat.UUID_SAVVA
+        val role = Artisan.byId(actor.id) ?: return false
+        return role.uuid == actor.uniqueId && (role == Artisan.EDGAR || role == Artisan.DORAN ||
+            role == Artisan.BRAN || role == Artisan.MILA)
+    }
+
     fun talk(actor: NPC, viewer: UUID) {
-        val role = Artisan.byId(actor.id) ?: return
-        if (role.uuid != actor.uniqueId || !actor.isSpawned || actor.entity.world.name != plan.world) return
-        if (role != Artisan.EDGAR && role != Artisan.DORAN && role != Artisan.BRAN && role != Artisan.MILA) return
-        visits.begin(viewer, actor.id, System.currentTimeMillis())
+        if (!forgeSpeaker(actor) || !actor.isSpawned || actor.entity.world.name != plan.world) return
+        if (visits.begin(viewer, actor.id, System.currentTimeMillis())) routeController.abandon(actor)
         val cycle = active.values.firstOrNull { it.scene.id == "forge" && actor.id in it.cycle.actorIds }?.cycle ?: return
-        for (id in cycle.actorIds) if (Artisan.byId(id) != null) returnAfterVisit[id] = cycle
+        visits.interrupted(cycle)
     }
 
     fun dozorInteracted(actor: NPC): Boolean {
@@ -402,7 +406,6 @@ private class OriginSceneService(
             .toList()
             .forEach { interruptCycle(it, "player-proximity") }
         val now = System.currentTimeMillis()
-        savva.reconcile(world, ::npc) { actor, scene -> !coordinator.isBusy(actor.id) && available(actor, scene) }
         val talking = visits.active(now) { viewer, id ->
             val player = Bukkit.getPlayer(viewer) ?: return@active false
             val actor = npc(id)?.takeIf(NPC::isSpawned)?.entity ?: return@active false
@@ -412,7 +415,12 @@ private class OriginSceneService(
                     it != InventoryType.CRAFTING && it != InventoryType.CREATIVE
                 })
         }
-        if (returnAfterVisit.isNotEmpty()) resumeForge(world, talking)
+        visits.resume(talking, { id -> npc(id)?.let(routeController::isNavigating) == true }) { id, cycle ->
+            resumeForge(world, id, cycle)
+        }
+        savva.reconcile(world, ::npc) { actor, scene ->
+            actor.id !in talking && !coordinator.isBusy(actor.id) && available(actor, scene)
+        }
         dozor.observe(world.players, now)
         active.values.filter { it.visit != null && it.execution.phase == OriginSceneExecutionPhase.RUNNING }
             .toList().forEach { running ->
@@ -461,18 +469,14 @@ private class OriginSceneService(
     }
 
     /** KEEP_CURRENT_POSITION leaves the speaker within reach. Walk back only after the last visitor leaves. */
-    private fun resumeForge(world: World, talking: Set<Int>) {
+    private fun resumeForge(world: World, id: Int, cycle: OriginSceneCycle): Boolean {
         val scene = plan.scene("forge")
-        for ((id, cycle) in returnAfterVisit.toMap()) {
-            if (id in talking) continue
-            returnAfterVisit.remove(id)
-            val actor = npc(id) ?: continue
-            if (actor.uniqueId != Artisan.byId(id)?.uuid || coordinator.isBusy(id) || !available(actor, scene)) continue
-            val home = scene.actors.getValue(id).home.inWorld(world)
-            if (actor.entity.location.distanceSquared(home) <= .36) continue
-            val profile = selectOriginSceneHomeProfile(scene.routeProfiles, cycle, id, home) ?: continue
-            routeController.navigate(actor, home, profile, faceOnArrival = true)
-        }
+        val actor = npc(id) ?: return false
+        if (!forgeSpeaker(actor) || coordinator.isBusy(id) || !available(actor, scene)) return false
+        val home = scene.actors.getValue(id).home.inWorld(world)
+        if (actor.entity.location.distanceSquared(home) <= .36) return false
+        val profile = selectOriginSceneHomeProfile(scene.routeProfiles, cycle, id, home) ?: return false
+        return routeController.navigate(actor, home, profile, faceOnArrival = true)
     }
 
     private fun launch(scene: OriginSceneDefinition, cycle: OriginSceneCycle, lease: OriginSceneLease, manual: Boolean,

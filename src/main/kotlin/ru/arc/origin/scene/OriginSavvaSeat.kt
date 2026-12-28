@@ -93,9 +93,9 @@ internal class OriginSavvaSeat(
         props.removeDisplay(STUMP)
     }
 
-    private companion object {
+    companion object {
         const val ID = 351
         val UUID_SAVVA: UUID = UUID.fromString("219b2763-4beb-4999-bef0-76f1a229b918")
-        const val STUMP = "savva-stump"
+        private const val STUMP = "savva-stump"
     }
 }
