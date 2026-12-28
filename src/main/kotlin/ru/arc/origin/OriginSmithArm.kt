@@ -56,8 +56,12 @@ internal data class SmithStance(
 internal fun smithRotation(yaw: Double, pitch: Double, tilt: Double) =
     Quaterniond().rotationY(yaw).rotateZ(tilt).rotateX(pitch).rotateZ(-tilt)
 
-internal class SmithHammer(private val grip: JobPoint, yaw: Double, pitch: Double, tilt: Double) {
-    private val rotation = smithRotation(yaw, pitch, tilt)
+internal class SmithHammer private constructor(private val grip: JobPoint, private val rotation: Quaterniond) {
+    constructor(grip: JobPoint, yaw: Double, pitch: Double, tilt: Double) :
+        this(grip, smithRotation(yaw, pitch, tilt))
+
+    fun rakedHandle(rake: Double) = SmithHammer(grip, Quaterniond(rotation).rotateX(-rake))
+
     private val sum = atan2(rotation.x, rotation.w)
     private val difference = atan2(rotation.z, rotation.y)
     private val turn = 2 * atan2(hypot(rotation.y, rotation.z), hypot(rotation.w, rotation.x))

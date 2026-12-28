@@ -24,6 +24,21 @@ class OriginSmithSequenceTest : StringSpec({
     fun ArtisanFrame.face() = part("hammer-face").surface(-.5)
     fun ArtisanFrame.metal(edge: Boolean) = if (edge) part("strap").surface(.5, .5) else part("rivet").surface(.5)
 
+    "the high clasp stays in sight at contact and while the iron yields" {
+        for (station in stations) {
+            val id = if (station.bench == hammer) 358 else 349
+            for (cue in station.cues) for (tick in listOf(cue.tick, cue.tick + 2)) {
+                val frame = station.frame(tick)
+                val body = scribeActorFrame(id, frame.pose).associateBy { it.key }
+                val fist = body.getValue("right-hand").at
+                val head = body.getValue("head").at
+                check(fist.y < head.y - .26 && body.getValue("right-forearm").at.y < head.y - .27)
+                val face = frame.part("hammer-face")
+                check(abs(face.surface(-.5, .5).y - face.surface(-.5, -.5).y) < 1e-6)
+            }
+        }
+    }
+
     "each ring comes from the actual striking face and the same face follows the metal through compression" {
         for (station in stations) {
             station.cues.map { it.tick } shouldBe listOf(64, 86, 112, 130)

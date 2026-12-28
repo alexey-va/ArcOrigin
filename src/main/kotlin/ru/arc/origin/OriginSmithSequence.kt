@@ -57,7 +57,12 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
     private val reach = hypot(bench.x - stand.x, bench.z - stand.z)
     private val step = (reach - 1.105).coerceIn(.0, .72)
     // At Edgar's closer stance the handle passes beside his cheek on the way down.
-    private val gripYaw = direction + .33 + ((1.105 - reach) * 2).coerceIn(.0, .20)
+    private val gripYaw = direction + .740 + ((1.105 - reach) * 1.4).coerceIn(.0, .14)
+    // The clasp stands high above the anvil. Seat the shaft at an angle in
+    // the head so the knuckles stay low and the striking face stays level.
+    private val rake = .30
+    private val rise = .467 * sin(rake) + .052
+    private val run = .467 * cos(rake)
     private val work = SmithPlane(bench, direction)
     private val seated = SmithPlane(work.point(.182, .110, -.498), direction - PI / 2)
     override val cues = listOf(64, 86, 112, 130).mapIndexed { index, tick ->
@@ -69,7 +74,7 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
 
     private val blows = listOf(
         ForgeBlow(46, 56, 64, 1.0), ForgeBlow(66, 78, 86, .84),
-        ForgeBlow(88, 104, 112, .70), ForgeBlow(114, 124, 130, .47),
+        ForgeBlow(88, 104, 112, .70), ForgeBlow(114, 122, 130, .47),
     )
 
     override fun frame(tick: Int): ArtisanFrame {
@@ -83,9 +88,9 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
         val belt = SmithPlane(feet, direction)
         val working = hold(14, 44, 136, 158)
         val examine = hold(138, 152, 162, 178)
-        val lean = .198 * working - .282 * load + .055 * examine
+        val lean = .15 * working - .282 * load + .055 * examine
         val body = ScribePose(feet, -Math.toDegrees(direction) + 20 * load - 9 * examine, bench,
-            lean = lean, crouch = .096 * working - .073 * load,
+            lean = lean, crouch = (.048 * working - .073 * load).coerceAtLeast(.0),
             stride = (step * 2.45).coerceAtMost(1.38) * sin(PI * approach))
         val leftDraw = hold(18, 30, 178, 190)
         val leftTurn = hold(30, 48, 160, 178)
@@ -98,15 +103,17 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
         val stock = SmithClasp(SmithPlane(left, seated.yaw + 1.24 * (1 - leftTurn) - .17 * examine, tip), t)
 
         // At zero lift the centre of the polished striking face coincides with the changing metal surface.
-        val aim = gripYaw + .242 * smithEase(t, 91, 104)
-        val wrist = smithHammerGrip(SmithPlane(stock.target, aim).point(.0, .162, -.467), feet, direction, lift, drive)
+        val aim = gripYaw + .083 * smithEase(t, 91, 104)
+        val target = SmithPlane(stock.target, aim).point(.0, .162 - rise, -run)
+        val wrist = smithHammerGrip(target, feet, direction, lift, drive)
+            .offset(.0, .030 * lift - .087 * drive * (1 - lift), .0)
         val rightDraw = hold(28, 40, 154, 166)
         val rightTurn = hold(40, 56, 136, 154)
         val rightBelt = belt.point(-.398, .93 + .268 * rightDraw, -.087 + .652 * rightDraw)
         val right = scribeRestHand(body, true).blend(rightBelt, hold(20, 28, 166, 176))
             .blend(wrist, rightTurn, .127)
-        val angle = blows.sumOf { it.angle(t) } + .40 * hold(132, 138, 142, 152)
-        val tool = SmithHammer(right, aim - .68 * (aim - direction) * lift - (1.23 + aim - direction) * (1 - rightTurn),
+        val angle = .86 * blows.sumOf { it.angle(t) } + .137 * drive + .40 * hold(132, 138, 142, 152)
+        val tool = SmithHammer(right, aim + .40 * drive - .68 * (aim - direction) * lift - (1.23 + aim - direction) * (1 - rightTurn),
             -angle * rightTurn - .37 * sin(PI * rightTurn), (.77 - .48 * lift) * rightTurn)
         // Lead the hand as it comes out of the belt.
         val drawPoint = SmithPlane(left, direction).point(-.125, .12, .48)
@@ -153,15 +160,17 @@ internal class OriginSmithSequence(val stand: JobPoint, val bench: JobPoint) : A
 
     private fun MutableList<JobPart>.hammer(tool: SmithHammer, draw: Double) {
         val edge = -.087 + .652 * draw
-        fun part(key: String, mat: Material, y: Double, z: Double, w: Double, h: Double, d: Double) {
+        fun part(key: String, mat: Material, y: Double, z: Double, w: Double, h: Double, d: Double,
+                 axis: SmithHammer = tool) {
             val depth = minOf(d, edge - z + d / 2)
-            if (depth > .001) add(tool.box(key, mat, y, z + (depth - d) / 2, w, h, depth))
+            if (depth > .001) add(axis.box(key, mat, y, z + (depth - d) / 2, w, h, depth))
         }
-        part("hammer-grip", Material.DARK_OAK_PLANKS, .0, .0, .089, .089, .174)
-        part("shaft", Material.SPRUCE_PLANKS, .0, .241, .068, .068, .373)
-        part("hammer-collar", Material.CUT_COPPER, .0, .350, .102, .104, .064)
-        part("hammer-head", Material.POLISHED_DEEPSLATE, .0, .467, .171, .244, .184)
-        part("hammer-cap", Material.IRON_BLOCK, .135, .467, .141, .033, .143)
-        part("hammer-face", Material.IRON_BLOCK, -.141, .467, .166, .042, .177)
+        val handle = tool.rakedHandle(rake)
+        part("hammer-grip", Material.DARK_OAK_PLANKS, .0, .0, .089, .089, .174, handle)
+        part("shaft", Material.SPRUCE_PLANKS, .0, .241, .068, .068, .373, handle)
+        part("hammer-collar", Material.CUT_COPPER, .0, .350, .102, .104, .064, handle)
+        part("hammer-head", Material.POLISHED_DEEPSLATE, rise, run, .171, .244, .184)
+        part("hammer-cap", Material.IRON_BLOCK, rise + .135, run, .141, .033, .143)
+        part("hammer-face", Material.IRON_BLOCK, rise - .141, run, .166, .042, .177)
     }
 }
