@@ -32,11 +32,26 @@ sends up to `flakes` snow particles per five ticks under open sky. Setting
 `flakes` to zero keeps the lighting. Leaving Spawn restores the player's
 clock. This does not change the world clock, weather or biomes.
 
+Façade lighting has its own switch, `plaza-decor.facade-lighting.enabled`.
+Each entry under `groups` is a building name and a list of integer
+`[x, y, z, level]` rows. The list is limited to 256 unique positions across
+the plaza. Use levels 1–15. The lights use the public winter clock while it
+is fixed, then follow world time from 12000 inclusive to 23500 exclusive.
+An individual player's custom clock cannot change the light for other viewers.
+
+Only loaded chunks in `rc_origin_spawn` receive invisible `LIGHT` blocks.
+The controller borrows ordinary air, journals its positions and levels in
+chunk data and releases unchanged dry lights at dawn, on a normal saving
+unload or at shutdown. A later load reconciles any interrupted changes.
+Existing light sources, water and construction are left alone. To retire
+the feature, disable it and load its chunks on a build that supports the
+journal before reverting to an older version.
+
 `new-biomes-repair` has its own `enabled` switch and a single placement.
 Its caption fits the repair screen model. It is shown only while the
 `survival` entrance is disabled and the screen is beside its anchor.
 Reopening the portal removes both the screen and caption on reload.
-The module leaves the world blocks and portal routes intact.
+This screen and the seasonal displays leave the portal routes intact.
 
 ## Build and verification
 

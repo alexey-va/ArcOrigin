@@ -15,6 +15,8 @@ import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.event.server.PluginEnableEvent
+import org.bukkit.event.world.ChunkLoadEvent
+import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.event.world.WorldUnloadEvent
 import org.bukkit.entity.Player
@@ -347,6 +349,7 @@ internal class OriginPortalsConfig private constructor(
     val plazaProps = OriginPlazaProp.read(source, anchors.single { it.id == OriginPortalId.SURVIVAL })
 
     val winterAtmosphere = OriginWinterAtmosphere.Settings.read(source)
+    val facadeLights = OriginFacadeLights.read(source)
     val santa = OriginSantaSettings.read(source, plazaProps)
 
     fun persistFeet(id: OriginPortalId, location: Location) =
@@ -685,6 +688,7 @@ object OriginPortalsModule : PluginModule, Listener {
     private var visuals: List<OriginPortalVisual> = emptyList()
     private val plaza = OriginPlazaDecor()
     private val winter = OriginWinterAtmosphere()
+    private val facades = OriginFacadeLights()
     private var modelListener: Listener? = null
     internal val plazaDisplayCount get() = plaza.size
     private var task: ScheduledTask? = null
@@ -707,6 +711,7 @@ object OriginPortalsModule : PluginModule, Listener {
         HandlerList.unregisterAll(this)
         clearPlaza()
         winter.clear()
+        facades.clear()
         task?.cancel()
         task = null
         lifecycleTasks.close()
@@ -797,13 +802,28 @@ object OriginPortalsModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onWorldLoad(event: WorldLoadEvent) {
         if (event.world.name != GUILD_WORLD) return
+        startFacades(event.world)
         winter.start(config?.takeIf { it.enabled }?.winterAtmosphere, event.world)
         showPlaza(event.world)
+    }
+
+    @EventHandler
+    fun onChunkLoad(event: ChunkLoadEvent) = facades.loaded(event.chunk)
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onChunkUnload(event: ChunkUnloadEvent) {
+        if (event.isSaveChunk) facades.unloading(event.chunk)
+    }
+
+    private fun startFacades(world: World?) {
+        val active = config?.takeIf { it.enabled }
+        facades.start(world, active?.facadeLights.orEmpty(), active?.winterAtmosphere?.time)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onWorldUnload(event: WorldUnloadEvent) {
         if (event.world.name == GUILD_WORLD) {
+            facades.clear()
             winter.clear()
             plaza.clear()
         }
@@ -851,13 +871,15 @@ object OriginPortalsModule : PluginModule, Listener {
         tick = 0
         val next = OriginPortalsConfig.load(ArcOriginPlugin.instance.legacyDataPath, mergeDefaults = false)
         config = next
+        startFacades(Bukkit.getWorld(GUILD_WORLD))
         if (!next.enabled) return
         winter.start(next.winterAtmosphere, Bukkit.getWorld(GUILD_WORLD))
         if (Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) startPlaza()
         visuals = next.anchors.filter { it.enabled }.map { OriginPortalVisual(it, next) }
-        if (visuals.isEmpty() && next.winterAtmosphere == null && next.santa == null) return
+        if (visuals.isEmpty() && next.winterAtmosphere == null && next.santa == null && next.facadeLights.isEmpty()) return
         val hasParticles = next.anchors.any { it.enabled && it.particlesEnabled }
         task = repeating(1.ticks, delay = 1.ticks) {
+            facades.tick(tick)
             winter.tick(tick)
             plaza.tick(tick)
             val viewers = if (hasParticles) originPortalViewers(Bukkit.getOnlinePlayers()) else emptyMap()

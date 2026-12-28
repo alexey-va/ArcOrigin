@@ -144,7 +144,8 @@ internal class OriginPlazaDecor {
                 val at = Location(world, prop.x, prop.y, prop.z)
                 displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-                    if (!prop.snow) brightness = Display.Brightness(11, 15)
+                    if (!prop.snow) brightness =
+                        if (santa != null && prop.dailyGift) SANTA_LIGHT else Display.Brightness(11, 15)
                     viewRange = 1f
                     // Use the full angle instead of quantized packet yaw at cable joints.
                     transformation = Transformation(Vector3f(), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),

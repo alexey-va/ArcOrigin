@@ -28,6 +28,8 @@ import ru.arc.paper.scene.SpatialInputProfile
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
+internal val SANTA_LIGHT = Display.Brightness(14, 15)
+
 /** One public gesture. An actual gift can interrupt the wave, starting at its current pose. */
 internal class OriginSantaMotion {
     private var start = 0L
@@ -101,7 +103,7 @@ internal class OriginSantaScene(
             val model = displays.spawnItem(at, item)
             handles[part] = model
             model.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-            model.brightness = Display.Brightness(11, 15)
+            model.brightness = SANTA_LIGHT
             model.viewRange = 1f
             model.pauseWhenNotObserved = false
             model.interpolationDuration = 2
@@ -116,10 +118,11 @@ internal class OriginSantaScene(
             label.brightness = ORIGIN_TEXT_LIGHT
             label.lineWidth = 240
             label.isShadowed = true
-            label.backgroundColor = Color.fromARGB(112, 16, 24, 25)
+            label.backgroundColor = Color.fromARGB(164, 12, 24, 25)
             label.pauseWhenNotObserved = false
             label.viewRange = .35f
-            label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(.82f), Quaternionf())
+            // Lift only the lettering above the fir's lowest gold string. Keep the hit box and sparkle on the bow.
+            label.transformation = Transformation(Vector3f(0f, .29f, 0f), Quaternionf(), Vector3f(.98f), Quaternionf())
         }
         // The stage owns attacks and throws. Only an uncancelled main-hand use should claim an item.
         inputs = OriginJobControls(ArcOriginPlugin.instance, displays, SpatialInputProfile.ENTITY_RIGHT, ::activate)
