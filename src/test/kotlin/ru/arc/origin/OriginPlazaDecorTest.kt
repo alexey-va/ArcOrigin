@@ -66,6 +66,34 @@ class OriginPlazaDecorTest : FreeSpec({
         verify(exactly = 0) { owner.spawnText(any(), any()) }
     }
 
+    "firs have a 36 block range and a box from trunk to star without moving the model" {
+        val owner = mockk<PaperPacketDisplays>()
+        val world = mockk<World> { every { name } returns GUILD_WORLD }
+        val tree = mockk<PacketItemDisplay>(relaxed = true)
+        val parcel = mockk<PacketItemDisplay>(relaxed = true)
+        val stack = mockk<ItemStack>()
+        val fir = OriginPlazaProp("arc_frost:fir_tree", -4.05, 72.0, 9.55, -20f, 2.75f, 2.75f, false, 4f)
+        val gift = fir.copy(item = "arc_frost:presents", x = -3.01)
+        every { owner.spawnItem(match { it.x == fir.x && it.y == 69.875 && it.z == fir.z }, stack) } returns tree
+        every { owner.spawnItem(match { it.x == gift.x && it.y == gift.y && it.z == gift.z }, stack) } returns parcel
+
+        val decor = OriginPlazaDecor()
+        decor.show(world, listOf(fir, gift), { owner }) { stack }
+        decor.size shouldBe 2
+        verify {
+            tree.viewRange = 0.5625f
+            tree.displayWidth = 5.5f
+            tree.displayHeight = 8.25f
+            tree.transformation = match {
+                it.translation == Vector3f(0f, 2.125f, 0f) && it.scale == Vector3f(2.75f, 4f, 2.75f)
+            }
+            parcel.viewRange = 1f
+            parcel.transformation = match { it.translation == Vector3f() }
+        }
+        verify(exactly = 0) { parcel.displayWidth = any() }
+        verify(exactly = 0) { parcel.displayHeight = any() }
+    }
+
     "rebuild removes only owned models and puts a bright caption on the repair panel" {
         val owner = mockk<PaperPacketDisplays>()
         val decor = OriginPlazaDecor()

@@ -139,7 +139,11 @@ internal class OriginPlazaDecor {
             for (prop in props) {
                 if (santa != null && prop == settings?.actor) continue
                 val stack = items[prop.item] ?: continue
-                val at = Location(world, prop.x, prop.y, prop.z)
+                val fir = !prop.repair && prop.item == "arc_frost:fir_tree"
+                // The FIXED pine spans y=0..32 around an 8-pixel pivot. Native display
+                // bounds start at the entity's feet, so offset the mesh back into place.
+                val lift = if (fir) prop.scaleY * 0.5f + 0.125f else 0f
+                val at = Location(world, prop.x, prop.y - lift, prop.z)
                 displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                     brightness = when {
@@ -147,9 +151,15 @@ internal class OriginPlazaDecor {
                         santa != null && prop.dailyGift -> SANTA_LIGHT
                         else -> Display.Brightness(11, 15)
                     }
-                    viewRange = 1f
+                    if (fir) {
+                        viewRange = 36f / 64f
+                        displayWidth = 2f * maxOf(prop.scaleX, prop.scale)
+                        displayHeight = 2f * prop.scaleY + 0.25f
+                    } else {
+                        viewRange = 1f
+                    }
                     // Use the full angle instead of quantized packet yaw at cable joints.
-                    transformation = Transformation(Vector3f(), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),
+                    transformation = Transformation(Vector3f(0f, lift, 0f), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),
                         Vector3f(prop.scaleX, prop.scaleY, prop.scale), Quaternionf())
                 }
                 if (prop.repair) {

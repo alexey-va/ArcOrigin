@@ -21,6 +21,10 @@ foot on the ground. The module accepts up to 192 props. The path lantern,
 wreath, stockings, bells and candy cane use native PAPER item models under
 `arc_frost`. Other placements continue to use their ItemsAdder item IDs.
 
+Fir trees have a 36-block tracking radius and native client culling bounds.
+Their FIXED origin stays unchanged. Keep new meshes within a one-block
+horizontal radius around the pivot and model Y 0–32 before scaling.
+
 Enable `new-year.santa.enabled` with one `arc_frost:ded_moroz` placement
 (the existing item ID for Santa) and one nearby `arc_frost:presents` marked
 `daily-gift: true`. The animated model greets visible visitors. Right-clicking
