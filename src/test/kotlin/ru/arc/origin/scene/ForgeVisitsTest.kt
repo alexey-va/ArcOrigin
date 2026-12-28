@@ -90,8 +90,8 @@ class ForgeVisitsTest : StringSpec({
                 if (step is OriginSceneStep.Swing && step.actorId in setOf(349, 358) &&
                     tools[step.actorId] == "MACE" && (step.feedbackSurface == "master-work-surface" ||
                         step.feedbackAnchor == "hammer-anvil")) {
-                    step.contactTicks shouldBe 6L
-                    (step.periodTicks >= step.contactTicks * 2) shouldBe true
+                    step.contactTicks shouldBe 12L
+                    (step.periodTicks - step.contactTicks >= 6L) shouldBe true
                 }
             }
         }

@@ -58,7 +58,7 @@ internal class OriginScribeFollow(private val id: Int) {
 
     fun swing(at: Long, target: JobPoint? = null) {
         pause()
-        contact = at.coerceIn(2L, 6L).toInt()
+        contact = at.coerceIn(2L, if (target == null) 6L else 12L).toInt()
         strikeAt = target
         elapsed = 0
     }
@@ -110,9 +110,18 @@ internal class OriginScribeFollow(private val id: Int) {
         if (contact != 0) {
             elapsed += OriginArtisan.FRAME
             // A three-tick smithing beat falls between two samples. Keep one actual impact frame.
-            val beat = if (strikeAt != null && main?.type == Material.MACE)
+            val smith = strikeAt != null && main?.type == Material.MACE
+            val beat = if (smith)
                 Math.ceilDiv(contact, OriginArtisan.FRAME) * OriginArtisan.FRAME else contact
-            stroke = (elapsed / (2.0 * beat)).coerceAtMost(1.0)
+            stroke = if (smith && beat >= 4) {
+                // Place the crest on a sampled frame. Leave six ticks for recoil even on a long stroke.
+                val crest = beat / 4 * 2
+                when {
+                    elapsed <= crest -> .25 * elapsed / crest
+                    elapsed <= beat -> .25 + .25 * (elapsed - crest) / (beat - crest)
+                    else -> (.5 + .5 * (elapsed - beat) / minOf(beat, 6)).coerceAtMost(1.0)
+                }
+            } else (elapsed / (2.0 * beat)).coerceAtMost(1.0)
             if (stroke == 1.0) {
                 stroke = .0
                 contact = 0

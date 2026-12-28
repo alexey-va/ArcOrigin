@@ -39,11 +39,21 @@ private data class ForgeAxis(val at: JobPoint, val yaw: Double, val pitch: Doubl
         JobPart(key, point(x, y, z), mat, w, h, d, yaw, pitch = pitch)
 }
 
-private data class ForgeBlow(val start: Int, val peak: Int, val tick: Int, val strength: Double) {
-    fun lift(t: Int) = (.70 + .30 * strength) * when {
+internal data class ForgeBlow(val start: Int, val peak: Int, val tick: Int, val strength: Double) {
+    private val height = .70 + .30 * strength
+    fun lift(t: Int) = height * when {
         t <= peak -> easeForge(t, start, peak)
         t < tick -> cos(.5 * PI * (t - peak) / (tick - peak))
         else -> .0
+    }
+
+    fun drive(t: Int) = if (t <= peak || t >= tick) .0 else sin(PI * (t - peak) / (tick - peak))
+
+    // The wrist follows an arc. Turn the head at a steadier rate so it does not whip
+    // through the last quarter turn when the elbow extends.
+    fun angle(t: Int): Double {
+        val n = if (t <= peak) (t - start).toDouble() / (peak - start) else (tick - t).toDouble() / (tick - peak)
+        return 2.05 * height * n.coerceIn(.0, 1.0) + .125 * drive(t)
     }
 
     fun pressure(t: Int) = easeForge(t, tick, tick + 2)
@@ -92,12 +102,14 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
             else .167 * far - (.076 + .44 * clearance) * hold(20, 34, 74, 94)
         val swing = blows.sumOf { it.lift(t) } +
             if (blade) .18 * hold(84, 90, 90, 98) else .24 * hold(130, 136, 140, 148)
+        val drive = blows.sumOf { it.drive(t) }
+        val load = swing - .17 * drive
         val work = hold(12, 38, if (blade) 144 else 130, 158)
         val approach = hold(0, 16, 182, 200)
         val belt = ForgeAxis(ForgeAxis(feet, yaw).point(.0, .0, step * approach), yaw)
-        val body = ScribePose(belt.at, -Math.toDegrees(yaw) + swing * 20 - check * 12 + polish * 5, bench,
-            lean = .193 * work - .277 * swing + .022 * polish + .058 * check,
-            crouch = (.096 * work - .073 * swing - .03 * polish - .05 * far).coerceAtLeast(.0),
+        val body = ScribePose(belt.at, -Math.toDegrees(yaw) + load * 20 - check * 12 + polish * 5, bench,
+            lean = .193 * work - .277 * load + .022 * polish + .058 * check,
+            crouch = (.096 * work - .073 * load - .03 * polish - .05 * far).coerceAtLeast(.0),
             stride = (step * 2.45).coerceAtMost(1.38) * sin(PI * approach))
 
         // The left hand feeds the second branch under the hammer. Only the completed shoe tips upright.
@@ -135,12 +147,14 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
         val reach = (if (file) .415 else .385 - .078 * far) + clearance
         val aim = yaw + asin((((target - bench).dot(side) + reach) / .525).coerceIn(-.08, .80))
         val height = if (file) .100 + .092 * hold(126, 129, 129, 132) else .155
-        val hand = smithHammerGrip(ForgeAxis(target, aim).point(.0, height, -.525), belt.at, yaw, swing)
+        val hand = smithHammerGrip(ForgeAxis(target, aim).point(.0, height, -.525), belt.at, yaw, swing, drive)
         val right = scribeRestHand(body, true).moveTo(belt.point(-.393, .90 + .29 * exposed, .02 + .47 * exposed),
             hold(12, 20, 164, 176)).moveTo(hand, ready, .120)
         if (exposed > .0) {
-            val tool = ForgeAxis(right, aim - (1.20 + aim - yaw) * (1 - ready),
-                -1.87 * swing * ready - .29 * sin(PI * ready))
+            val angle = blows.sumOf { it.angle(t) } +
+                if (blade) .33 * hold(84, 90, 90, 98) else .44 * hold(130, 136, 140, 148)
+            val tool = SmithHammer(right, aim - .54 * (aim - yaw) * swing - (1.20 + aim - yaw) * (1 - ready),
+                -angle * ready - .29 * sin(PI * ready), if (file) .0 else (.90 - .40 * swing) * ready)
             parts.tool(tool, exposed, file)
         }
         for (cue in sounds) {
@@ -156,7 +170,8 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
         }
         val look = bench.moveTo(tongs.point(.32, .0, .15), hold(4, 18, 30, 40) + hold(166, 182, 184, 196))
             .moveTo(target, hold(22, 38, 166, 182))
-        return ArtisanFrame(body.copy(look = look, right = right, left = left), parts)
+        return ArtisanFrame(body.copy(look = look, right = right, left = left,
+            smith = if (!file && ready > .0) SmithStance(yaw, load, ready) else null), parts)
     }
 
     private fun MutableList<JobPart>.drawBlade(t: Int, stock: ForgeAxis, draw: Double): JobPoint {
@@ -207,11 +222,11 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
         return near.moveTo(far, easeForge(t, 74, 94)).moveTo(near, easeForge(t, 146, 162))
     }
 
-    private fun MutableList<JobPart>.tool(axis: ForgeAxis, draw: Double, file: Boolean) {
+    private fun MutableList<JobPart>.tool(axis: SmithHammer, draw: Double, file: Boolean) {
         val end = -.085 + .73 * draw
         fun part(key: String, mat: Material, y: Double, z: Double, w: Double, h: Double, d: Double) {
             val depth = minOf(d, end - z + d / 2)
-            if (depth > .001) add(axis.box(key, mat, .0, y, z + (depth - d) / 2, w, h, depth))
+            if (depth > .001) add(axis.box(key, mat, y, z + (depth - d) / 2, w, h, depth))
         }
         part("handle", Material.SPRUCE_PLANKS, .0, .223, .072, .074, .508)
         part("ferrule", Material.COPPER_BLOCK, .0, .420, .089, .087, .069)

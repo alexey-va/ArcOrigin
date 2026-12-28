@@ -61,29 +61,15 @@ internal fun scribeWalkingPose(
     // At mid-stance the planted boot travels back one block per block of forward motion.
     val phase = if (speed == .0) .0 else distance / .196
     val stroke = Stroke(if (saddle || tongs) .0 else swing, main == Material.MACE)
-    val windup = if (main == Material.MACE && strikeAt != null && speed == .0) stroke.lift else .0
-    val lean = .032 * speed + .084 * stroke.contact - .038 * stroke.lift - .049 * windup
-    var body = ScribePose(feet, yaw + 19 * windup, direction, lean = lean, stride = phase, strideWeight = speed)
-    var impact: JobPoint? = null
-    if (main == Material.MACE && strikeAt != null && stroke.contact > .0 && speed == .0) {
+    if (main == Material.MACE && strikeAt != null && !saddle && !tongs && speed == .0 && swing > .0 && swing < 1.0) {
         val delta = strikeAt - feet
         val reach = hypot(delta.x, delta.z)
         if (reach in .60..1.95 && delta.y in .90..1.50) {
-            val aim = -Math.toDegrees(atan2(delta.x, delta.z))
-            // The five lowest pixel corners run from (12, 11) to (16, 7). Aim their midpoint.
-            val face = Stroke(.5).maceRotation(-Math.toRadians(aim))
-                .transform(Vector3d(MACE_GRIP + 6.0 / 16, MACE_GRIP - 1.0 / 16, .0).mul(MACE_SIZE))
-            impact = strikeAt.offset(-face.x, -face.y, -face.z)
-            // Brace on the far side of the anvil. The rear boot stays planted as the other steps in.
-            // Pull back from close stock to keep the end of the handle clear of the jaw.
-            val brace = (((reach - 1.28) / .42).coerceIn(.0, 1.0) -
-                ((1.0 - reach) * 3.2).coerceIn(.0, .68)) * stroke.contact
-            val bend = ((reach - .95) * .85).coerceIn(.0, .66) * stroke.contact
-            body = body.copy(feet = feet.local(aim, .0, .0, .196 * brace),
-                yaw = body.yaw + Math.IEEEremainder(aim - yaw, 360.0) * stroke.contact,
-                lean = lean + bend, stride = PI / 2, strideWeight = brace)
+            return smithMacePose(feet, yaw, strikeAt, reach, swing, off)
         }
     }
+    val lean = .032 * speed + .084 * stroke.contact - .038 * stroke.lift
+    val body = ScribePose(feet, yaw, direction, lean = lean, stride = phase, strideWeight = speed)
     val step = body.step
     val eye = body.eye()
     fun hand(right: Boolean, material: Material?): JobPoint? {
@@ -98,15 +84,53 @@ internal fun scribeWalkingPose(
         val rest = carry ?: scribeRestHand(body, true)
         val raised = if (main == Material.MACE) feet.local(yaw, -.572, 1.88, .065)
             else feet.local(yaw, -.386, 1.445, .322)
-        val hit = impact ?: feet.local(yaw, -.217, if (main == Material.MACE) 1.23 else 1.148, .564)
-        val hand = rest - (rest - raised) * stroke.lift - (rest - hit) * stroke.contact
-        // Lift the head clear before drawing it back across the near edge of the anvil.
-        if (impact == null || swing <= .5) return hand
-        val rebound = sin(PI * stroke.contact)
-        return hand.local(yaw, -.084 * rebound, .21 * rebound, .0)
+        val hit = feet.local(yaw, -.217, if (main == Material.MACE) 1.23 else 1.148, .564)
+        return rest - (rest - raised) * stroke.lift - (rest - hit) * stroke.contact
     }
-    return body.copy(look = strikeAt?.takeIf { impact != null } ?: eye.offset(direction.x, direction.y, direction.z),
+    return body.copy(look = eye.offset(direction.x, direction.y, direction.z),
         right = hand(true, main), left = hand(false, off))
+}
+
+/** Raise, drive and recoil have distinct paths. The actual striking edge still lands at phase .5. */
+private fun smithMacePose(
+    feet: JobPoint, yaw: Double, target: JobPoint, reach: Double, phase: Double, off: Material?,
+): ScribePose {
+    val delta = target - feet
+    val aim = yaw + Math.IEEEremainder(-Math.toDegrees(atan2(delta.x, delta.z)) - yaw, 360.0)
+    val heading = -Math.toRadians(aim)
+    val up = (4 * phase).coerceAtMost(1.0)
+    val down = (4 * phase - 1).coerceIn(.0, 1.0)
+    val settle = (2 * phase - 1).coerceAtLeast(.0)
+    val drive = sin(PI * down)
+    val lift = if (phase < .5) (.6 * smooth(up) + .4 * up) * (1 - down * (.34 + .66 * down)) else .0
+    val load = lift - .18 * drive
+    val hit = smooth(down) - settle
+    val weight = smooth(2 * up) - settle
+    val advance = ((reach - 1.16) * .59).coerceIn(-.24, .38) * hit
+    val lean = (.089 + ((reach - .98) * .85).coerceIn(.0, .56)) * hit - .052 * load
+    val turn = aim + 19 * load - 9 * hit
+    val waist = feet.local(aim, .0, .0, advance)
+    val side = .47 + (.99 - reach).coerceIn(.0, .23) * .71
+    val contact = Quaterniond().rotationY(heading + side).rotateX(PI / 4).rotateY(-PI / 2)
+    // The five lowest pixel corners run from (12, 11) to (16, 7). Aim their midpoint.
+    val face = contact.transform(Vector3d(MACE_GRIP + 6.0 / 16, MACE_GRIP - 1.0 / 16, .0).mul(MACE_SIZE))
+    val impact = target.offset(-face.x, -face.y, -face.z)
+    val carry = feet.local(yaw, -.342, 1.018, .316)
+    val raised = feet.local(aim, -.494, 1.866, .025)
+    val grip = when {
+        phase < .25 -> carry.towards(raised, lift).local(aim, -.048 * sin(PI * up), .0, .164 * sin(PI * up))
+        phase < .5 -> raised.towards(impact, 1 - lift).local(aim, -.112 * drive, .042 * drive,
+            (.14 + .25 * (reach - .84)) * drive)
+        else -> impact.towards(carry, settle).local(aim, -.112 * sin(PI * settle), .193 * sin(PI * settle), .0)
+    }
+    val pitch = if (phase < .5) .058 - 1.485 * up + (PI / 4 + 1.427) * down else
+        PI / 4 - (PI / 4 - .058) * settle - .12 * sin(PI * settle)
+    val rotation = smithRotation(heading - .23 + (.23 + side) * hit, pitch - PI / 4, (.99 - .63 * lift) * weight)
+        .rotateX(PI / 4).rotateY(-PI / 2)
+    val left = if (off != null && !off.isAir) waist.local(turn, .342, 1.018, .316)
+        else waist.local(turn, .356 + .07 * weight, .812 + .08 * hit, .032 + .39 * sin(lean))
+    return ScribePose(waist, turn, target, grip, left, lean, crouch = .32 * advance * advance,
+        smith = SmithStance(heading, load, weight, rotation, advance))
 }
 
 /** Turn the grips with the torso before blending. A half-turn must not pull either fist through the coat. */
@@ -182,7 +206,8 @@ internal fun scribeEquipment(
         }
         val stroke = Stroke(if (right) swing else .0, stack.type == Material.MACE)
         if (stack.type == Material.MACE) {
-            parts.add(scribeHandheld(key, grip, stack.type, stroke.maceRotation(yaw), MACE_SIZE, item))
+            val rotation = (if (right) pose.smith?.mace else null) ?: stroke.maceRotation(yaw)
+            parts.add(scribeHandheld(key, grip, stack.type, rotation, MACE_SIZE, item))
             return
         }
         val pitch = .058 - .83 * stroke.lift + 1.04 * stroke.contact

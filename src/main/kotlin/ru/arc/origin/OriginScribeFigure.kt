@@ -21,6 +21,7 @@ internal data class ScribePose @JvmOverloads constructor(
     val stride: Double = .0,
     // Authored steps settle both boots at stride zero. A walking cycle passes one boot over the other.
     val strideWeight: Double? = null,
+    val smith: SmithStance? = null,
 ) {
     val step = sin(stride) * (strideWeight ?: 1.0)
     val lift = cos(stride) * (strideWeight ?: abs(step))
@@ -146,32 +147,44 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
         add(JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true))
     }
 
+    // A smith twists above the belt. The feet stay lined up with the work, even at full wind-up.
+    val smith = pose.smith
+    val stance = smith?.heading ?: yaw
+    val aheadLeg = if (smith == null) forward else JobPoint(sin(stance), .0, cos(stance))
+    fun legAt(side: Double, y: Double, z: Double, planted: Double = 1.0): JobPoint {
+        if (smith == null) return local(side, y, z)
+        val depth = z - smith.advance * planted
+        return pose.feet.offset(-cos(stance) * side + aheadLeg.x * depth, y, sin(stance) * side + aheadLeg.z * depth)
+    }
+
     for (side in intArrayOf(1, -1)) {
         val name = if (side == 1) "right" else "left"
         val step = side * stride
         val sole = .085 * maxOf(.0, side * pose.lift)
         val boot = if (kaspar) .124 else .231
-        val ankle = local(side * .123, sole + boot, .196 * step)
-        val knee = local(side * .123, (sole + boot + hip) * .50, .098 * step + .50 * pose.crouch + sole)
-        val thigh = local(side * .123, hip + .018, .0)
+        val ankle = legAt(side * .123, sole + boot, .196 * step)
+        val knee = legAt(side * .123, (sole + boot + hip) * .50, .098 * step + .50 * pose.crouch + sole, .35)
+        val thigh = legAt(side * .123, hip + .018, .0, .0)
         fun leg(key: String, mat: Material, top: JobPoint, end: JobPoint, w: Double) {
             val v = top - end
-            add(JobPart("$name-$key", top - v * .5, mat, w, sqrt(v.dot(v)) + .019, w, yaw,
-                pitch = atan2(v.dot(forward), v.y)))
+            add(JobPart("$name-$key", top - v * .5, mat, w, sqrt(v.dot(v)) + .019, w, stance,
+                pitch = atan2(v.dot(aheadLeg), v.y)))
         }
         leg("thigh", artisan?.trousers ?: if (kaspar) white else slate, thigh, knee, .239)
         leg("shin", artisan?.trousers ?: if (kaspar) pale else white, knee, ankle, .231)
-        add(JobPart("$name-boot", local(side * .123, sole + boot / 2, .196 * step + .020),
-            if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, yaw))
+        add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, .196 * step + .020),
+            if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance))
         if (artisan == null && !kaspar) {
-            add(JobPart("$name-trim", local(side * .123, sole + .172, .196 * step + .020),
+            add(JobPart("$name-trim", legAt(side * .123, sole + .172, .196 * step + .020),
                 white, .244, .042, .285, yaw))
             cloth("$name-strap", slate, side * .127, .464, .137, .050, .472, .022)
         }
 
-        val shoulder = body(side * .357, .656)
+        val socket = body(side * .357, .656)
         val rest = scribeRestHand(pose, side == 1)
         val grip = (if (side == 1) pose.right else pose.left) ?: rest
+        val hammer = if (side == 1) smith else null
+        val shoulder = hammer?.shoulder(socket, grip) ?: socket
         // Two equal links fold down and out, even when both hands work on the same page.
         val reach = grip - shoulder
         val length2 = reach.dot(reach)
@@ -180,7 +193,8 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
         val lift = grip - rest
         val flex = (.18 + 3.2 * sqrt(lift.dot(lift))).coerceAtMost(1.0)
         val offset = flex * sqrt(maxOf(.0004, .313 * .313 - length2 * .25) / (bend.dot(bend) + .16))
-        val elbow = (grip - reach * .5).offset(bend.x * offset, bend.y * offset, bend.z * offset)
+        val relaxed = (grip - reach * .5).offset(bend.x * offset, bend.y * offset, bend.z * offset)
+        val elbow = hammer?.elbow(shoulder, grip, relaxed) ?: relaxed
         fun link(key: String, mat: Material, top: JobPoint, end: JobPoint, w: Double, start: Double, stop: Double) {
             val v = top - end
             val length = sqrt(v.dot(v)).coerceAtLeast(.001)
@@ -188,17 +202,23 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
             // A plain atan2(x,z) would spin the cuff by half a turn as the wrist passes under the elbow.
             val axis = v * (1.0 / length)
             val bisector = (axis - forward * .8).offset(dy = .6)
-            val width = bisector * (axis.dot(right) / axis.dot(bisector).coerceAtLeast(.000001)) - right
+            val width = hammer?.width(axis) ?: (bisector * (axis.dot(right) / axis.dot(bisector).coerceAtLeast(.000001)) - right)
             // Decompose the width, length and depth axes into JobPart's X-Y-X order.
             val sine = hypot(width.y, width.z)
             val base = if (sine < .000001) atan2(axis.z, axis.y) else atan2(width.y, -width.z)
             val pitch = if (sine < .000001) .0 else atan2(axis.x, width.y * axis.z - width.z * axis.y)
             add(JobPart("$name-$key", top - v * ((start + stop) * .5), mat, w, length * (stop - start),
-                w, atan2(sine, width.x), pitch = pitch, basePitch = base))
+                w, atan2(sine, width.x), pitch = if (key == "hand") pitch + Math.PI / 2 else pitch, basePitch = base))
         }
         link("sleeve", coat, shoulder, elbow, .225, -.255, 1.09)
         link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
         link("forearm", artisan?.shirt ?: if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
-        add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw))
+        if (hammer == null) {
+            add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw))
+        } else {
+            // Centre the fist on the handle and continue the forearm through the knuckles.
+            val half = .090 / sqrt((elbow - grip).dot(elbow - grip)).coerceAtLeast(.001)
+            link("hand", hand, elbow, grip, .189, 1 - half, 1 + half)
+        }
     }
 }

@@ -16,13 +16,16 @@ import ru.arc.logging.ArcLogging.info
 import ru.arc.logging.ArcLogging.warn
 import java.util.concurrent.CancellationException
 
-/** One vanilla layer on surveyed outdoor verges. Never loads a chunk or replaces existing snow. */
+/** Sculpted vanilla snow on surveyed verges. Never loads a chunk or replaces existing snow. */
 internal class OriginWinterSnow(
-    createLayer: () -> Snow = { (Material.SNOW.createBlockData() as Snow).apply { layers = 1 } },
+    private val createLayer: (Int) -> Snow = { depth ->
+        (Material.SNOW.createBlockData() as Snow).apply { layers = depth }
+    },
 ) {
-    private val layer by lazy(createLayer)
+    private val layers = mutableMapOf<Int, Snow>()
+    private fun layer(depth: Int) = layers.getOrPut(depth) { createLayer(depth) }
 
-    data class Cell(val x: Int, val y: Int, val z: Int) {
+    data class Cell(val x: Int, val y: Int, val z: Int, val depth: Int = 1) {
         val column get() = (x shr 4) to (z shr 4)
         fun block(chunk: Chunk) = chunk.getBlock(x and 15, y, z and 15)
     }
@@ -96,11 +99,16 @@ internal class OriginWinterSnow(
 
     fun onFade(event: BlockFadeEvent) {
         val block = event.block
-        if (world === block.world && block.type == Material.SNOW && event.newState.type.isAir &&
-            Cell(block.x, block.y, block.z) in owned && block.isLayer()) event.isCancelled = true
+        if (world !== block.world) return
+        // A full drift can also cause the grass beneath it to revert to dirt on a random tick.
+        val snow = when {
+            block.type == Material.SNOW && event.newState.type.isAir -> block
+            block.type in SNOWABLE && event.newState.type == Material.DIRT -> block.getRelative(BlockFace.UP)
+            else -> return
+        }
+        val depth = (snow.blockData as? Snow)?.layers ?: return
+        if (Cell(snow.x, snow.y, snow.z, depth) in owned) event.isCancelled = true
     }
-
-    private fun Block.isLayer() = (blockData as? Snow)?.layers == 1
 
     private fun reconcile(chunk: Chunk, wanted: Set<Cell>) {
         val column = chunk.x to chunk.z
@@ -110,13 +118,14 @@ internal class OriginWinterSnow(
             val next = linkedMapOf<Cell, Int>()
             for ((cell, ground) in previous) {
                 val block = cell.block(chunk)
-                if (block.isLayer() && cell in wanted) {
+                val unchanged = (block.blockData as? Snow)?.layers == cell.depth
+                if (unchanged && cell in wanted) {
                     next[cell] = ground
                     owned += cell
                     continue
                 }
                 owned -= cell
-                if (block.isLayer()) block.setType(Material.AIR, false)
+                if (unchanged) block.setType(Material.AIR, false)
                 if (ground != 0 && block.type == Material.AIR) setSnowy(block, ground, false)
             }
             val install = mutableListOf<Cell>()
@@ -126,7 +135,7 @@ internal class OriginWinterSnow(
                 val surface = block.world.getHighestBlockYAt(cell.x, cell.z, HeightMap.WORLD_SURFACE)
                 if (!isExposedAir(block, surface)) continue
                 val below = block.getRelative(BlockFace.DOWN)
-                if (!below.type.isSolid || !layer.isSupported(block)) continue
+                if (!below.type.isSolid || !layer(cell.depth).isSupported(block)) continue
                 val ground = below.blockData
                 // Remember only grass sides we change. Existing snowy surfaces belong to the map.
                 next[cell] = if (ground is Snowable && !ground.isSnowy) {
@@ -140,7 +149,7 @@ internal class OriginWinterSnow(
             }
             for (cell in install) {
                 val block = cell.block(chunk)
-                block.setBlockData(layer, false)
+                block.setBlockData(layer(cell.depth), false)
                 owned += cell
                 val ground = next.getValue(cell)
                 if (ground != 0) setSnowy(block, ground, true)
@@ -165,7 +174,8 @@ internal class OriginWinterSnow(
         private val KEY = NamespacedKey("arc", "origin_winter_snow")
         // Persist stable codes instead of Material ordinals. Zero means no grass change.
         private val SNOWABLE = listOf(null, Material.GRASS_BLOCK, Material.PODZOL, Material.MYCELIUM)
-        private const val WIDTH = 4
+        private const val DEPTH_FORMAT = -1000
+        private const val MAX_CELLS = 25_000
         private const val RESOURCE = "/origin-winter-snow.txt"
 
         internal fun isExposedAir(block: Block, surface: Int): Boolean {
@@ -197,13 +207,13 @@ internal class OriginWinterSnow(
             val cells = linkedMapOf<Pair<Int, Int>, Cell>()
             lines.forEachIndexed { index, line ->
                 val row = line.split(' ').map(String::toInt)
-                require(index < 10_000 && row.size == 5) { "Invalid snow row ${index + 1}" }
+                require(index < MAX_CELLS && row.size == 5) { "Invalid snow row ${index + 1}" }
                 val (first, last, y, z, depth) = row
-                require(first in -320..320 && last in first..320 && y in 48..111 && z in -256..256 && depth == 1) {
+                require(first in -320..320 && last in first..320 && y in 48..111 && z in -256..256 && depth in 1..8) {
                     "Invalid snow run ${index + 1}"
                 }
                 for (x in first..last) {
-                    require(cells.put(x to z, Cell(x, y, z)) == null && cells.size <= 25_000) {
+                    require(cells.put(x to z, Cell(x, y, z, depth)) == null && cells.size <= MAX_CELLS) {
                         "Duplicate or excessive snow cover at row ${index + 1}"
                     }
                 }
@@ -212,19 +222,27 @@ internal class OriginWinterSnow(
             return cells.values.toList()
         }
 
-        private fun encode(rows: Map<Cell, Int>) = rows.flatMap { (cell, ground) ->
-            listOf(cell.x, cell.y, cell.z, ground)
+        // The marker is outside the surveyed X range. Older journals always owned a single layer.
+        private fun encode(rows: Map<Cell, Int>) = intArrayOf(DEPTH_FORMAT) + rows.flatMap { (cell, ground) ->
+            listOf(cell.x, cell.y, cell.z, ground, cell.depth)
         }.toIntArray()
 
         private fun decode(saved: IntArray, chunk: Chunk): Map<Cell, Int> {
-            require(saved.size <= WIDTH * 256 && saved.size % WIDTH == 0) { "Invalid snow record size" }
+            val modern = saved.firstOrNull() == DEPTH_FORMAT
+            val start = if (modern) 1 else 0
+            val width = if (modern) 5 else 4
+            val size = saved.size - start
+            require(size in 1..(width * 256) && size % width == 0) { "Invalid snow record size" }
             val entries = mutableMapOf<Cell, Int>()
-            for (i in saved.indices step WIDTH) {
-                val cell = Cell(saved[i], saved[i + 1], saved[i + 2])
+            val seen = mutableSetOf<Pair<Int, Int>>()
+            for (i in start until saved.size step width) {
+                val cell = Cell(saved[i], saved[i + 1], saved[i + 2], if (modern) saved[i + 4] else 1)
                 val ground = saved[i + 3]
                 require(cell.column == (chunk.x to chunk.z) && cell.y in 48..111 &&
                     cell.y in (chunk.world.minHeight + 1) until chunk.world.maxHeight &&
-                    ground in SNOWABLE.indices && entries.put(cell, ground) == null) { "Invalid snow record" }
+                    cell.depth in 1..8 && ground in SNOWABLE.indices &&
+                    seen.add(cell.x to cell.z)) { "Invalid snow record" }
+                entries[cell] = ground
             }
             return entries
         }

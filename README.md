@@ -35,13 +35,16 @@ Minecraft draws the snow and tests the roof. Custom clocks and clear weather
 are respected. A reload restores the real loaded palettes and releases owned
 weather and time. No world biome, global weather or game rule changes.
 
-`new-year.ground-snow` lays one vanilla snow layer on surveyed outdoor blocks
-from `origin-winter-snow.txt`. If a lawn's recorded surface is one or two
+`new-year.ground-snow` sculpts vanilla drifts along surveyed outdoor verges.
+In `origin-winter-snow.txt`, rows are inclusive `x1 x2 y z layers` runs.
+Banks rise to eight layers. Surveyed walking lanes stay clear or have one
+non-colliding layer. If a lawn's recorded surface is one or two
 blocks too high, the controller checks each intervening block for air. It
 skips covered ground and larger discrepancies without altering the map's
-height data. A chunk journal records only layers installed
-in empty air and any snowy grass sides changed by the module. Fade protection
-is limited to those layers. The controller queues at most four chunks and
+height data. A chunk journal records the exact depth installed in empty air
+and any snowy grass sides changed by the module. Only unchanged drifts and
+the grass beneath them are protected from fading. Older journals are read
+as one layer. The controller queues at most four chunks and
 256 cells per tick and releases unchanged layers at shutdown or saving unload.
 Use a journal-aware build when disabling winter after an unclean shutdown.
 

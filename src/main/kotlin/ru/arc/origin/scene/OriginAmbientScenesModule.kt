@@ -882,7 +882,7 @@ private class OriginSceneService(
             OriginScribeActor.swing(step.actorId, it, step.contactTicks, feedbackLocation?.jobPoint())
         }
         // The next two-tick display update starts interpolation rather than showing the final pose.
-        val feedbackTicks = if (actor != null && step.contactTicks == 6L &&
+        val feedbackTicks = if (actor != null && step.contactTicks in 6L..12L &&
             (step.feedbackSurface == "master-work-surface" || step.feedbackAnchor == "hammer-anvil") &&
             OriginScribeActor.feetOf(step.actorId, actor.entity) != null) {
             minOf(step.contactTicks + 2, step.periodTicks - 1)

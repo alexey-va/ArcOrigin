@@ -234,14 +234,14 @@ scenes:
           seed-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.065,0.019,0', scale: '0.044,0.08,0.094', interpolation-ticks: 5, surface: master-work-surface}
           seed-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.098,0.019,0', scale: '0.032,0.08,0.094', interpolation-ticks: 5, surface: master-work-surface}
           set: {type: WAIT, ticks: 8}
-          draw: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 14, contact-ticks: 6, feedback-surface: master-work-surface, contact-offset: '0.04,0.12,0.01', particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 0.86}
+          draw: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 18, contact-ticks: 12, feedback-surface: master-work-surface, contact-offset: '0.04,0.12,0.01', particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 0.86}
           first-crown: {type: BLOCK_DISPLAY, key: shoe-crown, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.009,0', scale: '0.246,0.086,0.114', interpolation-ticks: 5, surface: master-work-surface}
           first-left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.17,0.009,0', scale: '0.104,0.086,0.114', interpolation-ticks: 5, surface: master-work-surface}
           first-left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.246,0.009,0', scale: '0.076,0.086,0.114', interpolation-ticks: 5, surface: master-work-surface}
           first-right-shoulder: {type: BLOCK_DISPLAY, key: shoe-right-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.17,0.009,0', scale: '0.104,0.086,0.114', interpolation-ticks: 5, surface: master-work-surface}
           first-right-arm: {type: BLOCK_DISPLAY, key: shoe-right-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.246,0.009,0', scale: '0.076,0.086,0.114', interpolation-ticks: 5, surface: master-work-surface}
           first-settle: {type: WAIT, ticks: 11}
-          draw-again: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 14, contact-ticks: 6, feedback-surface: master-work-surface, contact-offset: '-0.061,0.095,0.01', particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 0.99}
+          draw-again: {type: SWING, actor-id: 349, repetitions: 1, period-ticks: 18, contact-ticks: 12, feedback-surface: master-work-surface, contact-offset: '-0.061,0.095,0.01', particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-volume: 0.33, sound-pitch: 0.99}
           strip: {type: BLOCK_DISPLAY, key: shoe-crown, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0.008,0', scale: '0.262,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
           left-shoulder: {type: BLOCK_DISPLAY, key: shoe-left-shoulder, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.194,0.008,0', scale: '0.14,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
           left-arm: {type: BLOCK_DISPLAY, key: shoe-left-arm, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '-0.342,0.008,0', scale: '0.174,0.065,0.095', rotation-y-degrees: 0, interpolation-ticks: 5, surface: master-work-surface}
@@ -399,10 +399,10 @@ scenes:
           seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
           set-grip: {type: WAIT, ticks: 5}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 6, contact-offset: '0,0.07,0'}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 12, contact-offset: '0,0.07,0'}
           stretch: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,-0.09', scale: '0.31,0.048,0.34', interpolation-ticks: 6}
           draw-back: {type: WAIT, ticks: 8}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 12, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 6, contact-offset: '-0.05,0.06,-0.2'}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 12, contact-offset: '-0.05,0.06,-0.2'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-axe-part-00, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0225,0.0000,-0.2475', scale: '0.0900,0.0750,0.2700', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-axe-part-02, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1125,0.0000,-0.2475', scale: '0.0900,0.0750,0.1800', interpolation-ticks: 8}
@@ -410,28 +410,28 @@ scenes:
           part-06: {type: BLOCK_DISPLAY, key: edgar-axe-part-06, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.2475', scale: '0.0450,0.0750,0.0900', interpolation-ticks: 8}
           part-09: {type: BLOCK_DISPLAY, key: edgar-axe-part-09, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.0900', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           seat-core: {type: WAIT, ticks: 9}
-          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 6, contact-offset: '-0.08,0.055,-0.24'}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 12, contact-offset: '-0.08,0.055,-0.24'}
           change-side: {type: WAIT, ticks: 9}
-          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 6, contact-offset: '0.06,0.055,-0.23'}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 12, contact-offset: '0.06,0.055,-0.23'}
           edge-breath: {type: WAIT, ticks: 11}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 6, contact-offset: '0.16,0.055,-0.21'}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 12, contact-offset: '0.16,0.055,-0.21'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-axe-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0675,0.0000,-0.3600', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-04: {type: BLOCK_DISPLAY, key: edgar-axe-part-04, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.1125,0.0000,-0.2025', scale: '0.0900,0.0500,0.2700', interpolation-ticks: 8}
           part-07: {type: BLOCK_DISPLAY, key: edgar-axe-part-07, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,-0.2025', scale: '0.0450,0.0500,0.1800', interpolation-ticks: 8}
           part-10: {type: BLOCK_DISPLAY, key: edgar-axe-part-10, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0675,0.0000,-0.0450', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           seat-rim: {type: WAIT, ticks: 9}
-          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 6, contact-offset: '-0.17,0.055,-0.09'}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 12, contact-offset: '-0.17,0.055,-0.09'}
           check-rim: {type: WAIT, ticks: 12}
-          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 6, contact-offset: '-0.18,0.055,0.13'}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 12, contact-offset: '-0.18,0.055,0.13'}
           reset-grip: {type: WAIT, ticks: 9}
-          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 6, contact-offset: '-0.18,0.055,0.25'}
+          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 12, contact-offset: '-0.18,0.055,0.25'}
           consume-2: {type: BLOCK_DISPLAY, key: edgar-axe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0600,0.0400,0.0600', interpolation-ticks: 8}
           part-08: {type: BLOCK_DISPLAY, key: edgar-axe-part-08, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.0900', scale: '0.0450,0.0500,0.2250', interpolation-ticks: 8}
           part-12: {type: BLOCK_DISPLAY, key: edgar-axe-part-12, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.1125', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-14: {type: BLOCK_DISPLAY, key: edgar-axe-part-14, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.2475', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           fit-inlay: {type: WAIT, ticks: 10}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 6, contact-offset: '-0.18,0.055,0.04'}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 12, contact-offset: '-0.18,0.055,0.04'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-axe-blank}
           part-05: {type: BLOCK_DISPLAY, key: edgar-axe-part-05, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.2250,0.0000,-0.2250', scale: '0.0450,0.0500,0.1350', interpolation-ticks: 8}
           part-11: {type: BLOCK_DISPLAY, key: edgar-axe-part-11, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.0450', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -440,9 +440,9 @@ scenes:
           part-16: {type: BLOCK_DISPLAY, key: edgar-axe-part-16, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.2250,0.0000,0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-17: {type: BLOCK_DISPLAY, key: edgar-axe-part-17, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1350,0.0000,0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           cool-edge: {type: WAIT, ticks: 12}
-          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 6, contact-offset: '-0.18,0.055,-0.21'}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 12, contact-offset: '-0.18,0.055,-0.21'}
           last-check: {type: WAIT, ticks: 12}
-          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 6, contact-offset: '0.13,0.055,-0.21'}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 12, contact-offset: '0.13,0.055,-0.21'}
           rest-hammer: {type: WAIT, ticks: 11}
           tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
           take-edge: {type: WAIT, ticks: 6}
@@ -487,10 +487,10 @@ scenes:
           seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
           set-grip: {type: WAIT, ticks: 5}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 6, contact-offset: '0,0.07,0'}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 12, contact-offset: '0,0.07,0'}
           stretch: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,-0.07', scale: '0.16,0.057,0.51', interpolation-ticks: 6}
           draw-back: {type: WAIT, ticks: 8}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 12, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 6, contact-offset: '0,0.06,-0.17'}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 12, contact-offset: '0,0.06,-0.17'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-spear-part-02, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.2025', scale: '0.0450,0.0750,0.3600', interpolation-ticks: 8}
           part-05: {type: BLOCK_DISPLAY, key: edgar-spear-part-05, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.2250', scale: '0.0450,0.0750,0.2250', interpolation-ticks: 8}
@@ -500,11 +500,11 @@ scenes:
           part-16: {type: BLOCK_DISPLAY, key: edgar-spear-part-16, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.0450', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           part-17: {type: BLOCK_DISPLAY, key: edgar-spear-part-17, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,-0.0450', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           seat-core: {type: WAIT, ticks: 9}
-          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 6, contact-offset: '0,0.055,-0.17'}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 12, contact-offset: '0,0.055,-0.17'}
           change-side: {type: WAIT, ticks: 9}
-          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 6, contact-offset: '0.07,0.055,-0.24'}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 12, contact-offset: '0.07,0.055,-0.24'}
           edge-breath: {type: WAIT, ticks: 11}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 6, contact-offset: '-0.05,0.055,-0.27'}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 12, contact-offset: '-0.05,0.055,-0.27'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-spear-part-00, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.4050', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-spear-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -518,26 +518,26 @@ scenes:
           part-14: {type: BLOCK_DISPLAY, key: edgar-spear-part-14, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.0450,0.0000,-0.0900', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-15: {type: BLOCK_DISPLAY, key: edgar-spear-part-15, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,-0.0900', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           seat-rim: {type: WAIT, ticks: 9}
-          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 6, contact-offset: '0,0.055,-0.36'}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 12, contact-offset: '0,0.055,-0.36'}
           check-rim: {type: WAIT, ticks: 12}
-          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 6, contact-offset: '0,0.055,0.03'}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 12, contact-offset: '0,0.055,0.03'}
           reset-grip: {type: WAIT, ticks: 9}
-          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 6, contact-offset: '0,0.055,0.2'}
+          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 12, contact-offset: '0,0.055,0.2'}
           consume-2: {type: BLOCK_DISPLAY, key: edgar-spear-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0600,0.0400,0.0600', interpolation-ticks: 8}
           part-19: {type: BLOCK_DISPLAY, key: edgar-spear-part-19, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0675', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-21: {type: BLOCK_DISPLAY, key: edgar-spear-part-21, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.2025', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           part-23: {type: BLOCK_DISPLAY, key: edgar-spear-part-23, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.3375', scale: '0.0450,0.0500,0.0900', interpolation-ticks: 8}
           fit-inlay: {type: WAIT, ticks: 10}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 6, contact-offset: '0,0.055,0.31'}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 12, contact-offset: '0,0.055,0.31'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-spear-blank}
           part-18: {type: BLOCK_DISPLAY, key: edgar-spear-part-18, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1350,0.0500,0.0450', interpolation-ticks: 8}
           part-20: {type: BLOCK_DISPLAY, key: edgar-spear-part-20, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-22: {type: BLOCK_DISPLAY, key: edgar-spear-part-22, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.2700', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-24: {type: BLOCK_DISPLAY, key: edgar-spear-part-24, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.4050', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           cool-edge: {type: WAIT, ticks: 12}
-          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 6, contact-offset: '0.09,0.055,-0.22'}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 12, contact-offset: '0.09,0.055,-0.22'}
           last-check: {type: WAIT, ticks: 12}
-          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 6, contact-offset: '0,0.055,-0.17'}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 12, contact-offset: '0,0.055,-0.17'}
           rest-hammer: {type: WAIT, ticks: 11}
           tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
           take-edge: {type: WAIT, ticks: 6}
@@ -589,20 +589,20 @@ scenes:
           seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
           set-grip: {type: WAIT, ticks: 5}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 6, contact-offset: '0,0.07,0'}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 12, contact-offset: '0,0.07,0'}
           stretch: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,0', scale: '0.40,0.052,0.40', interpolation-ticks: 6}
           draw-back: {type: WAIT, ticks: 8}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 12, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 6, contact-offset: '0,0.055,-0.09'}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 12, contact-offset: '0,0.055,-0.09'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-08: {type: BLOCK_DISPLAY, key: edgar-shield-part-08, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.0900', scale: '0.1350,0.0750,0.2250', interpolation-ticks: 8}
           part-11: {type: BLOCK_DISPLAY, key: edgar-shield-part-11, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.0900,0.0000,-0.0900', scale: '0.0450,0.0750,0.1350', interpolation-ticks: 8}
           part-12: {type: BLOCK_DISPLAY, key: edgar-shield-part-12, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0900,0.0000,-0.0900', scale: '0.0450,0.0750,0.1350', interpolation-ticks: 8}
           seat-core: {type: WAIT, ticks: 9}
-          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 6, contact-offset: '-0.08,0.055,-0.06'}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 12, contact-offset: '-0.08,0.055,-0.06'}
           change-side: {type: WAIT, ticks: 9}
-          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 6, contact-offset: '0.09,0.055,-0.11'}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 12, contact-offset: '0.09,0.055,-0.11'}
           edge-breath: {type: WAIT, ticks: 11}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 6, contact-offset: '0,0.055,-0.22'}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 12, contact-offset: '0,0.055,-0.22'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-shield-part-00, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.4050', scale: '0.4950,0.0500,0.0450', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-shield-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2700,0.0000,-0.1575', scale: '0.0450,0.0500,0.4500', interpolation-ticks: 8}
@@ -619,11 +619,11 @@ scenes:
           part-37: {type: BLOCK_DISPLAY, key: edgar-shield-part-37, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0450,0.0000,0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-38: {type: BLOCK_DISPLAY, key: edgar-shield-part-38, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.3600', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           seat-rim: {type: WAIT, ticks: 9}
-          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 6, contact-offset: '0.27,0.055,-0.11'}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 12, contact-offset: '0.27,0.055,-0.11'}
           check-rim: {type: WAIT, ticks: 12}
-          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 6, contact-offset: '-0.25,0.055,-0.16'}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 12, contact-offset: '-0.25,0.055,-0.16'}
           reset-grip: {type: WAIT, ticks: 9}
-          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 6, contact-offset: '0.14,0.055,0.22'}
+          forge-w: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 12, contact-offset: '0.14,0.055,0.22'}
           consume-2: {type: BLOCK_DISPLAY, key: edgar-shield-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0600,0.0400,0.0600', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-shield-part-02, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.3600', scale: '0.4950,0.0500,0.0450', interpolation-ticks: 8}
           part-04: {type: BLOCK_DISPLAY, key: edgar-shield-part-04, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '-0.1350,0.0000,-0.2700', scale: '0.2250,0.0500,0.1350', interpolation-ticks: 8}
@@ -644,16 +644,16 @@ scenes:
           part-29: {type: BLOCK_DISPLAY, key: edgar-shield-part-29, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.1350,0.0000,0.1800', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-36: {type: BLOCK_DISPLAY, key: edgar-shield-part-36, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           fit-inlay: {type: WAIT, ticks: 10}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 6, contact-offset: '0,0.055,0.31'}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.3199999999999998, contact-ticks: 12, contact-offset: '0,0.055,0.31'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-shield-blank}
           part-05: {type: BLOCK_DISPLAY, key: edgar-shield-part-05, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.2700', scale: '0.0450,0.0500,0.1350', interpolation-ticks: 8}
           part-15: {type: BLOCK_DISPLAY, key: edgar-shield-part-15, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1575,0.0000,-0.0900', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-16: {type: BLOCK_DISPLAY, key: edgar-shield-part-16, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1575,0.0000,-0.0900', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-23: {type: BLOCK_DISPLAY, key: edgar-shield-part-23, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.1575', scale: '0.0450,0.0500,0.2700', interpolation-ticks: 8}
           cool-edge: {type: WAIT, ticks: 12}
-          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 6, contact-offset: '0,0.055,-0.28'}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 12, contact-offset: '0,0.055,-0.28'}
           last-check: {type: WAIT, ticks: 12}
-          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 6, contact-offset: '0.17,0.055,0.05'}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 12, contact-offset: '0.17,0.055,0.05'}
           rest-hammer: {type: WAIT, ticks: 11}
           tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
           take-edge: {type: WAIT, ticks: 6}
@@ -719,10 +719,10 @@ scenes:
           seat: {type: WAIT, ticks: 6}
           tool: {type: EQUIP, actor-id: 349, material: MACE}
           set-grip: {type: WAIT, ticks: 5}
-          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 13, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 6, contact-offset: '0,0.07,0'}
+          draw-billet: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.88, contact-ticks: 12, contact-offset: '0,0.07,0'}
           stretch: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0,0,-0.18', scale: '0.49,0.056,0.16', interpolation-ticks: 6}
           draw-back: {type: WAIT, ticks: 8}
-          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 12, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 6, contact-offset: '0,0.06,-0.18'}
+          forge-m: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.96, contact-ticks: 12, contact-offset: '0,0.06,-0.18'}
           consume-0: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.1800,0.0400,0.1800', interpolation-ticks: 8}
           part-02: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-02, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.2925', scale: '0.3150,0.0750,0.0900', interpolation-ticks: 8}
           part-05: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-05, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.2250', scale: '0.0450,0.0750,0.1350', interpolation-ticks: 8}
@@ -740,11 +740,11 @@ scenes:
           part-30: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-30, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.1800', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           part-31: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-31, surface: master-work-surface, material: LIGHT_GRAY_CONCRETE, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,0.1800', scale: '0.0450,0.0750,0.0450', interpolation-ticks: 8}
           seat-core: {type: WAIT, ticks: 9}
-          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 6, contact-offset: '0,0.055,-0.3'}
+          peen-core: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 0.91, contact-ticks: 12, contact-offset: '0,0.055,-0.3'}
           change-side: {type: WAIT, ticks: 9}
-          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 6, contact-offset: '-0.2,0.055,-0.12'}
+          draw-edge: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.0, contact-ticks: 12, contact-offset: '-0.2,0.055,-0.12'}
           edge-breath: {type: WAIT, ticks: 11}
-          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 6, contact-offset: '0.22,0.055,0.09'}
+          forge-e: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.08, contact-ticks: 12, contact-offset: '0.22,0.055,0.09'}
           consume-1: {type: BLOCK_DISPLAY, key: edgar-horseshoe-blank, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,0.0000', scale: '0.0900,0.0400,0.0900', interpolation-ticks: 8}
           part-00: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-00, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.0000,0.0000,-0.3600', scale: '0.3150,0.0500,0.0450', interpolation-ticks: 8}
           part-01: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-01, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.3150', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -760,13 +760,13 @@ scenes:
           part-32: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-32, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '-0.2025,0.0000,0.2250', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           part-33: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-33, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: '0.2025,0.0000,0.2250', scale: '0.0900,0.0500,0.0450', interpolation-ticks: 8}
           seat-rim: {type: WAIT, ticks: 9}
-          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 6, contact-offset: '0.22,0.055,-0.18'}
+          peen-rim: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 20, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.12, contact-ticks: 12, contact-offset: '0.22,0.055,-0.18'}
           check-rim: {type: WAIT, ticks: 12}
-          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 6, contact-offset: '-0.25,0.055,-0.17'}
+          true-rim: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.19, contact-ticks: 12, contact-offset: '-0.25,0.055,-0.17'}
           reset-grip: {type: WAIT, ticks: 9}
-          peen-heel: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.22, contact-ticks: 6, contact-offset: '0.26,0.055,0.17'}
+          peen-heel: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.22, contact-ticks: 12, contact-offset: '0.26,0.055,0.17'}
           heel-breath: {type: WAIT, ticks: 12}
-          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 6, contact-offset: '-0.18,0.055,0.13'}
+          forge-c: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.2, contact-ticks: 12, contact-offset: '-0.18,0.055,0.13'}
           consume-blank: {type: REMOVE_DISPLAY, key: edgar-horseshoe-blank}
           part-16: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-16, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,-0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-17: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-17, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,-0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
@@ -775,9 +775,9 @@ scenes:
           part-27: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-27, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '-0.1800,0.0000,0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           part-28: {type: BLOCK_DISPLAY, key: edgar-horseshoe-part-28, surface: master-work-surface, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.1800,0.0000,0.1350', scale: '0.0450,0.0500,0.0450', interpolation-ticks: 8}
           cool-edge: {type: WAIT, ticks: 12}
-          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 6, contact-offset: '0.18,0.055,0'}
+          planish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 19, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.35, contact-ticks: 12, contact-offset: '0.18,0.055,0'}
           last-check: {type: WAIT, ticks: 12}
-          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 6, contact-offset: '-0.18,0.055,-0.14'}
+          finish: {type: SWING, actor-id: 349, repetitions: 7, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 2, particle-every: 2, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.28, sound-pitch: 1.48, contact-ticks: 12, contact-offset: '-0.18,0.055,-0.14'}
           rest-hammer: {type: WAIT, ticks: 11}
           tongs: {type: EQUIP, actor-id: 349, material: SHEARS}
           take-edge: {type: WAIT, ticks: 6}
@@ -881,11 +881,11 @@ scenes:
           short-jaw-away: {type: REMOVE_DISPLAY, key: tongs-lower}
           hinge-away: {type: REMOVE_DISPLAY, key: tongs-hinge}
           doran-tool: {type: EQUIP, actor-id: 358, material: MACE}
-          rough: {type: SWING, actor-id: 358, repetitions: 6, period-ticks: 12, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.34, sound-pitch: 0.82, contact-ticks: 6, contact-offset: '-0.05,0.12,0.03'}
+          rough: {type: SWING, actor-id: 358, repetitions: 6, period-ticks: 18, feedback-surface: master-work-surface, particle: LAVA, particle-count: 2, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.34, sound-pitch: 0.82, contact-ticks: 12, contact-offset: '-0.05,0.12,0.03'}
           rough-shape: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: "0.01,0,-0.04", scale: "0.17,0.09,0.58", rotation-y-degrees: -12, interpolation-ticks: 8}
           hold-blank: {type: WAIT, ticks: 9}
           edgar-tool: {type: EQUIP, actor-id: 349, material: MACE}
-          fine: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 12, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.38, sound-pitch: 1.26, contact-ticks: 6, contact-offset: '0.045,0.09,-0.16'}
+          fine: {type: SWING, actor-id: 349, repetitions: 8, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 2, sound-volume: 0.38, sound-pitch: 1.26, contact-ticks: 12, contact-offset: '0.045,0.09,-0.16'}
           blade-shape: {type: BLOCK_DISPLAY, key: edgar-blade, surface: master-work-surface, material: MAGMA_BLOCK, origin: BOTTOM_CENTER, offset: '0.017,0.01,-0.08', scale: '0.12,0.055,0.72', rotation-y-degrees: -12, interpolation-ticks: 10}
           let-settle: {type: WAIT, ticks: 12}
           pass-guard: {type: EQUIP, actor-id: 358, material: COPPER_INGOT}
@@ -940,16 +940,16 @@ scenes:
           quench-short-jaw-away: {type: REMOVE_DISPLAY, key: tongs-lower}
           quench-hinge-away: {type: REMOVE_DISPLAY, key: tongs-hinge}
           refit-tool: {type: EQUIP, actor-id: 349, material: MACE}
-          forge-guard: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 12, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 1, sound-volume: 0.36, sound-pitch: 1.38, contact-ticks: 6, contact-offset: '-0.055,0.06,0.25'}
+          forge-guard: {type: SWING, actor-id: 349, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: ELECTRIC_SPARK, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_USE, sound-every: 1, sound-volume: 0.36, sound-pitch: 1.38, contact-ticks: 12, contact-offset: '-0.055,0.06,0.25'}
           guard: {type: BLOCK_DISPLAY, key: edgar-guard, surface: master-work-surface, material: COPPER_BLOCK, origin: BOTTOM_CENTER, offset: "-0.052,0.012,0.25", scale: "0.36,0.065,0.065", rotation-y-degrees: -12, interpolation-ticks: 6}
           guard-seat: {type: WAIT, ticks: 8}
           doran-refit: {type: EQUIP, actor-id: 358, material: MACE}
-          forge-grip: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 12, feedback-surface: master-work-surface, particle: CRIT, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.32, sound-pitch: 1.12, contact-ticks: 6, contact-offset: '-0.08,0.06,0.35'}
+          forge-grip: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 18, feedback-surface: master-work-surface, particle: CRIT, particle-count: 4, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.32, sound-pitch: 1.12, contact-ticks: 12, contact-offset: '-0.08,0.06,0.35'}
           grip: {type: BLOCK_DISPLAY, key: edgar-grip, surface: master-work-surface, material: DARK_OAK_PLANKS, origin: BOTTOM_CENTER, offset: "-0.079,0.012,0.38", scale: "0.075,0.07,0.22", rotation-y-degrees: -12, interpolation-ticks: 6}
           seat-grip: {type: WAIT, ticks: 8}
           pommel: {type: BLOCK_DISPLAY, key: edgar-pommel, surface: master-work-surface, material: IRON_BLOCK, origin: BOTTOM_CENTER, offset: "-0.108,0.012,0.52", scale: "0.14,0.08,0.075", rotation-y-degrees: -12, interpolation-ticks: 6}
           align-cap: {type: WAIT, ticks: 8}
-          doran-finish: {type: SWING, actor-id: 358, repetitions: 4, period-ticks: 14, feedback-surface: master-work-surface, particle: CRIT, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.44, sound-pitch: 0.92, contact-ticks: 6, contact-offset: '-0.10,0.075,0.49'}
+          doran-finish: {type: SWING, actor-id: 358, repetitions: 4, period-ticks: 18, feedback-surface: master-work-surface, particle: CRIT, particle-count: 5, particle-every: 1, sound: BLOCK_ANVIL_LAND, sound-every: 1, sound-volume: 0.44, sound-pitch: 0.92, contact-ticks: 12, contact-offset: '-0.10,0.075,0.49'}
           bloom: {type: PARTICLE, anchor: master-anvil, particle: ELECTRIC_SPARK, count: 6}
           ring: {type: SOUND, anchor: master-anvil, sound: BLOCK_ANVIL_USE, volume: 0.32, pitch: 1.42}
           lay-hammer: {type: EQUIP, actor-id: 349, material: AIR}
@@ -1268,14 +1268,14 @@ scenes:
           bend: {type: PROP_POSE, prefix: doran-strap, ticks: 9, pivot: '-0.22,0.06,0', roll: 34}
           tool: {type: EQUIP, actor-id: 358, material: MACE}
           set: {type: WAIT, ticks: 9}
-          strike: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 18, contact-ticks: 6, feedback-anchor: hammer-anvil, contact-offset: '0.12,0.33,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 0.74, particle: ELECTRIC_SPARK, particle-count: 3}
+          strike: {type: SWING, actor-id: 358, repetitions: 3, period-ticks: 18, contact-ticks: 12, feedback-anchor: hammer-anvil, contact-offset: '0.12,0.33,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 0.74, particle: ELECTRIC_SPARK, particle-count: 3}
           first-bend: {type: PROP_POSE, prefix: doran-strap, ticks: 4, pivot: '-0.22,0.06,0', roll: 15}
           withdraw: {type: WAIT, ticks: 10}
-          straighten: {type: SWING, actor-id: 358, repetitions: 2, period-ticks: 16, contact-ticks: 6, feedback-anchor: hammer-anvil, contact-offset: '0.20,0.18,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 0.81, particle: ELECTRIC_SPARK, particle-count: 3}
+          straighten: {type: SWING, actor-id: 358, repetitions: 2, period-ticks: 18, contact-ticks: 12, feedback-anchor: hammer-anvil, contact-offset: '0.20,0.18,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 0.81, particle: ELECTRIC_SPARK, particle-count: 3}
           seat: {type: PROP_POSE, prefix: doran-strap, ticks: 4}
           pin: {type: BLOCK_DISPLAY, key: doran-pin, anchor: hammer-anvil, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.16,0.11,0', scale: '0.066,0.12,0.066', rotation-y-degrees: 0, interpolation-ticks: 5}
           aim-pin: {type: WAIT, ticks: 16}
-          rivet: {type: SWING, actor-id: 358, repetitions: 2, period-ticks: 14, contact-ticks: 6, feedback-anchor: hammer-anvil, contact-offset: '0.16,0.21,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 1.14, particle: ELECTRIC_SPARK, particle-count: 3}
+          rivet: {type: SWING, actor-id: 358, repetitions: 2, period-ticks: 18, contact-ticks: 12, feedback-anchor: hammer-anvil, contact-offset: '0.16,0.21,0', sound: BLOCK_ANVIL_LAND, sound-volume: 0.28, sound-pitch: 1.14, particle: ELECTRIC_SPARK, particle-count: 3}
           head: {type: BLOCK_DISPLAY, key: doran-pin, anchor: hammer-anvil, material: CUT_COPPER, origin: BOTTOM_CENTER, offset: '0.16,0.11,0', scale: '0.12,0.035,0.12', rotation-y-degrees: 0, interpolation-ticks: 5}
           pause: {type: WAIT, ticks: 17}
           rest-hammer: {type: EQUIP, actor-id: 358, material: AIR}

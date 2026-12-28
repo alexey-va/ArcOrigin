@@ -51,6 +51,10 @@ class OriginWinterSnowTest : FreeSpec({
             check(layout.size in 1..25_000)
             check(layout.any { it.x in -30..-22 && it.z in 4..15 })
             check(layout.any { it.x in -75..-32 && it.z in -95..-30 })
+            val bank = layout.filter { it.x in -17..-11 && it.z in 7..14 }
+            check(bank.any { it.depth >= 7 } && bank.any { it.depth <= 3 })
+            check(layout.none { it.x in -3..3 && it.z in -3..3 && it.depth > 1 })
+            check(layout.none { it.x == 62 && it.z == 61 }) // Savva's new seat
             layout.distinctBy { it.x to it.z }.size shouldBe layout.size
             source.setBoolean("plaza-decor.new-year.enabled", false)
             OriginWinterSnow.read(source) shouldBe emptyList()
@@ -60,15 +64,56 @@ class OriginWinterSnowTest : FreeSpec({
         }
     }
 
-    "a corrupt run cannot create a partial cover, a second layer or an unbounded update" {
+    "runs describe a single snow block per column with one to eight layers" {
         val run = "-3 -1 70 21 1"
         OriginWinterSnow.parse(sequenceOf(run)) shouldBe (-3..-1).map { Cell(it, 70, 21) }
-        for (invalid in listOf("0 1 70 10", "0 1 70 10 2", "0 -1 70 10 1", "0 1 23 10 1",
+        OriginWinterSnow.parse(sequenceOf("1 2 70 21 8")) shouldBe (1..2).map { Cell(it, 70, 21, 8) }
+        for (invalid in listOf("0 1 70 10", "0 1 70 10 0", "0 1 70 10 9", "0 -1 70 10 1", "0 1 23 10 1",
             "-2 0 71 21 1", "0 5 70 -257 1", "2 9999999 70 10 1", "a 3 70 21 1")) {
             shouldThrow<IllegalArgumentException> { OriginWinterSnow.parse(sequenceOf(run, invalid)) }
         }
         shouldThrow<IllegalArgumentException> {
             OriginWinterSnow.parse((0..40).asSequence().map { "-320 320 70 $it 1" })
+        }
+    }
+
+    "drifts migrate one-layer journals, protect the lawn and release only their exact depth" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld(GUILD_WORLD)
+            val chunk = world.getChunkAt(2, 0)
+            val bank = east.copy(depth = 8)
+            val slope = east.copy(x = east.x + 1, depth = 4)
+            val native = east.copy(x = east.x + 2, depth = 5)
+            val block = bank.block(chunk)
+            val grass = block.getRelative(BlockFace.DOWN)
+            grass.setType(Material.GRASS_BLOCK, false)
+            grass.setBlockData((grass.blockData as Snowable).apply { isSnowy = true }, false)
+            for (p in listOf(slope, native)) p.block(chunk).getRelative(BlockFace.DOWN).setType(Material.STONE, false)
+            block.setBlockData(testLayer(), false)
+            native.block(chunk).setBlockData(testLayer(5), false)
+            chunk.persistentDataContainer.set(key, PersistentDataType.INTEGER_ARRAY,
+                intArrayOf(east.x, east.y, east.z, 1))
+            val snow = OriginWinterSnow { testLayer(it) }
+            snow.start(world, listOf(bank, slope, native))
+            snow.tick()
+            (block.blockData as Snow).layers shouldBe 8
+            (slope.block(chunk).blockData as Snow).layers shouldBe 4
+            snow.cancelled(block) shouldBe true
+            snow.cancelled(grass, Material.DIRT) shouldBe true
+            snow.cancelled(native.block(chunk)) shouldBe false
+            slope.block(chunk).setBlockData(testLayer(3), false)
+            snow.cancelled(slope.block(chunk)) shouldBe false
+            val recovery = OriginWinterSnow { testLayer(it) }
+            recovery.start(world, listOf(bank, slope, native))
+            recovery.tick()
+            recovery.cancelled(block) shouldBe true
+            recovery.cancelled(slope.block(chunk)) shouldBe false
+            recovery.clear()
+            block.type shouldBe Material.AIR
+            (grass.blockData as Snowable).isSnowy shouldBe false
+            (slope.block(chunk).blockData as Snow).layers shouldBe 3
+            (native.block(chunk).blockData as Snow).layers shouldBe 5
+            chunk.persistentDataContainer.has(key) shouldBe false
         }
     }
 
