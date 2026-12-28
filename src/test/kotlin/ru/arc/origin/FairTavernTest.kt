@@ -70,6 +70,7 @@ class FairTavernTest : StringSpec({
         val feet = Location(null, -3.5, 70.0, 51.5, 180f, 0f)
         for (yaw in listOf(180f, 115f, -30f)) {
             val parts = FairTavernModel.keeper(feet.apply { this.yaw = yaw })
+            check(parts.all { it.worldLight })
             for (key in listOf("head", "cap", "fist1", "boot-1", "belt")) {
                 val part = parts.single { it.key == key }
                 val eye = Location(null, part.at.x, part.at.y, 43.0)

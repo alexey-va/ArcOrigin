@@ -26,7 +26,7 @@ internal data class FairGoblinPose(
 internal fun fairGoblinFrame(
     feet: Location, tick: Int, masked: Boolean = false,
     pose: FairGoblinPose = FairGoblinPose(), skin: (() -> ItemStack)? = null,
-): List<JobPart> = PilloryModel(feet).apply {
+): List<JobPart> = PilloryModel(feet, worldLight = true).apply {
     val green = Material.LIME_TERRACOTTA
     val jacket = Material.PURPLE_WOOL
     val brass = Material.GOLD_BLOCK
@@ -100,6 +100,6 @@ internal fun fairGoblinFrame(
         val center = from.offset(delta.x, delta.y + 1.62 * p * (1 - p), delta.z)
         // FIXED player heads are half-block cubes. Reuse the same stack supplier throughout the flight.
         parts += JobPart("mask", center, Material.PLAYER_HEAD, .76 + .28 * p,
-            yaw = yaw + pose.turn, pitch = pitch + .36 * sin(PI * p), item = skin, fixed = true)
+            yaw = yaw + pose.turn, pitch = pitch + .36 * sin(PI * p), item = skin, fixed = true, worldLight = true)
     }
 }.parts

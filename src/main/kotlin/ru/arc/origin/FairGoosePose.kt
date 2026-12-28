@@ -68,7 +68,7 @@ internal class FairGoosePose(at: Location, private val phase: Int, hitAge: Int =
         PilloryRelic.PITCH + .105 * sin(step) * stride,
         if (phase in 6..52) .72 * abs(sin(phase * PI / 4)) else .0)
 
-    fun frame(): List<JobPart> = PilloryModel(feet).apply {
+    fun frame(): List<JobPart> = PilloryModel(feet, worldLight = true).apply {
         val white = Material.SNOW_BLOCK
         val orange = Material.ORANGE_CONCRETE
         val up = bob - .052 * recoil

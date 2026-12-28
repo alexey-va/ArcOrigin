@@ -22,6 +22,7 @@ class OriginScribeFigureTest : StringSpec({
             val rest = scribeActorFrame(id, idle, skin)
             val moving = scribeActorFrame(id, work, skin)
             check(rest.size <= limit) { "NPC $id uses ${rest.size} body displays, budget $limit" }
+            (rest + moving).all { it.worldLight } shouldBe true
             val parts = moving.associateBy { it.key }
             parts.size shouldBe moving.size
             moving.map { it.key to it.material } shouldBe rest.map { it.key to it.material }

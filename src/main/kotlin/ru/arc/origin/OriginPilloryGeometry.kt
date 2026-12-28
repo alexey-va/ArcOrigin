@@ -17,7 +17,7 @@ internal fun PilloryKind.chairPosition(at: Location, tick: Int) = when (this) {
 }
 
 /** Local +Z is the front. Rotate both centres and cuboids around the prisoner's feet. */
-internal class PilloryModel(private val feet: Location) {
+internal class PilloryModel(private val feet: Location, var worldLight: Boolean = false) {
     val parts = mutableListOf<JobPart>()
     private val yaw = -Math.toRadians(feet.yaw.toDouble())
     private val c = cos(yaw)
@@ -29,7 +29,7 @@ internal class PilloryModel(private val feet: Location) {
     fun box(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double,
             turn: Double = .0, tilt: Double = .0, glow: Int? = null) {
         val at = JobPoint(feet.x + c * x + s * z, feet.y + y, feet.z - s * x + c * z)
-        parts.add(JobPart(key, at, mat, w, h, d, yaw + turn, pitch = tilt, glow = glow))
+        parts.add(JobPart(key, at, mat, w, h, d, yaw + turn, pitch = tilt, glow = glow, worldLight = worldLight))
     }
     // A solid one-texel bar stays visible without the multipart block's neighbour states.
     fun bar(key: String, x: Double, y: Double, z: Double, height: Double) =

@@ -66,6 +66,24 @@ class OriginPlazaDecorTest : FreeSpec({
         verify(exactly = 0) { owner.spawnText(any(), any()) }
     }
 
+    "a static Santa follows the ambient light while the lantern remains bright" {
+        MockBukkitTestRuntime.open().use {
+            val owner = mockk<PaperPacketDisplays>()
+            val world = mockk<World> { every { name } returns GUILD_WORLD }
+            val model = mockk<PacketItemDisplay>(relaxed = true)
+            val lamp = mockk<PacketItemDisplay>(relaxed = true)
+            val santa = OriginPlazaProp("arc_frost:ded_moroz", -25.1, 67.53125, 8.74, 60f, 1f, 1f, false)
+            val lantern = santa.copy(item = "arc_frost:path_lantern", x = -17.5)
+            every { owner.spawnItem(match { it.x == santa.x }, any()) } returns model
+            every { owner.spawnItem(match { it.x == lantern.x }, any()) } returns lamp
+            OriginPlazaDecor().show(world, listOf(santa, lantern), { owner }) { ItemStack(Material.PAPER) }
+            verify {
+                model.brightness = null
+                lamp.brightness = Display.Brightness(14, 15)
+            }
+        }
+    }
+
     "side firs keep their range and the gift mesh stays on its original interaction" {
         val owner = mockk<PaperPacketDisplays>()
         val world = mockk<World> { every { name } returns GUILD_WORLD }

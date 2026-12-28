@@ -25,10 +25,11 @@ internal fun PaperPacketDisplays.plazaGroup(center: Location, radius: Double, an
 /** One sightline for the entire fixture, including its captions and temporary attachments. */
 internal class PilloryDisplayFixture(
     renderer: PaperPacketDisplays, center: Location, radius: Double, frameTicks: Int,
-    sharedBlockBounds: Boolean = false,
+    blockBase: JobPoint? = null,
 ) : AutoCloseable {
     val audience = renderer.plazaGroup(center, radius, animated = frameTicks > 0)
-    val bounds = if (sharedBlockBounds) JobBlockBounds(center.jobPoint(), radius) else null
+    // The client samples world light at the display base. Keep it above the floor, independent of the audience centre.
+    val bounds = blockBase?.let { JobBlockBounds(it, radius) }
     val scene = OriginJobScene(renderer, requireNotNull(center.world), frameTicks, displayRange = PLAZA_PART_RANGE,
         blockBounds = bounds) { audience }
 
@@ -79,7 +80,7 @@ internal class OriginPilloryVisuals(
 
     fun relic(feet: Location, name: String, winter: Boolean = false) {
         check(relic == null)
-        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.0, .0), 2.0, 1, sharedBlockBounds = true)
+        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.0, .0), 2.0, 1, blockBase = feet.jobPoint())
         val impact = PilloryImpact(renderer, feet, null, retortLine, fixture.audience, hitLine = hitLine)
         val prop = PilloryRelicScene(renderer, feet.clone(), impact, monologue, fixture, winter)
         relic = prop
@@ -89,7 +90,7 @@ internal class OriginPilloryVisuals(
 
     fun stocksSkeleton(feet: Location, winter: Boolean, reply: (String?) -> String) {
         check(standing == null)
-        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.4, .0), 2.0, 1, sharedBlockBounds = true)
+        val fixture = PilloryDisplayFixture(renderer, feet.clone().add(.0, 1.4, .0), 2.0, 1, blockBase = feet.jobPoint())
         val impact = PilloryImpact(renderer, feet, null, { _, previous -> reply(previous) }, fixture.audience,
             upright = true, hitLine = hitLine)
         val prop = PilloryRelicScene(renderer, feet.clone(), impact, emptyList(), fixture, winter, upright = true)

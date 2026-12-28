@@ -5,12 +5,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.World
+import org.bukkit.entity.Display
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import org.bukkit.inventory.ItemStack
@@ -49,7 +51,10 @@ class OriginPilloryVisualsTest : StringSpec({
                 } else PilloryRelic.frame(at, tick, marks, winter = true)
                 val clean = pose(0, emptyList())
                 blocks.size shouldBe clean.size
-                val base = at.jobPoint().offset(dy = if (standing) -.6 else -1.0)
+                clean.single { it.key == "jaw" }.worldLight shouldBe true
+                clean.single { it.key == "spine" }.worldLight shouldBe true
+                clean.first { it.key.startsWith("yoke") }.worldLight shouldBe false
+                val base = at.jobPoint()
                 for (scale in listOf(.5, .75, 1.0)) {
                     val cutoff = 56.0 * scale
                     for (distance in listOf(cutoff - .001, cutoff + .001, 43.45)) {
@@ -78,11 +83,37 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 
+    "ambient lighting follows the part on a reused display while labels and supply piles stay lit" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("square")
+            val at = Location(world, -27.0, 68.0, 5.5)
+            val renderer = mockk<PaperPacketDisplays>()
+            val block = mockk<PacketBlockDisplay>(relaxed = true)
+            val label = mockk<PacketTextDisplay>(relaxed = true)
+            every { renderer.spawnBlock(any(), any()) } returns block
+            every { renderer.spawnText(any(), any()) } returns label
+            val jaw = PilloryRelic.stocksFace(at, 0, emptyList(), true).single { it.key == "jaw" }
+            val lit = jaw.copy(worldLight = false, label = Component.text("Книга"))
+            OriginJobScene(renderer, world, 1).use { scene ->
+                for (part in listOf(lit, jaw, jaw.copy(pitch = .17), lit)) scene.show(listOf(part))
+            }
+            verify(exactly = 1) { renderer.spawnBlock(any(), any()) }
+            verify(exactly = 2) { label.brightness = ORIGIN_TEXT_LIGHT }
+            verifyOrder {
+                block.brightness = Display.Brightness(15, 15)
+                block.brightness = null
+                block.brightness = Display.Brightness(15, 15)
+            }
+            verify(exactly = 1) { block.brightness = null }
+            for (kind in PilloryThrow.entries) originPilloryPile(kind, at).none { it.worldLight } shouldBe true
+        }
+    }
+
     "a translation-only jaw pose updates its local matrix without teleporting the shared anchor" {
         MockBukkitTestRuntime.open().use { paper ->
             val world = paper.addSimpleWorld("square")
             val at = Location(world, -27.0, 68.0, 5.5, 0f, 0f)
-            val bounds = JobBlockBounds(at.jobPoint().offset(dy = 1.4), 2.0)
+            val bounds = JobBlockBounds(at.jobPoint(), 2.0)
             val renderer = mockk<PaperPacketDisplays>()
             lateinit var block: PilloryBlockPose
             every { renderer.spawnBlock(any(), any()) } answers {
@@ -1003,6 +1034,11 @@ private class PilloryBlockPose(private val at: Location) {
                 .scale(pose.scale).rotate(pose.rightRotation)
             for (i in 0..7) {
                 val p = Vector3f((i and 1).toFloat(), (i shr 1 and 1).toFloat(), (i shr 2).toFloat())
+                // The iron chain is two crossed, three-texel-wide strips. The rest of its cube is air.
+                if (part.material == Material.IRON_CHAIN) {
+                    p.x = .5f + (p.x - .5f) * 3f / 16f
+                    p.z = .5f + (p.z - .5f) * 3f / 16f
+                }
                 val corner = matrix.transformPosition(Vector3f(p))
                 check(abs(corner.x) <= width / 2 && abs(corner.z) <= width / 2 && corner.y in 0f..height) { part.key }
                 if (t == 1f) {

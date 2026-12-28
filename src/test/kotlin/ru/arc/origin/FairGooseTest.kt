@@ -56,6 +56,7 @@ class FairGooseTest : StringSpec({
         keys.distinct().size shouldBe keys.size
         for (pose in poses) {
             val parts = pose.frame()
+            (parts + pose.skull()).all { it.worldLight } shouldBe true
             parts.map { it.key } shouldBe keys
             val foot = parts.filter { it.key.startsWith("web") }.minOf { it.at.y - it.height / 2 }
             (foot - at.y in .0.. .003) shouldBe true

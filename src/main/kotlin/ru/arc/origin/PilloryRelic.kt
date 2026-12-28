@@ -86,6 +86,7 @@ internal object PilloryRelic {
     fun frame(feet: Location, tick: Int, stains: List<PilloryThrow>, withSkull: Boolean = true,
               winter: Boolean = false): List<JobPart> = PilloryModel(feet).apply {
         stocks()
+        worldLight = true
         torso()
         limbs()
         if (winter) scarf()
@@ -117,7 +118,7 @@ internal object PilloryRelic {
     }
 
     /** Static shoulder board, chain, bound wrists and a slightly bent, uneven stance. */
-    fun stocksBody(feet: Location): List<JobPart> = originPilloryFrame(PilloryKind.STOCKS, feet) + PilloryModel(feet).apply {
+    fun stocksBody(feet: Location): List<JobPart> = originPilloryFrame(PilloryKind.STOCKS, feet) + PilloryModel(feet, worldLight = true).apply {
         rod("neck", JobPoint(.0, 1.24, -.03), JobPoint(.0, 1.747, .092), .125)
         rod("spine", JobPoint(.0, .658, -.072), JobPoint(.0, 1.25, -.03), .098)
         box("clavicle", bone, .0, 1.206, -.021, .786, .102, .113)
@@ -146,7 +147,7 @@ internal object PilloryRelic {
         }
     }.parts
 
-    fun stocksFace(feet: Location, tick: Int, stains: List<PilloryThrow>, winter: Boolean) = PilloryModel(feet).apply {
+    fun stocksFace(feet: Location, tick: Int, stains: List<PilloryThrow>, winter: Boolean) = PilloryModel(feet, worldLight = true).apply {
         val marks = stains.takeLast(8)
         skull(tick.coerceIn(0, DURATION), marks, upright = true, winter = winter)
         // Keep the lock and both eye sockets clear as the board accumulates stains.
@@ -188,7 +189,7 @@ internal object PilloryRelic {
     }
 
     fun detached(pivot: Location, pitch: Double = PITCH, chatter: Double = .0, glow: Int? = null) =
-        PilloryModel(pivot).apply { face(.0, .0, .0, pitch, chatter, null, glow) }.parts
+        PilloryModel(pivot, worldLight = true).apply { face(.0, .0, .0, pitch, chatter, null, glow) }.parts
 
     private fun PilloryModel.face(cx: Double, cy: Double, cz: Double, pitch: Double, chatter: Double,
                                   mark: PilloryThrow?, glow: Int? = null, winter: Boolean = false) {

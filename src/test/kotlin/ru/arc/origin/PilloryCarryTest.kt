@@ -77,6 +77,12 @@ class PilloryCarryTest : StringSpec({
             carry.take(player, PilloryThrow.MANURE)
             carry.held(id) shouldBe PilloryThrow.MANURE
             displays.size shouldBe 2 * (count + originPilloryItem(PilloryThrow.MANURE).size)
+            displays.forEach { verify { it.brightness = Display.Brightness(15, 15) } }
+            val lit = displays.size
+            val skull = PilloryRelic.detached(Location(null, .0, .0, .0))
+            carry.model(player, skull)
+            displays.size shouldBe lit + 2 * skull.size
+            displays.drop(lit).forEach { verify { it.brightness = null } }
             carry.drop(id)
             carry.drop(id)
             carry.clear()

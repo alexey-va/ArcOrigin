@@ -109,7 +109,7 @@ internal class PilloryCarry(private val renderer: PaperPacketDisplays) {
                     if (personal) display.showTo(id) else display.hideFrom(id)
                     display.billboard = if (personal) Display.Billboard.CENTER else Display.Billboard.FIXED
                     display.viewRange = PILLORY_VIEW_RANGE
-                    display.brightness = Display.Brightness(15, 15)
+                    display.brightness = part.brightness
                     display.pauseWhenNotObserved = false
                 }
             }

@@ -61,8 +61,10 @@ internal data class JobPart(
     val focusTarget: Int? = null,
     val basePitch: Double = 0.0,
     val ground: Boolean = false,
+    val worldLight: Boolean = false,
 ) {
     val block get() = depth > 0.0
+    val brightness get() = if (worldLight) null else Display.Brightness(15, 15)
     fun stack() = item?.invoke() ?: ItemStack(material)
 
     // A leaf folds about the tilted spine. Picking and rendering must use the same local axes.
@@ -112,8 +114,7 @@ internal data class JobPart(
 }
 
 /** Native Display bounds start at the bottom centre. One fixed base keeps every part at the same client cutoff. */
-internal class JobBlockBounds(center: JobPoint, radius: Double) {
-    val base = center.offset(dy = -radius)
+internal class JobBlockBounds(val base: JobPoint, radius: Double) {
     val size = (radius * 2).toFloat()
 }
 
@@ -159,7 +160,6 @@ internal class OriginJobScene(
         pauseWhenNotObserved = false
         isVisibleByDefault = viewer == null
         if (viewer != null) showTo(viewer)
-        brightness = Display.Brightness(15, 15)
         viewRange = displayRange
         return this
     }
@@ -172,6 +172,7 @@ internal class OriginJobScene(
     private fun label(part: JobPart) {
         val at = OriginCharmsBench.inscription(part.at).inWorld(world)
         val label = renderer.spawnText(at, checkNotNull(part.label)).mount("label-${part.key}", part.at)
+        label.brightness = ORIGIN_TEXT_LIGHT
         label.billboard = Display.Billboard.FIXED
         label.isShadowed = false
         label.backgroundColor = Color.fromARGB(0)
@@ -200,6 +201,9 @@ internal class OriginJobScene(
                 created.teleportDuration = frameTicks
                 created.interpolationDuration = frameTicks
                 created
+            }
+            if (before == null || before.block != part.block || before.worldLight != part.worldLight) {
+                display.brightness = part.brightness
             }
             if (before != null && part.block == before.block) {
                 if (bounds == null && before.at != part.at) display.teleport(part.at.inWorld(world))

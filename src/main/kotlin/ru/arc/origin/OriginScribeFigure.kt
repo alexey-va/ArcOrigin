@@ -55,7 +55,7 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
     fun body(side: Double, up: Double, z: Double = .0) =
         local(side, hip + up * cos(lean) - z * sin(lean), up * sin(lean) + z * cos(lean))
     fun cloth(key: String, mat: Material, side: Double, up: Double, z: Double, w: Double, h: Double, d: Double) {
-        add(JobPart(key, body(side, up, z), mat, w, h, d, yaw, pitch = lean))
+        add(JobPart(key, body(side, up, z), mat, w, h, d, yaw, pitch = lean, worldLight = true))
     }
 
     val black = Material.BLACK_WOOL
@@ -135,7 +135,7 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
             val depth = y * sin(pitch) + z * cos(pitch)
             val center = head.offset(x * cos(heading) + depth * sin(heading), y * cos(pitch) - z * sin(pitch),
                 depth * cos(heading) - x * sin(heading))
-            add(JobPart(key, center, mat, w, h, d, heading, pitch = pitch))
+            add(JobPart(key, center, mat, w, h, d, heading, pitch = pitch, worldLight = true))
         }
         face("head", Material.TERRACOTTA, .0, .032, .0, .495, .538, .477)
         face("brow", Material.BROWN_TERRACOTTA, .0, .030, .245, .398, .062, .033)
@@ -145,7 +145,7 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
             face("iris-$s", Material.GREEN_CONCRETE, s * .102, -.030, .253, .061, .063, .011)
         }
     } else {
-        add(JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true))
+        add(JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true, worldLight = true))
     }
 
     // A smith twists above the belt. The feet stay lined up with the work, even at full wind-up.
@@ -171,15 +171,15 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
         fun leg(key: String, mat: Material, top: JobPoint, end: JobPoint, w: Double) {
             val v = top - end
             add(JobPart("$name-$key", top - v * .5, mat, w, sqrt(v.dot(v)) + .019, w, stance,
-                pitch = atan2(v.dot(aheadLeg), v.y)))
+                pitch = atan2(v.dot(aheadLeg), v.y), worldLight = true))
         }
         leg("thigh", artisan?.trousers ?: if (kaspar) white else slate, thigh, knee, .239)
         leg("shin", artisan?.trousers ?: if (kaspar) pale else white, knee, ankle, .231)
         add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, .196 * step + .020),
-            if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance))
+            if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance, worldLight = true))
         if (artisan == null && !kaspar) {
             add(JobPart("$name-trim", legAt(side * .123, sole + .172, .196 * step + .020),
-                white, .244, .042, .285, yaw))
+                white, .244, .042, .285, yaw, worldLight = true))
             cloth("$name-strap", slate, side * .127, .464, .137, .050, .472, .022)
         }
 
@@ -211,13 +211,13 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
             val base = if (sine < .000001) atan2(axis.z, axis.y) else atan2(width.y, -width.z)
             val pitch = if (sine < .000001) .0 else atan2(axis.x, width.y * axis.z - width.z * axis.y)
             add(JobPart("$name-$key", top - v * ((start + stop) * .5), mat, w, length * (stop - start),
-                w, atan2(sine, width.x), pitch = if (key == "hand") pitch + Math.PI / 2 else pitch, basePitch = base))
+                w, atan2(sine, width.x), pitch = if (key == "hand") pitch + Math.PI / 2 else pitch, basePitch = base, worldLight = true))
         }
         link("sleeve", coat, shoulder, elbow, .225, -.255, 1.09)
         link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
         link("forearm", artisan?.shirt ?: if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
         if (hammer == null) {
-            add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw))
+            add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw, worldLight = true))
         } else {
             // Centre the fist on the handle and continue the forearm through the knuckles.
             val half = .090 / sqrt((elbow - grip).dot(elbow - grip)).coerceAtLeast(.001)

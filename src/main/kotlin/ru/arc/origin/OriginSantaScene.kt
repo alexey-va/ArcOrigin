@@ -27,8 +27,6 @@ import ru.arc.paper.scene.SpatialInputProfile
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
-internal val SANTA_LIGHT = Display.Brightness(14, 15)
-
 /** A gift can interrupt the wave. Recoil overlays either gesture without restarting or freezing it. */
 internal class OriginSantaMotion {
     private var start = 0L
@@ -112,7 +110,7 @@ internal class OriginSantaScene(
             val model = displays.spawnItem(at, item)
             handles[part] = model
             model.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-            model.brightness = SANTA_LIGHT
+            model.brightness = null
             model.viewRange = 1f
             model.pauseWhenNotObserved = false
             model.interpolationDuration = 2

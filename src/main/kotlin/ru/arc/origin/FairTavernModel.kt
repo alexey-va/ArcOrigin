@@ -127,7 +127,7 @@ internal object FairTavernModel {
     @JvmOverloads
     fun keeper(feet: Location, stride: Double = .0, anger: Double = .0, broom: Double = .0, sweep: Double = .0,
                replyAge: Int = -1, pour: FairKeeperPour? = null, eyes: JobPoint? = null, previousHead: JobPart? = null) =
-        PilloryModel(feet).apply {
+        PilloryModel(feet, worldLight = true).apply {
             val skin = Material.WHITE_TERRACOTTA
             val linen = Material.SMOOTH_SANDSTONE
             val step = sin(stride)

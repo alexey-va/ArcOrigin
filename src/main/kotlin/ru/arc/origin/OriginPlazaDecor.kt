@@ -168,8 +168,8 @@ internal class OriginPlazaDecor {
                 displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                     brightness = when {
-                        prop.item == "arc_frost:path_lantern" -> Display.Brightness(14, 15)
-                        santa != null && prop.dailyGift -> SANTA_LIGHT
+                        prop.item == "arc_frost:ded_moroz" -> null
+                        prop.item == "arc_frost:path_lantern" || (santa != null && prop.dailyGift) -> Display.Brightness(14, 15)
                         else -> Display.Brightness(11, 15)
                     }
                     viewRange = (prop.viewRangeBlocks ?: if (fir) 36f else 64f) / 64f

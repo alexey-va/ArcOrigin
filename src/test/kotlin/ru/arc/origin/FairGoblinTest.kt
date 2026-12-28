@@ -58,6 +58,7 @@ class FairGoblinTest {
         assertTrue(run.catch(id))
         assertFalse(run.catch(id))
         assertTrue(run.frame().any { it.key == "mask" })
+        assertTrue(run.frame().all { it.worldLight })
         repeat(10) { assertTrue(run.advance(at, eyes, false)) }
         assertTrue(run.frame().single { it.key == "mask" }.at.near(eyes.jobPoint(), .55))
         assertTrue(run.advance(at, eyes, false))
