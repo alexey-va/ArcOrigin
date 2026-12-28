@@ -155,7 +155,7 @@ class OriginScribeMotionTest : StringSpec({
                     val pose = checkNotNull(motion.sample(actor, false, false, emptySet()))
                     val tool = motion.held(pose).single()
                     val hand = scribeActorFrame(id, pose).single { it.key == "right-hand" }
-                    check(tool.pixel(3.5, 12.5).near(hand.at, 1e-6))
+                    check(tool.pixel(2.0, 14.0).near(hand.at, 1e-6))
                     return pose to tool
                 }
                 val rest = next()
@@ -166,19 +166,35 @@ class OriginScribeMotionTest : StringSpec({
                     val frames = List(samples) { next() }
                     val (loaded, raised) = frames[crest - 1]
                     check(loaded.right!!.y > feet.y + 1.80)
-                    check(raised.pixel(14.0, 9.0).y > feet.y + 2.23)
+                    check(raised.pixel(12.0, 11.0).y > feet.y + 2.23)
                     if (samples > 2) {
                         val (drive, head) = frames[crest]
                         check(drive.lean > loaded.lean)
-                        check(head.pixel(14.0, 9.0).y > target.y + .55)
+                        check(head.pixel(12.0, 11.0).y > target.y + .55)
                     }
                     val (hit, hammer) = frames.last()
                     check(loaded.yaw - hit.yaw > 15.0 && hit.lean - loaded.lean > .12)
-                    check(hammer.pixel(14.0, 9.0).near(target, 1e-6))
-                    check(abs(hammer.pixel(12.0, 11.0).y - hammer.pixel(16.0, 7.0).y) < 1e-6)
+                    check(hammer.pixel(12.0, 11.0).near(target, 1e-6))
+                    // The near corner strikes first. Every other corner on the diagonal edge clears the work.
+                    for (i in 1..4) check(hammer.pixel(12.0 + i, 11.0 - i).y > target.y)
                     check((hammer.pixel(10.5, 5.5) - hit.right!!).dot(facing) > .0)
-                    check(next().second.pixel(14.0, 9.0).y > target.y)
-                    if (samples >= 3) check(next().second.pixel(14.0, 9.0).y > target.y)
+                    val (rebound, rising) = next()
+                    check(rising.pixel(12.0, 11.0).y > target.y)
+                    for (pose in listOf(hit, rebound)) {
+                        val parts = scribeActorFrame(id, pose).associateBy { it.key }
+                        val hand = parts.getValue("right-hand").at
+                        val face = parts.getValue("head").at
+                        val sleeve = parts.getValue("right-sleeve")
+                        val forearm = parts.getValue("right-forearm")
+                        check(hand.y < face.y - .26 && hand.y < sleeve.at.y + .09)
+                        check(forearm.at.y < face.y - .27)
+                    }
+                    if (samples >= 3) {
+                        val clear = next().second.pixel(12.0, 11.0)
+                        // A high clasp can pass above the tool only once the tool is off the anvil.
+                        check(clear.y > feet.y + 1.08)
+                        check(clear.y > target.y || kotlin.math.hypot(clear.x - target.x, clear.z - target.z) > .42)
+                    }
                     next() shouldBe rest
                 }
             }
@@ -192,6 +208,8 @@ class OriginScribeMotionTest : StringSpec({
             strike(358, doran, anvil.offset(-.10, .075, .49))
             strike(349, edgar, anvil.offset(.045, .09, -.16), 10)
             strike(358, doran, anvil.offset(-.05, .12, .03), 6)
+            // The high edge of the sloping clasp used to pull the fist up to Doran’s eyes.
+            strike(358, JobPoint(76.6215, 70.0, 79.2315), JobPoint(75.62, 71.34, 80.5))
             // Existing servers can still be on the shorter, non-aligned clock during a reload.
             strike(349, edgar, anvil.offset(.045, .09, -.16), 3)
             strike(358, JobPoint(76.6215, 70.0, 79.2315), JobPoint(75.66, 71.22, 80.5), 4)

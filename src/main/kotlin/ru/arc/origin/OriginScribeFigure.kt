@@ -22,6 +22,7 @@ internal data class ScribePose @JvmOverloads constructor(
     // Authored steps settle both boots at stride zero. A walking cycle passes one boot over the other.
     val strideWeight: Double? = null,
     val smith: SmithStance? = null,
+    val braced: Boolean = false,
 ) {
     val step = sin(stride) * (strideWeight ?: 1.0)
     val lift = cos(stride) * (strideWeight ?: abs(step))
@@ -152,8 +153,10 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
     val stance = smith?.heading ?: yaw
     val aheadLeg = if (smith == null) forward else JobPoint(sin(stance), .0, cos(stance))
     fun legAt(side: Double, y: Double, z: Double, planted: Double = 1.0): JobPoint {
-        if (smith == null) return local(side, y, z)
-        val depth = z - smith.advance * planted
+        // The free-side boot bears the weight all the way through a series of blows.
+        val lead = if (pose.braced && side < .0) .225 else .0
+        if (smith == null) return local(side, y, z + lead * planted)
+        val depth = z + (lead - smith.advance) * planted
         return pose.feet.offset(-cos(stance) * side + aheadLeg.x * depth, y, sin(stance) * side + aheadLeg.z * depth)
     }
 

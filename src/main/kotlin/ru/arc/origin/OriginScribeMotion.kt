@@ -23,6 +23,9 @@ private class Stroke(phase: Double, mace: Boolean = false) {
 
 private const val MACE_SIZE = .74
 private const val MACE_GRIP = 4.5 / 16
+private const val SMITH_GRIP = 6.0 / 16
+private const val SMITH_REST_YAW = .78
+private const val SMITH_REST_PITCH = .235
 
 // With the shaft horizontal at impact, the diagonal lower edge of the head faces the iron.
 private fun Stroke.maceRotation(yaw: Double) = Quaterniond().rotationY(yaw - .23 + .66 * contact)
@@ -69,7 +72,8 @@ internal fun scribeWalkingPose(
         }
     }
     val lean = .032 * speed + .084 * stroke.contact - .038 * stroke.lift
-    val body = ScribePose(feet, yaw, direction, lean = lean, stride = phase, strideWeight = speed)
+    val body = ScribePose(feet, yaw, direction, lean = lean, stride = phase, strideWeight = speed,
+        braced = main == Material.MACE && !tongs && !saddle && speed == .0)
     val step = body.step
     val eye = body.eye()
     fun hand(right: Boolean, material: Material?): JobPoint? {
@@ -104,33 +108,44 @@ private fun smithMacePose(
     val drive = sin(PI * down)
     val lift = if (phase < .5) (.6 * smooth(up) + .4 * up) * (1 - down * (.34 + .66 * down)) else .0
     val load = lift - .18 * drive
-    val hit = smooth(down) - settle
+    val release = smooth(settle) * (.66 + .34 * settle)
+    val hit = smooth(down) - release
     val weight = smooth(2 * up) - settle
-    val advance = ((reach - 1.16) * .59).coerceIn(-.24, .38) * hit
-    val lean = (.089 + ((reach - .98) * .85).coerceIn(.0, .56)) * hit - .052 * load
-    val turn = aim + 19 * load - 9 * hit
+    val advance = ((reach - 1.20) * .61).coerceIn(-.185, .33) * hit
+    val lean = (.10 + ((reach - 1.02) * .42).coerceIn(.0, .25)) * hit - .052 * load
+    val turn = aim + 19 * load - 21 * hit
     val waist = feet.local(aim, .0, .0, advance)
-    val side = .47 + (.99 - reach).coerceIn(.0, .23) * .71
-    val contact = Quaterniond().rotationY(heading + side).rotateX(PI / 4).rotateY(-PI / 2)
-    // The five lowest pixel corners run from (12, 11) to (16, 7). Aim their midpoint.
-    val face = contact.transform(Vector3d(MACE_GRIP + 6.0 / 16, MACE_GRIP - 1.0 / 16, .0).mul(MACE_SIZE))
+    val side = .51 + (1.20 - reach).coerceIn(.0, .42) * .59
+    // Strike with the near corner of the head. Lifting the shaft towards high stock
+    // keeps the grip below the shoulder, instead of carrying the fist past the cheek.
+    val contactPitch = (.34 - (delta.y - 1.10) * .79).coerceIn(.11, .38)
+    val contact = Quaterniond().rotationY(heading + side).rotateX(contactPitch).rotateY(-PI / 2)
+    val face = contact.transform(Vector3d(SMITH_GRIP + 4.0 / 16, SMITH_GRIP - 3.0 / 16, .0).mul(MACE_SIZE))
     val impact = target.offset(-face.x, -face.y, -face.z)
     val carry = feet.local(yaw, -.342, 1.018, .316)
     val raised = feet.local(aim, -.494, 1.866, .025)
+    // Keep the head of the tool over the stock on the first rebound. Draw it back
+    // only after the nearer edge has cleared the raised lip of the clasp.
+    val bounce = sin(PI * settle)
+    val draw = smooth(3 * settle - 1) * (1 - settle)
     val grip = when {
         phase < .25 -> carry.towards(raised, lift).local(aim, -.048 * sin(PI * up), .0, .164 * sin(PI * up))
-        phase < .5 -> raised.towards(impact, 1 - lift).local(aim, -.112 * drive, .042 * drive,
-            (.14 + .25 * (reach - .84)) * drive)
-        else -> impact.towards(carry, settle).local(aim, -.112 * sin(PI * settle), .193 * sin(PI * settle), .0)
+        phase < .5 -> raised.towards(impact, 1 - lift).local(aim, -.071 * drive, -.136 * drive,
+            (.145 + .25 * (reach - .84)) * drive)
+        else -> impact.towards(carry, release).local(aim, .053 * bounce + .21 * draw,
+            .039 * bounce - .042 * draw, .057 * bounce)
     }
-    val pitch = if (phase < .5) .058 - 1.485 * up + (PI / 4 + 1.427) * down else
-        PI / 4 - (PI / 4 - .058) * settle - .12 * sin(PI * settle)
-    val rotation = smithRotation(heading - .23 + (.23 + side) * hit, pitch - PI / 4, (.99 - .63 * lift) * weight)
-        .rotateX(PI / 4).rotateY(-PI / 2)
+    val pitch = if (phase < .5) SMITH_REST_PITCH - (SMITH_REST_PITCH + 1.427) * up + (contactPitch + 1.427) * down
+        else contactPitch + (SMITH_REST_PITCH - contactPitch) * release - .113 * bounce
+    val tilt = if (phase < .25) .36 * weight else .36 * lift + .17 * drive
+    val toolYaw = if (phase < .5) SMITH_REST_YAW - (SMITH_REST_YAW + .23) * up + (.23 + side) * hit
+        else side + (SMITH_REST_YAW - side) * release + .34 * bounce
+    val rotation = smithRotation(heading + toolYaw, pitch - contactPitch, tilt)
+        .rotateX(contactPitch).rotateY(-PI / 2)
     val left = if (off != null && !off.isAir) waist.local(turn, .342, 1.018, .316)
         else waist.local(turn, .356 + .07 * weight, .812 + .08 * hit, .032 + .39 * sin(lean))
-    return ScribePose(waist, turn, target, grip, left, lean, crouch = .32 * advance * advance,
-        smith = SmithStance(heading, load, weight, rotation, advance))
+    return ScribePose(waist, turn, target, grip, left, lean, crouch = .13 * advance * advance,
+        smith = SmithStance(heading, load, weight, rotation, advance), braced = true)
 }
 
 /** Turn the grips with the torso before blending. A half-turn must not pull either fist through the coat. */
@@ -168,6 +183,7 @@ private data class HeldStack(val stack: ItemStack) : () -> ItemStack {
 internal fun scribeHandheld(
     key: String, grip: JobPoint, material: Material, rotation: Quaterniond, size: Double,
     item: (() -> ItemStack)? = null,
+    handle: Double = if (material == Material.MACE) MACE_GRIP else 3.5 / 16,
 ): JobPart {
     // JobPart stores X-Y-X, just as for the tilted features in FairTavernModel.
     val sum = atan2(rotation.x, rotation.w)
@@ -176,7 +192,7 @@ internal fun scribeHandheld(
         basePitch = sum + difference, yaw = 2 * atan2(hypot(rotation.y, rotation.z), hypot(rotation.w, rotation.x)),
         pitch = sum - difference)
     // Use the exact float rotation sent to the client, including at the X-Y-X seam.
-    val arm = (size * if (material == Material.MACE) MACE_GRIP else 3.5 / 16).toFloat()
+    val arm = (size * handle).toFloat()
     val center = tool.rotation().transform(Vector3f(arm, arm, 0f))
     return tool.copy(at = grip.offset(center.x.toDouble(), center.y.toDouble(), center.z.toDouble()))
 }
@@ -206,8 +222,15 @@ internal fun scribeEquipment(
         }
         val stroke = Stroke(if (right) swing else .0, stack.type == Material.MACE)
         if (stack.type == Material.MACE) {
-            val rotation = (if (right) pose.smith?.mace else null) ?: stroke.maceRotation(yaw)
-            parts.add(scribeHandheld(key, grip, stack.type, rotation, MACE_SIZE, item))
+            val smith = right && (actorId == Artisan.DORAN.id || actorId == Artisan.EDGAR.id || pose.smith != null)
+            val rotation = when {
+                smith && pose.smith?.mace != null -> pose.smith.mace
+                smith && (swing == .0 || swing == 1.0) -> Quaterniond().rotationY(yaw + SMITH_REST_YAW)
+                    .rotateX(SMITH_REST_PITCH).rotateY(-PI / 2)
+                else -> stroke.maceRotation(yaw)
+            }
+            parts.add(scribeHandheld(key, grip, stack.type, rotation, MACE_SIZE, item,
+                if (smith) SMITH_GRIP else MACE_GRIP))
             return
         }
         val pitch = .058 - .83 * stroke.lift + 1.04 * stroke.contact
