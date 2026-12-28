@@ -66,16 +66,16 @@ class OriginPlazaDecorTest : FreeSpec({
         verify(exactly = 0) { owner.spawnText(any(), any()) }
     }
 
-    "firs have a 36 block range and a box from trunk to star without moving the model" {
+    "side firs keep their range and the gift mesh stays on its original interaction" {
         val owner = mockk<PaperPacketDisplays>()
         val world = mockk<World> { every { name } returns GUILD_WORLD }
         val tree = mockk<PacketItemDisplay>(relaxed = true)
         val parcel = mockk<PacketItemDisplay>(relaxed = true)
         val stack = mockk<ItemStack>()
         val fir = OriginPlazaProp("arc_frost:fir_tree", -4.05, 72.0, 9.55, -20f, 2.75f, 2.75f, false, 4f)
-        val gift = fir.copy(item = "arc_frost:presents", x = -3.01)
+        val gift = fir.copy(item = "arc_frost:presents", x = -3.01, dailyGift = true)
         every { owner.spawnItem(match { it.x == fir.x && it.y == 69.875 && it.z == fir.z }, stack) } returns tree
-        every { owner.spawnItem(match { it.x == gift.x && it.y == gift.y && it.z == gift.z }, stack) } returns parcel
+        every { owner.spawnItem(match { it.x == gift.x && it.y == gift.y - 2.125 && it.z == gift.z }, stack) } returns parcel
 
         val decor = OriginPlazaDecor()
         decor.show(world, listOf(fir, gift), { owner }) { stack }
@@ -88,10 +88,44 @@ class OriginPlazaDecorTest : FreeSpec({
                 it.translation == Vector3f(0f, 2.125f, 0f) && it.scale == Vector3f(2.75f, 4f, 2.75f)
             }
             parcel.viewRange = 1f
-            parcel.transformation = match { it.translation == Vector3f() }
+            parcel.displayWidth = 6.1875f
+            parcel.displayHeight = 4.45f
+            parcel.transformation = match { it.translation == Vector3f(0f, 2.125f, 0f) }
         }
-        verify(exactly = 0) { parcel.displayWidth = any() }
-        verify(exactly = 0) { parcel.displayHeight = any() }
+    }
+
+    "the central fir remains visible at the entrance with 75 percent entity distance" {
+        val owner = mockk<PaperPacketDisplays>()
+        val world = mockk<World> { every { name } returns GUILD_WORLD }
+        val tree = mockk<PacketItemDisplay>(relaxed = true)
+        val stack = mockk<ItemStack>()
+        val fir = plazaConfig(repair = false, prop = "arc_frost:fir_tree", range = ", view-range: 48").plazaProps.single()
+        fir.viewRangeBlocks shouldBe 48f
+        every { owner.spawnItem(any(), stack) } returns tree
+        OriginPlazaDecor().show(world, listOf(fir), { owner }) { stack }
+        verify { tree.viewRange = 0.75f }
+        plazaConfig(repair = false, range = ", view-range: 0").plazaProps.single().viewRangeBlocks shouldBe null
+    }
+
+    "stretched garlands cover both ends and the sag without moving the cable joints" {
+        val owner = mockk<PaperPacketDisplays>()
+        val world = mockk<World> { every { name } returns GUILD_WORLD }
+        val stack = mockk<ItemStack>()
+        for (item in listOf("arc_frost:garland", "arc_frost:garland_long")) {
+            val cable = mockk<PacketItemDisplay>(relaxed = true)
+            val prop = OriginPlazaProp(item, 5.0, 76.0, -28.0, 47f, 2f, 4f, false)
+            val lift = if (item.endsWith("_long")) 0.725f else 0.925f
+            every { owner.spawnItem(match { it.y == prop.y - lift }, stack) } returns cable
+            OriginPlazaDecor().show(world, listOf(prop), { owner }) { stack }
+            verify {
+                cable.viewRange = 1f
+                cable.displayWidth = match { it > 8f }
+                cable.displayHeight = match { it >= lift + 0.10f }
+                cable.transformation = match {
+                    it.translation == Vector3f(0f, lift, 0f) && it.scale == Vector3f(4f, 2f, 2f)
+                }
+            }
+        }
     }
 
     "rebuild removes only owned models and puts a bright caption on the repair panel" {
@@ -128,6 +162,7 @@ class OriginPlazaDecorTest : FreeSpec({
 private fun plazaConfig(
     open: Boolean = false, winter: Boolean = true, repair: Boolean = true,
     world: String = GUILD_WORLD, portalX: Double = 13.56, scale: Double = 3.0,
+    prop: String = "winter:lights", range: String = "",
 ): OriginPortalsConfig {
     val directory = Files.createTempDirectory("origin-plaza")
     try {
@@ -146,7 +181,7 @@ private fun plazaConfig(
               new-year:
                 enabled: $winter
                 props:
-                  - {item: 'winter:lights', x: 5, y: 75.5, z: 0.5, yaw: 90, scale: $scale, scale-x: 4.25}
+                  - {item: '$prop', x: 5, y: 75.5, z: 0.5, yaw: 90, scale: $scale, scale-x: 4.25$range}
               new-biomes-repair:
                 enabled: $repair
                 item: 'works:screen'

@@ -14,6 +14,10 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import org.bukkit.inventory.ItemStack
+import org.bukkit.util.Transformation
+import org.joml.Matrix4f
+import org.joml.Quaternionf
+import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketTextDisplay
@@ -26,6 +30,75 @@ import java.util.UUID
 import kotlin.math.abs
 
 class OriginPilloryVisualsTest : StringSpec({
+    "both skeletons share one cutoff per figure and keep every corner through the hit and reset" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("square")
+            for (standing in listOf(true, false)) {
+                val at = if (standing) Location(world, -27.0, 68.0, 5.5, -90f, 0f)
+                    else Location(world, -24.38, 67.0, -4.18, 90f, 0f)
+                val blocks = mutableListOf<PilloryBlockPose>()
+                val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+                every { renderer.spawnBlock(any(), any()) } answers {
+                    PilloryBlockPose(firstArg()).also(blocks::add).display()
+                }
+                val shots = mockk<PaperPacketDisplays>(relaxed = true)
+                val visuals = OriginPilloryVisuals(renderer, shots, { _, _ -> "" }) { _, _ -> "Попал!" }
+                if (standing) visuals.stocksSkeleton(at, true) { "" } else visuals.relic(at, "addscoren", true)
+                fun pose(tick: Int, marks: List<PilloryThrow>) = if (standing) {
+                    PilloryRelic.stocksBody(at) + PilloryRelic.stocksFace(at, tick, marks, winter = true)
+                } else PilloryRelic.frame(at, tick, marks, winter = true)
+                val clean = pose(0, emptyList())
+                blocks.size shouldBe clean.size
+                val base = at.jobPoint().offset(dy = if (standing) -.6 else -1.0)
+                for (scale in listOf(.5, .75, 1.0)) {
+                    val cutoff = 56.0 * scale
+                    for (distance in listOf(cutoff - .001, cutoff + .001, 43.45)) {
+                        val eye = base.offset(dx = distance)
+                        blocks.map { it.visibleFrom(eye, scale) }.toSet() shouldBe setOf(distance < cutoff)
+                    }
+                }
+                val byKey = clean.map { it.key }.zip(blocks).toMap()
+                clean.forEach { part -> byKey.getValue(part.key).checkPose(part, base) }
+                val tomato = PilloryThrow.TOMATO
+                val head = if (standing) at.clone().add(.39, 1.8, .0) else PilloryRelic.head(at)
+                val hand = head.clone().add(5.0, .0, .0)
+                visuals.throwAtRelic(tomato, hand, head, inStocks = standing)
+                repeat(OriginPilloryMotion(tomato, hand.jobPoint(), head.jobPoint()).hitTick) { visuals.tick() }
+                for (tick in 0..PilloryRelic.DURATION) {
+                    if (tick != 0) visuals.tick()
+                    val frame = pose(tick, listOf(tomato))
+                    blocks.size shouldBe frame.size
+                    frame.forEach { part ->
+                        val block = if (part.key == "stain0") blocks.last() else byKey.getValue(part.key)
+                        block.checkPose(part, base)
+                    }
+                }
+                visuals.close()
+            }
+        }
+    }
+
+    "a translation-only jaw pose updates its local matrix without teleporting the shared anchor" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("square")
+            val at = Location(world, -27.0, 68.0, 5.5, 0f, 0f)
+            val bounds = JobBlockBounds(at.jobPoint().offset(dy = 1.4), 2.0)
+            val renderer = mockk<PaperPacketDisplays>()
+            lateinit var block: PilloryBlockPose
+            every { renderer.spawnBlock(any(), any()) } answers {
+                PilloryBlockPose(firstArg()).also { block = it }.display()
+            }
+            val jaw = PilloryRelic.stocksFace(at, 0, emptyList(), true).single { it.key == "jaw" }
+            OriginJobScene(renderer, world, 1, displayRange = PLAZA_PART_RANGE, blockBounds = bounds).use { scene ->
+                for (pose in listOf(jaw, jaw.copy(at = jaw.at.offset(dy = -.084, dz = -.04)), jaw)) {
+                    scene.show(listOf(pose))
+                    block.checkPose(pose, bounds.base)
+                }
+                verify(exactly = 1) { renderer.spawnBlock(any(), any()) }
+            }
+        }
+    }
+
     "each fixture shares a sightline including the face and caption, while supplies stay independent" {
         MockBukkitTestRuntime.open().use { paper ->
             val world = paper.addSimpleWorld("square")
@@ -46,6 +119,9 @@ class OriginPilloryVisualsTest : StringSpec({
             val figure = groups.single()
             verify(exactly = PilloryRelic.frame(at, 0, emptyList()).size) { body.audienceGroup = figure }
             verify { title.audienceGroup = figure }
+            verify { title.viewRange = PILLORY_VIEW_RANGE }
+            val base = at.clone().subtract(0.0, 1.0, 0.0)
+            check(base.distance(relicImpactAnchor(at)) < (PLAZA_PART_RANGE - PILLORY_VIEW_RANGE) * 64 * .5)
             val tomatoes = Location(world, -24.25, 67.0, 3.25)
             val manure = Location(world, -24.25, 67.0, -1.25)
             repeat(2) { visuals.supplies(tomatoes, manure) }
@@ -894,6 +970,52 @@ class OriginPilloryVisualsTest : StringSpec({
         }
     }
 })
+
+private class PilloryBlockPose(private val at: Location) {
+    private var width = 0f
+    private var height = 0f
+    private var range = 0f
+    private lateinit var pose: Transformation
+    private var previous: Transformation? = null
+
+    fun display() = mockk<PacketBlockDisplay>(relaxed = true).also { display ->
+        every { display.teleport(any()) } answers { error("A shared display anchor moved") }
+        every { display.transformation = any() } answers { pose = firstArg() }
+        every { display.displayWidth = any() } answers { width = firstArg() }
+        every { display.displayHeight = any() } answers { height = firstArg() }
+        every { display.viewRange = any() } answers { range = firstArg() }
+    }
+
+    fun visibleFrom(eye: JobPoint, scale: Double): Boolean {
+        val offset = eye - at.jobPoint()
+        val distance = range * 64.0 * scale
+        return offset.dot(offset) < distance * distance
+    }
+
+    fun checkPose(part: JobPart, base: JobPoint) {
+        check(at.jobPoint().near(base, 1e-8) && width == 4f && height == 4f && range == PLAZA_PART_RANGE)
+        val old = previous ?: pose
+        // The client interpolates rotation and translation separately. The culling box follows
+        // the packet position, so test its local coordinates even between the two keyframes.
+        for (t in listOf(.25f, .5f, .75f, 1f)) {
+            val matrix = Matrix4f().translation(Vector3f(old.translation).lerp(pose.translation, t))
+                .rotate(Quaternionf(old.leftRotation).slerp(pose.leftRotation, t))
+                .scale(pose.scale).rotate(pose.rightRotation)
+            for (i in 0..7) {
+                val p = Vector3f((i and 1).toFloat(), (i shr 1 and 1).toFloat(), (i shr 2).toFloat())
+                val corner = matrix.transformPosition(Vector3f(p))
+                check(abs(corner.x) <= width / 2 && abs(corner.z) <= width / 2 && corner.y in 0f..height) { part.key }
+                if (t == 1f) {
+                    val expected = p.sub(.5f, .5f, .5f).mul(part.width.toFloat(), part.height.toFloat(), part.depth.toFloat())
+                        .rotate(part.rotation())
+                    val world = at.jobPoint().offset(corner.x.toDouble(), corner.y.toDouble(), corner.z.toDouble())
+                    check(world.near(part.at.offset(expected.x.toDouble(), expected.y.toDouble(), expected.z.toDouble()), 1e-6)) { part.key }
+                }
+            }
+        }
+        previous = pose
+    }
+}
 
 private fun trackingPilloryRenderer(live: MutableSet<Int>): PaperPacketDisplays {
     var spawned = 0

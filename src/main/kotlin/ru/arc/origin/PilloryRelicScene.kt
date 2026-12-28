@@ -26,7 +26,7 @@ internal class PilloryRelicScene(
 ) : AutoCloseable {
     // Keep the large, fixed yoke out of the per-tick jaw animation. Both share one sightline.
     private val stocks = if (upright) OriginJobScene(renderer, requireNotNull(at.world), 0,
-        displayRange = PLAZA_PART_RANGE) { fixture.audience } else null
+        displayRange = PLAZA_PART_RANGE, blockBounds = fixture.bounds) { fixture.audience } else null
     private val marks = ArrayDeque<PilloryThrow>()
     private val story = PilloryMonologue(monologue, ::showSource)
     private var nameplate: Component = Component.empty()
@@ -117,7 +117,8 @@ internal class PilloryRelicScene(
             isShadowed = true
             backgroundColor = Color.fromARGB(148, 25, 16, 11)
             brightness = Display.Brightness(15, 15)
-            viewRange = PLAZA_PART_RANGE
+            // The higher nameplate must disappear before the figure, even at 50% entity distance.
+            viewRange = PILLORY_VIEW_RANGE
             transformation = Transformation(Vector3f(0f, .60f, 0f), Quaternionf(), Vector3f(1.14f), Quaternionf())
         }
     }

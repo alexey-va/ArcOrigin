@@ -111,6 +111,12 @@ internal data class JobPart(
     }
 }
 
+/** Native Display bounds start at the bottom centre. One fixed base keeps every part at the same client cutoff. */
+internal class JobBlockBounds(center: JobPoint, radius: Double) {
+    val base = center.offset(dy = -radius)
+    val size = (radius * 2).toFloat()
+}
+
 /** The furniture is shared. Each worker's order is a separate, private set of displays. */
 internal class OriginJobScene(
     private val renderer: PaperPacketDisplays,
@@ -118,6 +124,7 @@ internal class OriginJobScene(
     private val frameTicks: Int,
     private val viewer: UUID? = null,
     private val displayRange: Float = 14f / 64f,
+    private val blockBounds: JobBlockBounds? = null,
     // A public fixture can lend the same gate to several scenes. Resolve only on mount.
     private val audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = null,
 ) : AutoCloseable {
@@ -180,17 +187,22 @@ internal class OriginJobScene(
         for (part in frame) {
             val before = parts.firstOrNull { it.key == part.key }
             if (before == part) continue
-            val at = part.at.inWorld(world)
+            val bounds = if (part.block) blockBounds else null
             val display = displays[part.key] ?: run {
+                val at = (bounds?.base ?: part.at).inWorld(world)
                 val created = if (part.block) renderer.spawnBlock(at, part.material.createBlockData())
                     else renderer.spawnItem(at, part.stack())
                 created.mount(part.key, part.at)
+                if (bounds != null) {
+                    created.displayWidth = bounds.size
+                    created.displayHeight = bounds.size
+                }
                 created.teleportDuration = frameTicks
                 created.interpolationDuration = frameTicks
                 created
             }
             if (before != null && part.block == before.block) {
-                if (before.at != part.at) display.teleport(at)
+                if (bounds == null && before.at != part.at) display.teleport(part.at.inWorld(world))
                 if (before.material != part.material || before.item != part.item) {
                     if (display is PacketItemDisplay) display.itemStack = part.stack()
                     if (display is PacketBlockDisplay) display.blockData = part.material.createBlockData()
@@ -206,8 +218,9 @@ internal class OriginJobScene(
                 display.isGlowing = part.glow != null
                 display.glowColorOverride = outline(part)
             }
-            // A walking figure translates many rigid pieces without changing their local transform.
-            if (before != null && part.width == before.width && part.height == before.height &&
+            // With a shared anchor, even pure movement must update the local transform.
+            if (before != null && (bounds == null || before.at == part.at) &&
+                part.width == before.width && part.height == before.height &&
                 part.depth == before.depth && part.pitch == before.pitch && part.yaw == before.yaw &&
                 part.basePitch == before.basePitch && part.fixed == before.fixed && part.ground == before.ground) continue
             val depth = when {
@@ -220,6 +233,10 @@ internal class OriginJobScene(
             val origin = Vector3f()
             if (part.block) {
                 rotation.transform(origin.set(scale).mul(-.5f))
+                if (bounds != null) {
+                    val offset = part.at - bounds.base
+                    origin.add(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
+                }
             } else if (display is PacketItemDisplay && (before == null || before.block ||
                     before.fixed != part.fixed || before.ground != part.ground)) {
                 display.itemDisplayTransform = if (part.ground) ItemDisplay.ItemDisplayTransform.GROUND

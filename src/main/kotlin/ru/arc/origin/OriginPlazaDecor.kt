@@ -41,6 +41,7 @@ internal data class OriginPlazaProp(
     val repair: Boolean,
     val scaleY: Float = scale,
     val dailyGift: Boolean = false,
+    val viewRangeBlocks: Float? = null,
 ) {
     // The sign sits just outside the front of the repair model. Text and FIXED items
     // have opposite forward axes. TextDisplay positions the bottom of its two rows.
@@ -88,6 +89,7 @@ internal data class OriginPlazaProp(
                 item, number("x") ?: return null, number("y") ?: return null, number("z") ?: return null,
                 number("yaw")?.takeIf { it in -360.0..360.0 }?.toFloat() ?: return null, scale, scaleX, repair, scaleY,
                 !repair && item == "arc_frost:presents" && row["daily-gift"] == true,
+                if (repair) null else number("view-range")?.takeIf { it in 1.0..64.0 }?.toFloat(),
             )
         }
     }
@@ -101,6 +103,23 @@ private val WINTER_MODELS = setOf(
 internal fun winterModel(key: String) = ItemStack(Material.PAPER).apply {
     check(editMeta { it.setItemModel(requireNotNull(NamespacedKey.fromString(key))) })
 }
+
+// FIXED model extents in blocks, measured from the 8px model pivot. A horizontal
+// radius covers every yaw, including strings stretched independently along X.
+private data class PlazaBounds(val radius: Float, val below: Float, val above: Float)
+
+private val PLAZA_BOUNDS = mapOf(
+    "arc_frost:fir_tree" to PlazaBounds(1f, 0.5f, 1.5f),
+    "arc_frost:garland" to PlazaBounds(1.02f, 0.4f, 0.05f),
+    "arc_frost:garland_long" to PlazaBounds(1.02f, 0.3f, 0.05f),
+    "arc_frost:lamp_post" to PlazaBounds(0.25f, 0.5f, 1.5f),
+    "arc_frost:presents" to PlazaBounds(1.125f, 0.5f, 0.55f),
+    "arc_frost:path_lantern" to PlazaBounds(0.5f, 0f, 1.5f),
+    "arc_frost:candy_cane" to PlazaBounds(0.7f, 0f, 1.5f),
+    "arc_frost:wreath" to PlazaBounds(0.75f, 1.25f, 0f),
+    "arc_frost:stocking_pair" to PlazaBounds(0.8f, 1f, 0f),
+    "arc_frost:bells" to PlazaBounds(0.7f, 0.85f, 0f),
+)
 
 /** Only owns its handles on the shared prop renderer. Never edits the map or loads chunks. */
 internal class OriginPlazaDecor {
@@ -140,9 +159,10 @@ internal class OriginPlazaDecor {
                 if (santa != null && prop == settings?.actor) continue
                 val stack = items[prop.item] ?: continue
                 val fir = !prop.repair && prop.item == "arc_frost:fir_tree"
-                // The FIXED pine spans y=0..32 around an 8-pixel pivot. Native display
-                // bounds start at the entity's feet, so offset the mesh back into place.
-                val lift = if (fir) prop.scaleY * 0.5f + 0.125f else 0f
+                // Native bounds start at the feet. Move only the anchor and compensate
+                // in the transform so the mesh and the parcel interaction stay aligned.
+                val bounds = if (prop.repair) null else PLAZA_BOUNDS[prop.item]
+                val lift = if (bounds == null) 0f else bounds.below * prop.scaleY + 0.125f
                 val at = Location(world, prop.x, prop.y - lift, prop.z)
                 displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
@@ -151,12 +171,10 @@ internal class OriginPlazaDecor {
                         santa != null && prop.dailyGift -> SANTA_LIGHT
                         else -> Display.Brightness(11, 15)
                     }
-                    if (fir) {
-                        viewRange = 36f / 64f
-                        displayWidth = 2f * maxOf(prop.scaleX, prop.scale)
-                        displayHeight = 2f * prop.scaleY + 0.25f
-                    } else {
-                        viewRange = 1f
+                    viewRange = (prop.viewRangeBlocks ?: if (fir) 36f else 64f) / 64f
+                    if (bounds != null) {
+                        displayWidth = 2f * bounds.radius * maxOf(prop.scaleX, prop.scale)
+                        displayHeight = (bounds.below + bounds.above) * prop.scaleY + 0.25f
                     }
                     // Use the full angle instead of quantized packet yaw at cable joints.
                     transformation = Transformation(Vector3f(0f, lift, 0f), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),
