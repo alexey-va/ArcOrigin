@@ -696,6 +696,7 @@ object OriginPortalsModule : PluginModule, Listener {
     private val snow = OriginWinterSnow()
     private var modelListener: Listener? = null
     internal val plazaDisplayCount get() = plaza.size
+    internal val santa get() = plaza.santa
     private var task: ScheduledTask? = null
     private var lifecycleTasks = LifecycleTaskScope()
     private var tick = 0

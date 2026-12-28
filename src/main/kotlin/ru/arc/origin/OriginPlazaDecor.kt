@@ -124,7 +124,8 @@ private val PLAZA_BOUNDS = mapOf(
 /** Only owns its handles on the shared prop renderer. Never edits the map or loads chunks. */
 internal class OriginPlazaDecor {
     private val handles = mutableListOf<PacketDisplay>()
-    private var santa: OriginSantaScene? = null
+    var santa: OriginSantaScene? = null
+        private set
     val size get() = handles.size + (santa?.size ?: 0)
 
     fun show(

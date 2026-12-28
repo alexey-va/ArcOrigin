@@ -29,15 +29,16 @@ import java.util.concurrent.CancellationException
 
 internal val SANTA_LIGHT = Display.Brightness(14, 15)
 
-/** One public gesture. An actual gift can interrupt the wave, starting at its current pose. */
+/** A gift can interrupt the wave. Recoil overlays either gesture without restarting or freezing it. */
 internal class OriginSantaMotion {
     private var start = 0L
     private var greeting: OriginSantaPose? = null
     private var offering: OriginSantaPose? = null
     private var nextGreeting = 0L
+    private var lastHit: Pair<Long, PilloryThrow>? = null
 
     fun wave(tick: Long, look: OriginSantaPose, cooldown: Int) {
-        if (tick < nextGreeting || pose(tick) != OriginSantaPose.REST) return
+        if (tick < nextGreeting || gesture(tick) != OriginSantaPose.REST) return
         start = tick
         greeting = look
         offering = null
@@ -46,13 +47,23 @@ internal class OriginSantaMotion {
 
     fun offer(tick: Long) {
         if (offering != null && tick - start < OriginSantaPose.GIFT_TICKS) return
-        offering = pose(tick)
+        offering = gesture(tick)
         greeting = null
         start = tick
         nextGreeting = maxOf(nextGreeting, tick + OriginSantaPose.GIFT_TICKS + 20)
     }
 
+    fun hit(tick: Long, item: PilloryThrow) {
+        lastHit = tick to item
+    }
+
     fun pose(tick: Long): OriginSantaPose {
+        val pose = gesture(tick)
+        val (contact, item) = lastHit ?: return pose
+        return pose.recoil(tick - contact, item)
+    }
+
+    private fun gesture(tick: Long): OriginSantaPose {
         val elapsed = (tick - start).coerceIn(0, 100).toInt()
         return offering?.let { OriginSantaPose.offer(elapsed, it) }
             ?: greeting?.let { OriginSantaPose.wave(elapsed, it) } ?: OriginSantaPose.REST
@@ -92,6 +103,7 @@ internal class OriginSantaScene(
     private var clock = 0L
     private var day = OriginSantaGift.today()
     private var failed = false
+    private val active get() = !failed && inputs != null
     val size get() = handles.size + labels.size
 
     fun open() {
@@ -125,8 +137,15 @@ internal class OriginSantaScene(
         inputs = OriginJobControls(ArcOriginPlugin.instance, displays, SpatialInputProfile.ENTITY_RIGHT, ::activate)
     }
 
+    internal fun hitDistance(from: JobPoint, aim: JobPoint, reach: Double): Double? =
+        if (active) lastPose.hitDistance(actor, from, aim, reach) else null
+
+    internal fun onHit(item: PilloryThrow) {
+        if (active) motion.hit(clock, item)
+    }
+
     fun tick(tick: Int) {
-        if (failed) return
+        if (!active) return
         clock++
         if (tick % 2 != 0) return
         try {
@@ -225,8 +244,9 @@ internal class OriginSantaScene(
     }
 
     override fun close() {
-        inputs?.close()
+        val input = inputs
         inputs = null
+        input?.close()
         projected.clear()
         approaching.clear()
         viewers.clear()

@@ -56,6 +56,7 @@ internal class OriginPillory(
     private val clock: () -> Long = System::currentTimeMillis,
     private val visuals: OriginPilloryVisuals,
     private val carry: PilloryCarry,
+    val santa: () -> OriginSantaScene?,
     private val busy: (UUID) -> Boolean = ::originBusyElsewhere,
     private val particles: PilloryParticles? = null,
     private val moveChair: (ArmorStand, Location) -> Boolean = { carrier, destination -> carrier.teleport(destination) },

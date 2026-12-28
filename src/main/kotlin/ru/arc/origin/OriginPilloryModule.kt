@@ -65,7 +65,7 @@ internal object OriginPilloryModule : PluginModule {
         val visuals = OriginPilloryVisuals(props, flights, settings::retort, settings.monologue, settings::hitLine)
         val host = OriginPillory(world, settings, props, visuals = visuals, announce = { player ->
             plugin.server.servicesManager.load(ArcOriginPilloryAudience::class.java)?.announce(player)
-        }, carry = PilloryCarry(flights), particles = PilloryParticles(plugin))
+        }, carry = PilloryCarry(flights), santa = { OriginPortalsModule.santa }, particles = PilloryParticles(plugin))
         game = host
         try {
             host.spectators.bindPiles(plugin)

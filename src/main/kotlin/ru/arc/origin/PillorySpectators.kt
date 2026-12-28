@@ -374,21 +374,32 @@ internal class PillorySpectators(
             passerby = candidate
         }
         val goose = game.fair?.goose
+        val from = eye.jobPoint()
         val aim = JobPoint(ray.x, ray.y, ray.z)
         val standingHit = if (visuals.stocksSkeletonVisible) PilloryRelic.hitStocks(
-            game.settings.feet.getValue(PilloryKind.STOCKS), eye.jobPoint(), aim, nearest, game.settings.winterAccessories
+            game.settings.feet.getValue(PilloryKind.STOCKS), from, aim, nearest, game.settings.winterAccessories
         ) else null
         val relicHit = game.settings.relic?.let {
-            PilloryRelic.hit(it, eye.jobPoint(), aim, standingHit ?: nearest, withSkull = goose?.headAway != true)
+            PilloryRelic.hit(it, from, aim, standingHit ?: nearest, withSkull = goose?.headAway != true)
         }
         val skeletonHit = relicHit ?: standingHit
+        val santa = game.santa()
+        val santaHit = santa?.hitDistance(from, aim, skeletonHit ?: nearest)
         if (goose != null && item == PilloryThrow.TOMATO) {
-            goose.tomatoHit(eye.jobPoint(), aim, skeletonHit ?: nearest)?.let { distance ->
+            goose.tomatoHit(from, aim, santaHit ?: skeletonHit ?: nearest)?.let { distance ->
                 nearest = distance
                 if (cooling(player, null, now)) return miss()
                 visuals.throwAtPlayer(item, fromHand, eye.clone().add(ray.clone().multiply(distance)), goose.onTomato())
                 return
             }
+        }
+        if (santaHit != null) {
+            nearest = santaHit
+            if (santaHit < .8 || cooling(player, null, now)) return miss()
+            visuals.throwAtPlayer(item, fromHand, eye.clone().add(ray.clone().multiply(santaHit))) {
+                if (game.santa() === santa) santa.onHit(item)
+            }
+            return
         }
         skeletonHit?.let { distance ->
             nearest = distance

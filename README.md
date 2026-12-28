@@ -163,6 +163,8 @@ clear the prop. The prop never enters inventory. Hitting the target beside the
 dunk tank with a tomato tips the chair, splashes the
 rider into the water and raises them back up. Visitors can hit each other near
 the stage without losing health. Their stains last 30 seconds from the last hit.
+Both tomatoes and manure can hit the animated Santa beside the stage.
+He flinches on contact. Throwing does not claim the daily gift.
 The held item, its flight and the burst share one display owner,
 `arcorigin:pillory-flights`. It captures motion every tick independently of
 the bank scenery, with the same four-millisecond time limit and global packet

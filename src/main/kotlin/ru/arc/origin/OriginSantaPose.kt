@@ -3,8 +3,10 @@ package ru.arc.origin
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /** The five item models share the FIXED coordinate system and the same origin at Santa's belt. */
 internal enum class SantaPart(val model: String, val pivot: Vector3f) {
@@ -41,6 +43,21 @@ internal data class OriginSantaPose(
         return Transformation(offset, base.mul(torso).mul(joint), Vector3f(prop.scale), Quaternionf())
     }
 
+    /** Boots stay planted. The mitten follows the snap back, then Santa shakes off the manure. */
+    fun recoil(tick: Long, item: PilloryThrow): OriginSantaPose {
+        if (tick !in 1L until RECOIL_TICKS) return this
+        val decay = 1f - tick.toFloat() / RECOIL_TICKS
+        val kick = sin(PI * tick / 5).toFloat() * decay * decay
+        val mitten = sin(PI * tick / RECOIL_TICKS).toFloat() * decay
+        val shake = if (item == PilloryThrow.MANURE) sin(PI * tick / 4).toFloat() * decay else 0f
+        return copy(
+            bodyPitch = bodyPitch + 15f * kick,
+            headPitch = headPitch + 22f * kick,
+            headYaw = (headYaw + 25f * shake).coerceIn(-51f, 51f),
+            armOut = armOut + 22f * mitten,
+        )
+    }
+
     private fun mix(to: OriginSantaPose, t: Float): OriginSantaPose {
         val u = t * t * (3f - 2f * t)
         fun blend(a: Float, b: Float) = a + (b - a) * u
@@ -58,6 +75,7 @@ internal data class OriginSantaPose(
         private val BOW = OriginSantaPose(0f, -11f, -3f, -8f, 68f, 8f, 7f)
         const val GREETING_TICKS = 44
         const val GIFT_TICKS = 59
+        const val RECOIL_TICKS = 14
 
         private fun Float.rad() = Math.toRadians(toDouble()).toFloat()
 

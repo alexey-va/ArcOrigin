@@ -16,17 +16,102 @@ import org.joml.Vector3f
 import ru.arc.config.ConfigManager
 import java.nio.file.Files
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class OriginSantaSceneTest : FreeSpec({
     val actor = OriginPlazaProp("arc_frost:ded_moroz", -25.1, 67.53125, 8.74, 60f, 1.0625f, 1.0625f, false)
     val presents = OriginPlazaProp("arc_frost:presents", -24.60, 67.40, 10.86, 90f, .8f, .8f, false, dailyGift = true)
+
+    "throws reach the nose, cap, boots and sack at display scale and yaw, with air between the boots" {
+        for ((yaw, scale) in listOf(60f to actor.scale, 0f to .8f, -90f to 1.5f)) {
+            val prop = actor.copy(yaw = yaw, scale = scale, scaleX = scale, scaleY = scale)
+            val angle = Math.toRadians(yaw.toDouble())
+            fun placed(x: Double, y: Double, z: Double) = JobPoint(
+                prop.x + scale * (x * cos(angle) - z * sin(angle)), prop.y + scale * y,
+                prop.z + scale * (x * sin(angle) + z * cos(angle)),
+            )
+            fun hit(x: Double, y: Double, z: Double = -6.0, reach: Double = 10.0): Double? {
+                val from = placed(x, y, z)
+                return OriginSantaPose.REST.hitDistance(prop, from, placed(x, y, .0) - from, reach)
+            }
+            val nose = checkNotNull(hit(.0, .97))
+            (abs(nose - (6 - 4.91 / 16) * scale) < .00001) shouldBe true
+            hit(.0, .97, reach = nose - .001) shouldBe null
+            (abs(checkNotNull(hit(-.40, .37, 5.0)) - (5 - 7.6 / 16) * scale) < .00001) shouldBe true
+            (hit(.425, 1.1) != null) shouldBe true
+            (hit(.13, -.35) != null) shouldBe true
+            (hit(-.13, -.35) != null) shouldBe true
+            hit(.0, -.35) shouldBe null
+            hit(.0, 1.501) shouldBe null
+            hit(-.42, 1.1) shouldBe null
+        }
+    }
+
+    "a throw follows the waving mitten and misses its old position, the parcels and invalid rays" {
+        val prop = actor.copy(yaw = 0f)
+        val rest = OriginSantaPose.REST
+        val wave = OriginSantaPose.wave(16, rest)
+        val aim = JobPoint(.0, .0, 1.0)
+        fun hit(pose: OriginSantaPose, x: Double, y: Double) = pose.hitDistance(prop,
+            JobPoint(prop.x + x * prop.scale, prop.y + y * prop.scale, prop.z - 5), aim, 10.0)
+        (hit(rest, .3725, .14) != null) shouldBe true
+        hit(wave, .3725, .14) shouldBe null
+        hit(rest, .67, .95) shouldBe null
+        (hit(wave, .67, .95) != null) shouldBe true
+        val eye = JobPoint(-22.0, 68.62, 10.5)
+        val gift = JobPoint(-2.8, -1.2, .0)
+        (OriginSantaParcels(presents).distance(eye, gift, 4.25) != null) shouldBe true
+        rest.hitDistance(actor, eye, gift, 10.0) shouldBe null
+        val from = JobPoint(prop.x, prop.y + 1, prop.z - 5)
+        rest.hitDistance(prop, from, aim * -1.0, 10.0) shouldBe null
+        rest.hitDistance(prop, from, aim * .0, 10.0) shouldBe null
+        rest.hitDistance(prop, from, aim * Double.NaN, 10.0) shouldBe null
+        rest.hitDistance(prop, from, aim, Double.POSITIVE_INFINITY) shouldBe null
+    }
+
+    "inactive and closed scenes have no throw target or late reaction" {
+        val scene = OriginSantaScene(mockk(), OriginSantaSettings(actor, presents, 6.5, 360, 4.25), mockk())
+        val eye = JobPoint(-21.93, 68.62, 7.83)
+        val aim = JobPoint(actor.x, actor.y + 1, actor.z) - eye
+        (OriginSantaPose.REST.hitDistance(actor, eye, aim, 10.0) != null) shouldBe true
+        scene.hitDistance(eye, aim, 10.0) shouldBe null
+        scene.close()
+        scene.onHit(PilloryThrow.TOMATO)
+        scene.tick(2)
+        scene.hitDistance(eye, aim, 10.0) shouldBe null
+        scene.size shouldBe 0
+    }
+
+    "recoil overlays the moving wave and bow once and a second hit replaces the first" {
+        val motion = OriginSantaMotion()
+        val rest = OriginSantaPose.REST
+        motion.wave(10, rest, 360)
+        motion.hit(24, PilloryThrow.TOMATO)
+        val peak = motion.pose(26)
+        peak.armLift shouldBe 126f
+        (peak.bodyPitch > 9f && peak.headPitch > 14f) shouldBe true
+        peak.headYaw shouldBe 0f
+        motion.offer(26)
+        motion.pose(26) shouldBe peak
+        motion.pose(40).headYaw shouldBe -43f
+        motion.hit(59, PilloryThrow.TOMATO)
+        motion.hit(61, PilloryThrow.MANURE)
+        val bow = OriginSantaPose.offer(37, rest)
+        motion.pose(63) shouldBe bow.recoil(2, PilloryThrow.MANURE)
+        (motion.pose(63).headYaw > 15f) shouldBe true
+        (motion.pose(67).headYaw < -15f) shouldBe true
+        motion.pose(61L + OriginSantaPose.RECOIL_TICKS) shouldBe OriginSantaPose.offer(49, rest)
+        motion.pose(85) shouldBe rest
+    }
 
     "all joints keep contact with the torso on the path from wave to bow" {
         val look = checkNotNull(OriginSantaPose.look(actor, JobPoint(-21.93, 68.62, 7.83)))
         (look.headYaw in -13f..-9f) shouldBe true
         OriginSantaPose.look(actor, JobPoint(-29.0, 68.4, 10.0)) shouldBe null
         val frames = (0..44).map { OriginSantaPose.wave(it, look) } +
-            (0..59).map { OriginSantaPose.offer(it, OriginSantaPose.REST) }
+            (0..59).map { OriginSantaPose.offer(it, OriginSantaPose.REST) } +
+            (0L..OriginSantaPose.RECOIL_TICKS).map { OriginSantaPose.REST.recoil(it, PilloryThrow.MANURE) }
         fun world(pose: OriginSantaPose, part: SantaPart, point: Vector3f): Vector3f {
             val matrix = pose.transform(part, actor)
             return matrix.leftRotation.transform(Vector3f(point).mul(matrix.scale)).add(matrix.translation)

@@ -1320,6 +1320,59 @@ class OriginPilloryTest : StringSpec({
         }
     }
 
+    "both piles reach Santa from the plaza in either mode, once on contact and never through a wall or visitor" {
+        failOnUnsupportedMockBukkitOperation {
+            val actor = OriginPlazaProp("arc_frost:ded_moroz", -25.1, 67.53125, 8.74, 60f, 1.0625f, 1.0625f, false)
+            val face = Location(f.world, actor.x, actor.y + actor.scale, actor.z)
+            val santa = mockk<OriginSantaScene>(relaxUnitFun = true)
+            every { santa.hitDistance(any(), any(), any()) } answers {
+                OriginSantaPose.REST.hitDistance(actor, firstArg(), secondArg(), thirdArg())
+            }
+            val contacts = mutableListOf<() -> Unit>()
+            val impacts = mutableListOf<Location>()
+            every { f.visuals.throwAtPlayer(any(), any(), capture(impacts), capture(contacts)) } returns Unit
+            f.santa = santa
+            fun shoot(item: PilloryThrow) {
+                f.step(1200)
+                f.take(item)
+                f.aim(face)
+                f.click(if (item == PilloryThrow.TOMATO) Action.LEFT_CLICK_AIR else Action.RIGHT_CLICK_AIR)
+                f.swing()
+                f.carry.held(f.viewer.uniqueId) shouldBe null
+            }
+            for ((index, mode) in listOf(GameMode.SURVIVAL, GameMode.CREATIVE).withIndex()) {
+                f.viewer.gameMode = mode
+                for (item in PilloryThrow.entries) {
+                    shoot(item)
+                    contacts.size shouldBe 1
+                    (impacts.last().distance(face) in 0.1..0.5) shouldBe true
+                    verify(exactly = index) { santa.onHit(item) }
+                    contacts.removeFirst().invoke()
+                    verify(exactly = index + 1) { santa.onHit(item) }
+                }
+            }
+            shoot(PilloryThrow.MANURE)
+            f.santa = null
+            contacts.removeFirst().invoke()
+            verify(exactly = 4) { santa.onHit(any()) }
+            f.santa = santa
+            val eye = f.viewer.eyeLocation
+            val between = eye.clone().add(eye.direction.multiply(3.0))
+            f.paper.server.addPlayer("Bystander").teleport(between.clone().subtract(.0, 1.0, .0))
+            shoot(PilloryThrow.TOMATO)
+            (impacts.last().distance(eye) in 2.5..3.0) shouldBe true
+            contacts.removeFirst().invoke()
+            f.step(1200)
+            f.take(PilloryThrow.MANURE)
+            f.aim(face)
+            f.world.obstruction = RayTraceResult(eye.clone().add(eye.direction.multiply(1.5)).toVector())
+            f.swing()
+            verify(exactly = 1) { f.visuals.miss(PilloryThrow.MANURE, any(), any()) }
+            contacts.size shouldBe 0
+            verify(exactly = 4) { santa.onHit(any()) }
+        }
+    }
+
     "air throws stop at the nearest visible player or wall and ignore spectators" {
         failOnUnsupportedMockBukkitOperation {
             val near = f.paper.server.addPlayer("Near")
@@ -1541,9 +1594,10 @@ private class PilloryFixture : AutoCloseable {
         }
         every { renderer.spawnBlock(any(), any()) } answers { mockk<PacketBlockDisplay>(relaxed = true) }
     }
+    var santa: OriginSantaScene? = null
     var game = createGame()
     fun createGame() = OriginPillory(world, settings, renderer, { announcements.add(it.uniqueId) },
-        LifecycleTaskScope(scheduler), { now }, visuals, carry, busy = { false },
+        LifecycleTaskScope(scheduler), { now }, visuals, carry, santa = { santa }, busy = { false },
         // MockBukkit 4.116 rejects same-world teleports with passengers, unlike Paper 1.21.11.
         moveChair = { seat, at -> (seat as ArmorStandMock).setLocation(at); true },
         openMenu = { _, screen -> dialog = screen }).also { it.open() }
