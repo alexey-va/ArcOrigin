@@ -2,7 +2,6 @@ package ru.arc.origin
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
-import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Bukkit
@@ -66,9 +65,7 @@ internal fun canGreetPublicly(player: Player) =
 internal fun santaGiftLabel(claimed: Boolean): Component {
     val title = if (claimed) "Подарок получен" else "Подарок Санты"
     val hint = if (claimed) Component.text("Завтра в 00:00 МСК") else {
-        val mouse = Component.text('\uE53C', NamedTextColor.WHITE).font(Style.DEFAULT_FONT)
-            .decoration(TextDecoration.ITALIC, false).decoration(TextDecoration.BOLD, false)
-        Component.translatable("arc.ui.control.rmb", "ПКМ", mouse).append(Component.text(" · Забрать"))
+        originRightClick.append(Component.text(" · Забрать"))
     }
     return Component.text().append(Component.text(title, TextColor.color(0xFFDA85), TextDecoration.BOLD))
         .appendNewline().append(hint.color(TextColor.color(0xEFFCFA))).build()

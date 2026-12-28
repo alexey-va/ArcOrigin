@@ -21,24 +21,23 @@ internal data class AuctionStandLayer(val material: Material, val bottom: Float,
 }
 
 internal enum class AuctionStand(
-    foot: Material,
-    body: Material,
     top: Material,
     width: Float,
     waist: Float,
 ) {
-    FURNITURE(Material.DARK_OAK_PLANKS, Material.STRIPPED_SPRUCE_WOOD, Material.OAK_PLANKS, 1.80f, 1.64f),
-    GEAR(Material.POLISHED_BLACKSTONE, Material.CUT_COPPER, Material.RED_WOOL, 1.38f, 1.10f),
-    BLOCK(Material.POLISHED_DEEPSLATE, Material.STONE_BRICKS, Material.SMOOTH_STONE, 1.58f, 1.42f),
-    ITEM(Material.DARK_OAK_PLANKS, Material.EXPOSED_CUT_COPPER, Material.DARK_PRISMARINE, 1.32f, .84f);
+    FURNITURE(Material.STRIPPED_SPRUCE_WOOD, 1.78f, 1.50f),
+    GEAR(Material.RED_WOOL, 1.40f, 1.02f),
+    BLOCK(Material.POLISHED_ANDESITE, 1.54f, 1.26f),
+    ITEM(Material.DARK_PRISMARINE, 1.34f, .94f);
 
     val layers = listOf(
-        AuctionStandLayer(foot, 0f, width, .12f),
-        AuctionStandLayer(body, .12f, waist, .40f),
-        AuctionStandLayer(top, .52f, width, .10f),
+        AuctionStandLayer(Material.POLISHED_BLACKSTONE, 0f, width - .06f, .11f),
+        AuctionStandLayer(Material.STRIPPED_DARK_OAK_WOOD, .11f, waist, .37f),
+        AuctionStandLayer(Material.GOLD_BLOCK, .48f, width, .055f),
+        AuctionStandLayer(top, .535f, width - .04f, .085f),
     )
     // Vertical billboarding turns the offset and card together, clear of the furthest corner.
-    val card = Transformation(Vector3f(0f, 0f, width * .71f + .035f), Quaternionf(), Vector3f(.55f), Quaternionf())
+    val card = Transformation(Vector3f(0f, 0f, width * .71f + .035f), Quaternionf(), Vector3f(.62f), Quaternionf())
 
     companion object {
         const val TOP = .62f
@@ -49,11 +48,12 @@ internal data class AuctionLotView(
     val stand: AuctionStand,
     val furniture: OriginWorkshopRewardBounds? = null,
     val slot: EquipmentSlot? = null,
+    private val nativeShield: Boolean = false,
 ) {
-    val hint get() = when (stand) {
+    val previewHint get() = when (stand) {
         AuctionStand.GEAR -> "try-on"
         AuctionStand.FURNITURE -> "life-size"
-        else -> "inspect"
+        else -> null
     }
 
     private val miniature = furniture?.let {
@@ -75,8 +75,15 @@ internal data class AuctionLotView(
             if (!inspecting) offset.add(0f, AuctionStand.TOP, 0f)
             return Transformation(offset, turn, Vector3f(scale), Quaternionf())
         }
-        val scale = if (inspecting) 1.76f else 1.13f
-        val center = if (inspecting) 1.65f else 1.36f + .035f * sin(angle)
+        val scale = 1.13f
+        val center = 1.36f + .035f * sin(angle)
+        if (nativeShield) {
+            // In 26.3 ShieldModel's plate is 22 px tall at z = -1.5 px. shield.json flips Y/Z,
+            // NONE subtracts 8 px per axis. Undo ItemDisplayRenderer's half-turn to face the aisle.
+            val plateScale = scale * 16f / 22f
+            val offset = Vector3f(8f, 8f, 8f - 1.5f).mul(plateScale / 16f).rotate(turn).add(0f, center, 0f)
+            return Transformation(offset, turn, Vector3f(plateScale), Quaternionf().rotationY(Math.PI.toFloat()))
+        }
         return Transformation(Vector3f(0f, center, 0f), turn, Vector3f(scale), Quaternionf())
     }
 
@@ -93,7 +100,12 @@ internal data class AuctionLotView(
                     } else null
                 }.getOrNull()?.let { return it }
             }
-            return classify(stack.getData(DataComponentTypes.EQUIPPABLE)?.slot(), stack.type.isBlock)
+            val view = classify(stack.getData(DataComponentTypes.EQUIPPABLE)?.slot(), stack.type.isBlock)
+            // ItemsAdder can use a shield as the carrier for a custom mesh with its own pivot.
+            if (view.stand == AuctionStand.ITEM && stack.type == Material.SHIELD &&
+                !stack.isDataOverridden(DataComponentTypes.ITEM_MODEL) && !stack.hasData(DataComponentTypes.CUSTOM_MODEL_DATA)
+            ) return view.copy(nativeShield = true)
+            return view
         }
 
         fun isFurniture(config: ConfigurationSection, id: String): Boolean =

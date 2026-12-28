@@ -32,6 +32,7 @@ internal class OriginSpawnConfig private constructor(
     val rotationTicks: Long,
     val clickDebounceMillis: Long,
     val pedestals: List<AuctionPedestalSpec>,
+    val winterPedestals: Map<String, AuctionPedestalSpec>,
 ) {
     private val localized = LocalizedMiniMessage(
         catalogs = mapOf("ru" to ConfigLocaleCatalog(source)),
@@ -68,6 +69,7 @@ internal class OriginSpawnConfig private constructor(
     fun priceCard(itemName: String, amount: Int, seller: String, price: String): Component {
         val path = "auction-showcase.text.card"
         val values = mapOf(
+            "rmb" to originRightClick,
             "name" to Component.text(cardLine(itemName, 21)),
             "count" to Component.text(if (amount > 1) " ×$amount" else ""),
             "seller" to Component.text(cardLine(seller, 16)),
@@ -89,8 +91,12 @@ internal class OriginSpawnConfig private constructor(
 
     fun message(key: String, locale: String = "ru"): Component {
         val path = "auction-showcase.messages.$key"
-        val rendered = if (source.stringOrNull(path) == null) source.component(path, DEFAULT_MESSAGES.getValue(key))
-        else localized.render(path, locale)
+        val rendered = if (source.stringOrNull(path) == null) {
+            source.component(path, DEFAULT_MESSAGES.getValue(key)) {
+                tag("rmb", originRightClick)
+                tag("shift", originShift)
+            }
+        } else localized.render(path, locale, mapOf("rmb" to originRightClick, "shift" to originShift))
         return rendered.decoration(TextDecoration.ITALIC, false)
     }
 
@@ -117,17 +123,22 @@ internal class OriginSpawnConfig private constructor(
             val chunkCount = (maxX.toLong() - minX + 1L) * (maxZ.toLong() - minZ + 1L)
             require(chunkCount in 1L..4_096L) { "origin-spawn chunk region must contain 1..4096 chunks" }
 
-            val pedestals =
-                source.list<Map<String, Any?>>("auction-showcase.pedestals").mapIndexed { index, raw ->
+            fun positions(path: String, winter: Boolean = false) =
+                source.list<Map<String, Any?>>(path).mapIndexed { index, raw ->
                     AuctionPedestalSpec(
-                        id = AuctionPedestalRules.configuredId(index),
+                        id = if (winter) raw["id"] as? String ?: error("$path #${index + 1} needs an id")
+                            else AuctionPedestalRules.configuredId(index),
                         x = raw.number("x", index),
                         y = raw.number("y", index),
                         z = raw.number("z", index),
                         yaw = raw.number("yaw", index).toFloat(),
                     )
                 }
+            val pedestals = positions("auction-showcase.pedestals")
             AuctionPedestalRules.validate(pedestals)
+            val winter = if (source.bool("plaza-decor.new-year.enabled", false)) {
+                positions("auction-showcase.winter-pedestals", winter = true).also(AuctionPedestalRules::validate)
+            } else emptyList()
             val enabled = source.bool("enabled", false)
             val showcaseEnabled = source.bool("auction-showcase.enabled", false)
             val bypassPermission =
@@ -201,6 +212,7 @@ internal class OriginSpawnConfig private constructor(
                 clickDebounceMillis =
                     source.long("auction-showcase.click-debounce-millis", 500L).coerceIn(100L, 5_000L),
                 pedestals = pedestals,
+                winterPedestals = winter.associateBy { it.id },
             )
         }
 
@@ -209,18 +221,16 @@ internal class OriginSpawnConfig private constructor(
                 ?: error("origin-spawn pedestal #${index + 1} is missing numeric '$key'")
 
         private const val DEFAULT_CARD =
-            "<#f2c56a><name><#fff4d5><count>\n" +
-                "<#e8dfd2><seller> <#ada9a2>· <#ffcd72><price><white><bold:false>💰</bold></white>\n" +
-                "<#91d5f4>ПКМ <#dedbd6>лот  <#91d5f4>Shift+ПКМ <#dedbd6>осмотр"
+            "<white><rmb>  <#ffda85><name><#fff4d5><count>\n" +
+                "<#ffcd72><price><white><bold:false>💰</bold></white> <#978a74>· <#d4d7cb><seller>"
 
         private val DEFAULT_MESSAGES =
             mapOf(
-                "try-on" to "<#f2c56a>Примерка <#dedbd6>· Shift+ПКМ — закрыть",
-                "life-size" to "<#f2c56a>Мебель 1:1 <#dedbd6>· Shift+ПКМ — закрыть",
-                "inspect" to "<#f2c56a>Осмотр <#dedbd6>· Shift+ПКМ — закрыть",
+                "try-on" to "<#f2c56a>Примерка <#dedbd6>· <shift> <rmb> — закрыть",
+                "life-size" to "<#f2c56a>Мебель 1:1 <#dedbd6>· <shift> <rmb> — закрыть",
                 "changed" to "<#ffcd72>На витрине теперь другой лот",
                 "empty" to "<#dedbd6>На витрине пока нет лота",
-                "preview-failed" to "<#ff9f0f>Осмотр недоступен. ПКМ — открыть лот",
+                "preview-failed" to "<#ff9f0f><rmb> Открыть лот",
                 "stale" to "<#ff9f0f>Лот уже недоступен — витрина обновлена",
                 "unavailable" to "<#ff9f0f>Аукцион сейчас недоступен",
                 "failed" to "<#ff9f0f>Не удалось открыть лот — попробуйте ещё раз",

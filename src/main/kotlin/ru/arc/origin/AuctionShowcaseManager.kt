@@ -170,7 +170,11 @@ internal class AuctionShowcaseManager(
         val next = config ?: return
         if (!loaded || persistenceFailed || !next.enabled || !next.showcaseEnabled) return
         val world = world(next.worldName) ?: return
-        val positions = specs()
+        val authored = specs()
+        val positions = AuctionPedestalRules.withWinterLayout(authored, next.winterPedestals)
+        if (positions === authored && authored.any { it.id in next.winterPedestals }) {
+            warn("Winter auction pedestals overlap another stand, keeping the permanent layout")
+        }
         if (positions.isEmpty()) {
             info("Origin auction showcase ready: world={}, pedestals=0", next.worldName)
             return
@@ -182,7 +186,7 @@ internal class AuctionShowcaseManager(
                     warn("Failed to load Origin auction showcase chunks", failure)
                     return@whenCompleteSync
                 }
-                cleanupTaggedEntities(world, positions + next.pedestals)
+                cleanupTaggedEntities(world, positions + authored + next.pedestals)
                 positions.forEach { spec -> pedestals += spawnPedestal(world, spec) }
                 refresh(advance = false)
                 tasks.runTimer(token, next.cycleTicks, next.cycleTicks) { refresh(advance = false) }
@@ -213,6 +217,7 @@ internal class AuctionShowcaseManager(
             ((player.location.yaw % 360f) + 360f) % 360f,
         )
         AuctionPedestalRules.placementFailure(candidate, specs())?.let { return it.name.lowercase(Locale.ROOT) }
+        AuctionPedestalRules.placementFailure(candidate, pedestals.map { it.spec })?.let { return it.name.lowercase(Locale.ROOT) }
         persist(player, specs() + candidate, "saved")
         return null
     }
@@ -260,8 +265,9 @@ internal class AuctionShowcaseManager(
         if (gallery) {
             val previousView = inspections.remove(player.uniqueId)
             previousView?.remove()
-            if (player.isSneaking) {
-                if (previousView?.pedestal !== pedestal) inspect(player, pedestal)
+            val preview = pedestal.view?.previewHint
+            if (player.isSneaking && preview != null) {
+                if (previousView?.pedestal !== pedestal) inspect(player, pedestal, preview)
                 return
             }
         }
@@ -287,7 +293,7 @@ internal class AuctionShowcaseManager(
         )
     }
 
-    private fun inspect(player: Player, pedestal: Pedestal) {
+    private fun inspect(player: Player, pedestal: Pedestal, preview: String) {
         val listing = pedestal.listing ?: return hint(player, "empty")
         val view = pedestal.view ?: return
         val floor = pedestal.base.location
@@ -327,7 +333,7 @@ internal class AuctionShowcaseManager(
             return hint(player, "preview-failed")
         }
         inspections[player.uniqueId] = inspection
-        hint(player, view.hint, listing.price.takeIf { view.stand == AuctionStand.FURNITURE })
+        hint(player, preview, listing.price.takeIf { view.stand == AuctionStand.FURNITURE })
     }
 
     private fun fittingRoom(): PaperPacketNpcs = fittingRoom ?: mannequins().also { room ->
@@ -579,7 +585,7 @@ internal class AuctionShowcaseManager(
                     AxisAngle4f(),
                 )
 
-            val trim = if (gallery) List(2) {
+            val trim = if (gallery) List(AuctionStand.ITEM.layers.size - 1) {
                 displays.spawnBlock(floor, Material.DARK_OAK_PLANKS.createBlockData()).also(created::add).also(::configureDisplay)
             } else emptyList()
             val item = displays.spawnItem(floor.clone().add(0.0, if (gallery) 0.0 else 1.22, 0.0), ItemStack(Material.AIR)).also(created::add)
@@ -613,7 +619,7 @@ internal class AuctionShowcaseManager(
             text.billboard = if (gallery) Display.Billboard.VERTICAL else Display.Billboard.CENTER
             text.alignment = TextDisplay.TextAlignment.CENTER
             text.lineWidth = if (gallery) 184 else 220
-            text.backgroundColor = if (gallery) Color.fromARGB(198, 24, 18, 14) else Color.fromARGB(96, 0, 0, 0)
+            text.backgroundColor = if (gallery) Color.fromARGB(218, 18, 26, 25) else Color.fromARGB(96, 0, 0, 0)
             text.isShadowed = true
             text.isSeeThrough = false
 

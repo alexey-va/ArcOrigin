@@ -97,15 +97,53 @@ class AuctionGalleryTest : FreeSpec({
         preview.translation.y - .5f shouldBe (0f plusOrMinus .00001f)
     }
 
+    "winter moves only the named stands, leaves the entrance clear and respects later admin edits" {
+        val dir = Files.createTempDirectory("auction-winter")
+        try {
+            val file = Files.createDirectories(dir.resolve("modules")).resolve("origin-spawn.yml")
+            val config = """
+                plaza-decor:
+                  new-year:
+                    enabled: true
+                auction-showcase:
+                  winter-pedestals:
+                    - {id: left, x: -42.5, y: 71, z: -1.75, yaw: 90}
+                    - {id: right, x: -42.5, y: 71, z: 2.75, yaw: 90}
+            """.trimIndent()
+            Files.writeString(file, config)
+            val winter = OriginSpawnConfig.load(dir).winterPedestals
+            val left = AuctionPedestalSpec("left", -41.5, 71.0, -2.5, 91f)
+            val right = AuctionPedestalSpec("right", -41.5, 71.0, 3.5, 94f)
+            val third = AuctionPedestalSpec("indoor", -58.5, 72.08, 4.5, 180f)
+            val authored = listOf(right, left, third)
+            val visible = AuctionPedestalRules.withWinterLayout(authored, winter)
+            visible shouldBe listOf(right.copy(x = -42.5, z = 2.75, yaw = 90f), left.copy(x = -42.5, z = -1.75, yaw = 90f), third)
+            (visible[0].z - visible[1].z - AuctionPedestalRules.INTERACTION_WIDTH >= 1.65) shouldBe true
+            AuctionPedestalRules.withWinterLayout(listOf(third), winter) shouldBe listOf(third)
+            val edited = authored + left.copy(id = "new", x = -44.5)
+            AuctionPedestalRules.withWinterLayout(edited, winter) shouldBe edited
+            ConfigManager.clear()
+            Files.writeString(file, config.replace("enabled: true", "enabled: false"))
+            AuctionPedestalRules.withWinterLayout(authored, OriginSpawnConfig.load(dir).winterPedestals) shouldBe authored
+        } finally {
+            ConfigManager.clear()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     "the card keeps lot count and exact formatted price, escapes markup and bounds user lines" {
         val dir = Files.createTempDirectory("auction-card")
         try {
             val config = OriginSpawnConfig.load(dir)
             val card = config.priceCard("<red>Камень\n", 64, "<gold>Иван", "25 000,50")
             val plain = PlainTextComponentSerializer.plainText()
-            plain.serialize(card) shouldBe "<red>Камень ×64\n<gold>Иван · 25 000,50💰\nПКМ лот  Shift+ПКМ осмотр"
+            plain.serialize(card) shouldBe "ПКМ  <red>Камень ×64\n25 000,50💰 · <gold>Иван"
             val long = plain.serialize(config.priceCard("Очень длинное название товара", 1, "Seller", "90"))
-            long.lines().size shouldBe 3
+            long.lines().size shouldBe 2
+            val json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson().serialize(card)
+            json.split("arc.ui.control.rmb").size shouldBe 2
+            json.contains('\uE53C') shouldBe true
+            json.contains("осмотр", ignoreCase = true) shouldBe false
             long.lines().first().endsWith("…") shouldBe true
         } finally {
             ConfigManager.clear()
@@ -113,7 +151,7 @@ class AuctionGalleryTest : FreeSpec({
         }
     }
 
-    "private fitting and inspection never purchase, ordinary click uses the same ID, turnover and exit clear only the viewer" {
+    "only gear and furniture have private previews and a normal lot opens its own confirmation directly" {
         MockBukkitTestRuntime.open().use {
             val scheduler = TestTaskScheduler()
             Tasks.withScheduler(scheduler) {
@@ -198,6 +236,7 @@ class AuctionGalleryTest : FreeSpec({
                     every { AuctionLotView.resolve(any()) } answers {
                         if (firstArg<ItemStack>().type == Material.DIAMOND_CHESTPLATE)
                             AuctionLotView(AuctionStand.GEAR, slot = EquipmentSlot.CHEST)
+                        else if (firstArg<ItemStack>().type == Material.BARREL) AuctionLotView(AuctionStand.FURNITURE)
                         else AuctionLotView(AuctionStand.BLOCK)
                     }
                     val manager = AuctionShowcaseManager(displays, store, { true }, { npcs })
@@ -239,6 +278,12 @@ class AuctionGalleryTest : FreeSpec({
                         verify { viewer.sendActionBar(Component.text("stale")) }
                         seesStock.captured(viewer) shouldBe true
                         click()
+                        verify(exactly = 1) { auctions.openShowcaseListing(viewer, 18, any()) }
+                        verify(exactly = 0) { enlarged.showTo(any<Player>()) }
+                        seesStock.captured(viewer) shouldBe true
+                        lots = listOf(ArcOriginAuctions.Listing(19, ItemStack(Material.BARREL), "Шкаф", "Alice", "300"))
+                        scheduler.tick(20)
+                        click()
                         verify { enlarged.isVisibleByDefault = false; enlarged.showTo(viewer) }
                         distance = 12.0
                         scheduler.tick(2)
@@ -260,7 +305,7 @@ class AuctionGalleryTest : FreeSpec({
                         click()
                         verify(exactly = 5) { enlarged.remove() }
                         verify(exactly = 1) { OriginMenus.openDialog(viewer, match { it.id == "auction.pedestal" }, any(), any()) }
-                        verify(exactly = 1) { auctions.openShowcaseListing(any(), any(), any()) }
+                        verify(exactly = 2) { auctions.openShowcaseListing(any(), any(), any()) }
                         other.amount shouldBe 32
                         gear.amount shouldBe 1
                         sneaking = true

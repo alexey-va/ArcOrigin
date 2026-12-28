@@ -76,6 +76,18 @@ internal object AuctionPedestalRules {
             kotlin.math.abs(left.z - right.z) < INTERACTION_WIDTH &&
             left.y < right.y + STAND_HEIGHT && right.y < left.y + STAND_HEIGHT
 
+    /** Temporary decor must never change authored locations or bring back a removed stand. */
+    fun withWinterLayout(
+        authored: List<AuctionPedestalSpec>,
+        winter: Map<String, AuctionPedestalSpec>,
+    ): List<AuctionPedestalSpec> {
+        if (winter.isEmpty()) return authored
+        val visible = authored.map { winter[it.id] ?: it }
+        // A later admin edit can occupy a seasonal slot. Keep the entire permanent layout usable.
+        if (visible.indices.any { i -> (0 until i).any { j -> overlaps(visible[i], visible[j]) } }) return authored
+        return visible
+    }
+
     fun validate(specs: List<AuctionPedestalSpec>) {
         require(specs.size <= MAX_PEDESTALS) { "Auction pedestal list exceeds $MAX_PEDESTALS entries" }
         require(specs.map(AuctionPedestalSpec::id).distinct().size == specs.size) {
