@@ -214,13 +214,13 @@ tasks.register<Sync>("preparePaperCartProbe") {
     into(layout.buildDirectory.dir("paper-test/plugins"))
 }
 
-tasks.register<JavaExec>("exportSlimefunWorkshopPreview") {
+tasks.register<JavaExec>("exportDecorativeWorkshopPreview") {
     group = "verification"
-    description = "Exports the Slimefun machines' production geometry and sampled motion without a server."
+    description = "Exports the decorative workshop geometry and motion without a server."
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("ru.arc.origin.SlimefunWorkshopPreviewExport")
-    args(providers.gradleProperty("slimefunPreviewOutput").orElse(layout.buildDirectory.file("slimefun-preview/scene.json").map { it.asFile.absolutePath }).get())
+    mainClass.set("ru.arc.origin.DecorativeWorkshopPreviewExport")
+    args(providers.gradleProperty("decorativeWorkshopPreviewOutput").orElse(layout.buildDirectory.file("decorative-workshop-preview/scene.json").map { it.asFile.absolutePath }).get())
 }
 
 publishing {

@@ -24,6 +24,5 @@ internal class OriginCommandService : ArcOriginCommands {
         ru.arc.origin.ArcOriginPlugin.instance.reloadOrigin()
     }
 
-    override fun isPublicAction(command: CommandId, args: Array<String>): Boolean =
-        command == CommandId.ORIGIN_PORTALS && OriginPortalsSubCommand.isPublicAction(args)
+    override fun isPublicAction(command: CommandId, args: Array<String>): Boolean = false
 }

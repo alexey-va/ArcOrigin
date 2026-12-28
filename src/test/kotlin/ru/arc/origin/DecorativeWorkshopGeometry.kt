@@ -10,11 +10,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Pure, source-exportable geometry. Local +X is material flow; -Z is the operator side. */
-internal enum class SlimefunWorkshopMachine { PRESS, WINDER }
+internal enum class DecorativeWorkshopMachine { PRESS, WINDER }
 
-internal enum class SlimefunWorkshopPhase { LOAD, CLAMP, PROCESS, TERMINALS, INSPECT, UNLOAD, DEPOSIT, RESET }
+internal enum class DecorativeWorkshopPhase { LOAD, CLAMP, PROCESS, TERMINALS, INSPECT, UNLOAD, DEPOSIT, RESET }
 
-internal data class SlimefunWorkshopTiming(
+internal data class DecorativeWorkshopTiming(
     val load: Int = 70,
     val clamp: Int = 30,
     val process: Int = 150,
@@ -27,25 +27,25 @@ internal data class SlimefunWorkshopTiming(
     val durations = listOf(load, clamp, process, terminals, inspect, unload, deposit, reset)
     val total = durations.sum()
 
-    init { require(durations.all { it in 20..1_200 }) { "Slimefun workshop phases must be within 20..1200 ticks" } }
+    init { require(durations.all { it in 20..1_200 }) { "Decorative workshop phases must be within 20..1200 ticks" } }
 
-    fun sample(age: Double): Pair<SlimefunWorkshopPhase, Double> {
+    fun sample(age: Double): Pair<DecorativeWorkshopPhase, Double> {
         var remaining = age.coerceIn(0.0, total.toDouble())
         for ((index, duration) in durations.withIndex()) {
             if (remaining < duration || index == durations.lastIndex) {
-                return SlimefunWorkshopPhase.entries[index] to (remaining / duration).coerceIn(0.0, 1.0)
+                return DecorativeWorkshopPhase.entries[index] to (remaining / duration).coerceIn(0.0, 1.0)
             }
             remaining -= duration
         }
         error("Unreachable workshop phase")
     }
 
-    fun start(phase: SlimefunWorkshopPhase): Int = durations.take(phase.ordinal).sum()
+    fun start(phase: DecorativeWorkshopPhase): Int = durations.take(phase.ordinal).sum()
 }
 
-internal data class SlimefunWorkshopPoint(val x: Double, val y: Double, val z: Double)
+internal data class DecorativeWorkshopPoint(val x: Double, val y: Double, val z: Double)
 
-internal data class SlimefunWorkshopPart(
+internal data class DecorativeWorkshopPart(
     val key: String,
     val material: String,
     val x: Double,
@@ -66,11 +66,11 @@ internal data class SlimefunWorkshopPart(
     }
 }
 
-internal data class SlimefunWorkshopFrame(
-    val phase: SlimefunWorkshopPhase,
-    val parts: List<SlimefunWorkshopPart>,
-    val focus: SlimefunWorkshopPoint,
-    val contact: SlimefunWorkshopPoint?,
+internal data class DecorativeWorkshopFrame(
+    val phase: DecorativeWorkshopPhase,
+    val parts: List<DecorativeWorkshopPart>,
+    val focus: DecorativeWorkshopPoint,
+    val contact: DecorativeWorkshopPoint?,
     val contactIndex: Int,
 )
 
@@ -78,21 +78,21 @@ private fun ease(value: Double): Double = value.coerceIn(0.0, 1.0).let { it * it
 private fun ramp(progress: Double, from: Double, to: Double) = ease((progress - from) / (to - from))
 
 /** Full frame, including bounded stock and a physical receiving chute. No items or rewards are created. */
-internal fun slimefunWorkshopFrame(
-    machine: SlimefunWorkshopMachine,
+internal fun decorativeWorkshopFrame(
+    machine: DecorativeWorkshopMachine,
     age: Double,
-    timing: SlimefunWorkshopTiming = SlimefunWorkshopTiming(),
-): SlimefunWorkshopFrame = when (machine) {
-    SlimefunWorkshopMachine.PRESS -> slimefunPressFrame(age, timing)
-    SlimefunWorkshopMachine.WINDER -> slimefunWinderFrame(age, timing)
+    timing: DecorativeWorkshopTiming = DecorativeWorkshopTiming(),
+): DecorativeWorkshopFrame = when (machine) {
+    DecorativeWorkshopMachine.PRESS -> decorativePressFrame(age, timing)
+    DecorativeWorkshopMachine.WINDER -> decorativeWinderFrame(age, timing)
 }
 
-private fun slimefunPressFrame(age: Double, timing: SlimefunWorkshopTiming): SlimefunWorkshopFrame {
+private fun decorativePressFrame(age: Double, timing: DecorativeWorkshopTiming): DecorativeWorkshopFrame {
     val (phase, p) = timing.sample(age)
-    val parts = mutableListOf<SlimefunWorkshopPart>()
+    val parts = mutableListOf<DecorativeWorkshopPart>()
     fun box(key: String, material: String, x: Double, y: Double, z: Double,
             width: Double, height: Double, depth: Double, rx: Double = 0.0, rz: Double = 0.0) {
-        parts += SlimefunWorkshopPart(key, material, x, y, z, width, height, depth, rx, rotationZ = rz)
+        parts += DecorativeWorkshopPart(key, material, x, y, z, width, height, depth, rx, rotationZ = rz)
     }
     val copper = "CUT_COPPER"
     val frame = "POLISHED_DEEPSLATE"
@@ -128,25 +128,25 @@ private fun slimefunPressFrame(age: Double, timing: SlimefunWorkshopTiming): Sli
     box("receiver-lamp", "SEA_LANTERN", 1.61, 1.76, .83, .20, .06, .12)
 
     val productX = when (phase) {
-        SlimefunWorkshopPhase.LOAD -> -1.60 * (1 - ease(p))
-        SlimefunWorkshopPhase.UNLOAD -> 1.61 * ease(p)
-        SlimefunWorkshopPhase.DEPOSIT, SlimefunWorkshopPhase.RESET -> 1.61
+        DecorativeWorkshopPhase.LOAD -> -1.60 * (1 - ease(p))
+        DecorativeWorkshopPhase.UNLOAD -> 1.61 * ease(p)
+        DecorativeWorkshopPhase.DEPOSIT, DecorativeWorkshopPhase.RESET -> 1.61
         else -> 0.0
     }
-    val productY = if (phase == SlimefunWorkshopPhase.DEPOSIT) 1.31 - .47 * ramp(p, .60, 1.0) else 1.31
-    val productZ = if (phase == SlimefunWorkshopPhase.DEPOSIT) -.155 + .94 * ease(p) else -.155
+    val productY = if (phase == DecorativeWorkshopPhase.DEPOSIT) 1.31 - .47 * ramp(p, .60, 1.0) else 1.31
+    val productZ = if (phase == DecorativeWorkshopPhase.DEPOSIT) -.155 + .94 * ease(p) else -.155
     val productRotation = 0.0
     val carrierRetreat = 0.0
-    val processing = phase == SlimefunWorkshopPhase.PROCESS
-    val beforeProcessing = phase.ordinal < SlimefunWorkshopPhase.PROCESS.ordinal
-    val afterProcessing = phase.ordinal > SlimefunWorkshopPhase.PROCESS.ordinal
+    val processing = phase == DecorativeWorkshopPhase.PROCESS
+    val beforeProcessing = phase.ordinal < DecorativeWorkshopPhase.PROCESS.ordinal
+    val afterProcessing = phase.ordinal > DecorativeWorkshopPhase.PROCESS.ordinal
     val clamp = when (phase) {
-        SlimefunWorkshopPhase.CLAMP -> ease(p)
-        SlimefunWorkshopPhase.PROCESS, SlimefunWorkshopPhase.TERMINALS -> 1.0
-        SlimefunWorkshopPhase.INSPECT -> 1 - ramp(p, 0.0, .30)
+        DecorativeWorkshopPhase.CLAMP -> ease(p)
+        DecorativeWorkshopPhase.PROCESS, DecorativeWorkshopPhase.TERMINALS -> 1.0
+        DecorativeWorkshopPhase.INSPECT -> 1 - ramp(p, 0.0, .30)
         else -> 0.0
     }
-    var contact: SlimefunWorkshopPoint? = null
+    var contact: DecorativeWorkshopPoint? = null
     var contactIndex = -1
 
     for (x in listOf(-.68, .68)) {
@@ -188,11 +188,11 @@ private fun slimefunPressFrame(age: Double, timing: SlimefunWorkshopTiming): Sli
     box("control-grip", accent, -.87, 1.42 + .145 * cos(Math.toRadians(leverAngle)),
         -.77 + .145 * sin(Math.toRadians(leverAngle)), .23, .07, .09, rx = leverAngle)
     if (processing && strokePhase >= .46) {
-        contact = SlimefunWorkshopPoint(0.0, 1.47, -.155)
+        contact = DecorativeWorkshopPoint(0.0, 1.47, -.155)
         contactIndex = floor(p * 3).toInt().coerceAtMost(2)
     }
 
-    if (phase != SlimefunWorkshopPhase.RESET) {
+    if (phase != DecorativeWorkshopPhase.RESET) {
         fun product(key: String, material: String, x: Double, y: Double, z: Double,
                     width: Double, height: Double, depth: Double, angle: Double = productRotation) {
             val r = Math.toRadians(angle)
@@ -224,8 +224,8 @@ private fun slimefunPressFrame(age: Double, timing: SlimefunWorkshopTiming): Sli
             }
         }
         val terminalProgress = when {
-            phase.ordinal < SlimefunWorkshopPhase.TERMINALS.ordinal -> 0.0
-            phase == SlimefunWorkshopPhase.TERMINALS -> ease(p)
+            phase.ordinal < DecorativeWorkshopPhase.TERMINALS.ordinal -> 0.0
+            phase == DecorativeWorkshopPhase.TERMINALS -> ease(p)
             else -> 1.0
         }
         for (side in listOf(-1, 1)) {
@@ -237,49 +237,49 @@ private fun slimefunPressFrame(age: Double, timing: SlimefunWorkshopTiming): Sli
         }
     }
     val focus = when (phase) {
-        SlimefunWorkshopPhase.LOAD -> SlimefunWorkshopPoint(-1.35, 1.27, -.155)
-        SlimefunWorkshopPhase.UNLOAD, SlimefunWorkshopPhase.DEPOSIT -> SlimefunWorkshopPoint(1.61, 1.35, .12)
-        else -> SlimefunWorkshopPoint(productX, productY, -.155)
+        DecorativeWorkshopPhase.LOAD -> DecorativeWorkshopPoint(-1.35, 1.27, -.155)
+        DecorativeWorkshopPhase.UNLOAD, DecorativeWorkshopPhase.DEPOSIT -> DecorativeWorkshopPoint(1.61, 1.35, .12)
+        else -> DecorativeWorkshopPoint(productX, productY, -.155)
     }
-    return SlimefunWorkshopFrame(phase, parts, focus, contact, contactIndex)
+    return DecorativeWorkshopFrame(phase, parts, focus, contact, contactIndex)
 }
 
 /** Compact rotary loading cabinet: the spindle holds the core while its lifting arm drops clear. */
-private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): SlimefunWorkshopFrame {
+private fun decorativeWinderFrame(age: Double, timing: DecorativeWorkshopTiming): DecorativeWorkshopFrame {
     val (phase, p) = timing.sample(age)
-    val parts = mutableListOf<SlimefunWorkshopPart>()
+    val parts = mutableListOf<DecorativeWorkshopPart>()
     fun box(key: String, material: String, x: Double, y: Double, z: Double,
             width: Double, height: Double, depth: Double, rx: Double = 0.0, ry: Double = 0.0, rz: Double = 0.0) {
-        parts += SlimefunWorkshopPart(key, material, x, y, z, width, height, depth, rx, ry, rz)
+        parts += DecorativeWorkshopPart(key, material, x, y, z, width, height, depth, rx, ry, rz)
     }
     val frame = "POLISHED_BLACKSTONE"
     val copper = "EXPOSED_CUT_COPPER"
     val accent = "WAXED_OXIDIZED_COPPER"
-    val processing = phase == SlimefunWorkshopPhase.PROCESS
+    val processing = phase == DecorativeWorkshopPhase.PROCESS
     val lift = when (phase) {
-        SlimefunWorkshopPhase.CLAMP -> ease(p)
-        SlimefunWorkshopPhase.PROCESS, SlimefunWorkshopPhase.TERMINALS -> 1.0
-        SlimefunWorkshopPhase.INSPECT -> 1 - ramp(p, .50, .82)
+        DecorativeWorkshopPhase.CLAMP -> ease(p)
+        DecorativeWorkshopPhase.PROCESS, DecorativeWorkshopPhase.TERMINALS -> 1.0
+        DecorativeWorkshopPhase.INSPECT -> 1 - ramp(p, .50, .82)
         else -> 0.0
     }
     val clamp = when (phase) {
-        SlimefunWorkshopPhase.CLAMP -> ramp(p, .65, 1.0)
-        SlimefunWorkshopPhase.PROCESS, SlimefunWorkshopPhase.TERMINALS -> 1.0
-        SlimefunWorkshopPhase.INSPECT -> 1 - ramp(p, 0.0, .25)
+        DecorativeWorkshopPhase.CLAMP -> ramp(p, .65, 1.0)
+        DecorativeWorkshopPhase.PROCESS, DecorativeWorkshopPhase.TERMINALS -> 1.0
+        DecorativeWorkshopPhase.INSPECT -> 1 - ramp(p, 0.0, .25)
         else -> 0.0
     }
     val armAngle = when (phase) {
-        SlimefunWorkshopPhase.LOAD -> PI / 2 * ease(p)
-        SlimefunWorkshopPhase.UNLOAD -> PI / 2 * (1 + ease(p))
-        SlimefunWorkshopPhase.DEPOSIT -> PI
-        SlimefunWorkshopPhase.RESET -> PI * (1 - ramp(p, .40, 1.0))
+        DecorativeWorkshopPhase.LOAD -> PI / 2 * ease(p)
+        DecorativeWorkshopPhase.UNLOAD -> PI / 2 * (1 + ease(p))
+        DecorativeWorkshopPhase.DEPOSIT -> PI
+        DecorativeWorkshopPhase.RESET -> PI * (1 - ramp(p, .40, 1.0))
         else -> PI / 2
     }
     val productX = -.70 * cos(armAngle)
     val productZ = .28 - .70 * sin(armAngle)
     val productY = when (phase) {
-        SlimefunWorkshopPhase.DEPOSIT -> 1.26 - .63 * ramp(p, .20, .85)
-        SlimefunWorkshopPhase.RESET -> .63 + .63 * ramp(p, 0.0, .35)
+        DecorativeWorkshopPhase.DEPOSIT -> 1.26 - .63 * ramp(p, .20, .85)
+        DecorativeWorkshopPhase.RESET -> .63 + .63 * ramp(p, 0.0, .35)
         else -> 1.26 + .52 * lift
     }
     val spin = if (processing) ramp(p, .14, .87) * 1080.0 else 0.0
@@ -343,7 +343,7 @@ private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): Sl
     box("control-base", frame, -.68, 1.13, -.81, .28, .20, .18)
     box("control-key", copper, -.68, 1.27, -.81, .20, .08, .08)
 
-    var contact: SlimefunWorkshopPoint? = null
+    var contact: DecorativeWorkshopPoint? = null
     var contactIndex = -1
     if (processing) {
         box("spool-feed-rise", copper, -.99, 2.52, .55, .022, .20, .022)
@@ -352,7 +352,7 @@ private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): Sl
         box("spool-feed-bend", copper, guideX, 1.98, .6055, .022, .022, .089)
         val r = Math.toRadians(spin)
         val reach = min(.16 / abs(.20 * cos(r) + 1.07 * sin(r)), .24 / abs(-.20 * sin(r) + 1.07 * cos(r)))
-        contact = SlimefunWorkshopPoint(guideX, 1.78 + .20 * reach, -.42 + 1.07 * reach)
+        contact = DecorativeWorkshopPoint(guideX, 1.78 + .20 * reach, -.42 + 1.07 * reach)
         val dy = contact.y - 1.98
         val dz = contact.z - .65
         box("tensioned-wire", copper, guideX, (1.98 + contact.y) / 2, (.65 + contact.z) / 2,
@@ -360,7 +360,7 @@ private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): Sl
         contactIndex = (p * 6).toInt().coerceAtMost(5)
     }
 
-    if (phase != SlimefunWorkshopPhase.RESET) {
+    if (phase != DecorativeWorkshopPhase.RESET) {
         fun product(key: String, material: String, x: Double, y: Double, z: Double,
                     width: Double, height: Double, depth: Double) {
             val r = Math.toRadians(spin)
@@ -370,7 +370,7 @@ private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): Sl
         product("core", "IRON_BLOCK", 0.0, 0.0, 0.0, .90, .20, .36)
         for (side in listOf(-1, 1)) product("foot-$side", frame, side * .39, -.13, 0.0, .10, .06, .36)
         box("product-carrier", "POLISHED_ANDESITE", productX, carrierY, productZ, .98, .07, .58)
-        val winding = if (phase.ordinal > SlimefunWorkshopPhase.PROCESS.ordinal) 3.0 else if (processing) p * 3 else 0.0
+        val winding = if (phase.ordinal > DecorativeWorkshopPhase.PROCESS.ordinal) 3.0 else if (processing) p * 3 else 0.0
         val bands = listOf(
             doubleArrayOf(.13, 0.0, .09, .06, .48), doubleArrayOf(0.0, .21, .09, .20, .06),
             doubleArrayOf(-.13, 0.0, .09, .06, .48), doubleArrayOf(0.0, -.21, .09, .20, .06),
@@ -380,8 +380,8 @@ private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): Sl
             product("band-$i-$j", copper, (i - 1) * .24, shape[0], shape[1], shape[2], shape[3], shape[4])
         }
         val terminals = when {
-            phase.ordinal < SlimefunWorkshopPhase.TERMINALS.ordinal -> 0.0
-            phase == SlimefunWorkshopPhase.TERMINALS -> ease(p)
+            phase.ordinal < DecorativeWorkshopPhase.TERMINALS.ordinal -> 0.0
+            phase == DecorativeWorkshopPhase.TERMINALS -> ease(p)
             else -> 1.0
         }
         for (side in listOf(-1, 1)) {
@@ -391,5 +391,5 @@ private fun slimefunWinderFrame(age: Double, timing: SlimefunWorkshopTiming): Sl
                 -.72 + (productZ - .055 + .72) * terminals, .10, .10, .16)
         }
     }
-    return SlimefunWorkshopFrame(phase, parts, SlimefunWorkshopPoint(productX, productY, productZ), contact, contactIndex)
+    return DecorativeWorkshopFrame(phase, parts, DecorativeWorkshopPoint(productX, productY, productZ), contact, contactIndex)
 }

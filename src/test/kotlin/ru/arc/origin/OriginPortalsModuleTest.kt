@@ -7,8 +7,6 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import io.mockk.verify
 import net.kyori.adventure.text.Component
 import org.bukkit.Location
@@ -20,8 +18,6 @@ import org.bukkit.event.player.PlayerQuitEvent
 import ru.arc.config.ConfigManager
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
-import ru.arc.origin.api.ArcOriginConfiguration
-import ru.arc.origin.api.ArcOriginTransfers
 import ru.arc.origin.commands.OriginPortalsSubCommand
 import ru.arc.util.TextUtils
 import java.nio.file.Files
@@ -116,28 +112,6 @@ class OriginPortalsModuleTest : FreeSpec({
             gallery.labelScale shouldBe 0.9f
             gallery.labelBackgroundAlpha shouldBe 0
             gallery.labelLocations(mockk()).size shouldBe 1
-
-            val slimefun = config.anchors.first { it.id == OriginPortalId.SLIMEFUN }
-            slimefun.enabled.shouldBeFalse()
-            slimefun.worldName shouldBe "rc_origin_spawn"
-            slimefun.x shouldBe -17.5
-            slimefun.y shouldBe 72.0
-            slimefun.z shouldBe -52.5
-            slimefun.yaw shouldBe 180f
-            slimefun.width shouldBe 2.8
-            slimefun.height shouldBe 2.8
-            slimefun.entryDepth shouldBe 0.65
-            slimefun.verticalOffset shouldBe 1.4
-            (kotlin.math.abs(originPortalDisplayCenter(slimefun, mockk()).y - 73.4) < 1e-9).shouldBeTrue()
-            slimefun.command shouldBe "arc originportals enter islands"
-            slimefun.label shouldBe "Острова"
-            slimefun.particleRadius shouldBe 1.25
-            slimefun.particleHeight shouldBe 2.8
-            slimefun.pulseAmplitude shouldBe 0f
-            slimefun.particlesEnabled.shouldBeFalse()
-            config.gateSettings(slimefun).particlesEnabled.shouldBeFalse()
-            config.gateSettings(slimefun).radius shouldBe 1.25
-            config.gateSettings(slimefun).suctionHeight shouldBe 2.8
 
             val furnitureEntry = config.anchors.first { it.id == OriginPortalId.FURNITURE_ENTRY }
             furnitureEntry.enabled.shouldBeFalse()
@@ -473,55 +447,6 @@ class OriginPortalsModuleTest : FreeSpec({
         }
     }
 
-    "walking into Slimefun sends the entry notice before an unavailable transfer" {
-        val directory = Files.createTempDirectory("arc-origin-portals-entry-transfer")
-        val player = mockk<Player>(relaxed = true)
-        every { player.uniqueId } returns UUID.randomUUID()
-        mockkObject(OriginServices)
-        try {
-            OriginPortalsConfig.load(directory)
-            val source = ConfigManager.ofModule(directory, "origin-spawn.yml")
-            source.setBoolean("origin-portals.anchors.slimefun.enabled", true)
-            source.setString("origin-portals.anchors.slimefun.hologram.text", "")
-            val config = OriginPortalsConfig.load(directory)
-            val anchor = config.anchors.first { it.id == OriginPortalId.SLIMEFUN }
-            val world = mockk<World>()
-            everyWorldName(world, anchor.worldName)
-            val effects = mutableListOf<String>()
-            every { player.sendMessage(any<Component>()) } answers { effects += TextUtils.plain(firstArg<Component>()) }
-            val configuration = mockk<ArcOriginConfiguration>()
-            every { configuration.serverName() } returns "spawn"
-            every { OriginServices.configuration } returns configuration
-            val transfers = mockk<ArcOriginTransfers>()
-            every { OriginServices.transfers } returns transfers
-            every { transfers.sendPlayerToServer(player, "slimefun") } answers { effects += "transfer"; false }
-            val event = PlayerMoveEvent(player, anchor.center(world).add(20.0, 0.0, 0.0), anchor.center(world))
-            OriginPortalsModule.handleMove(event, config)
-            OriginPortalsModule.handleMove(event, config)
-            effects shouldContainExactly listOf(" Вы вошли в портал «Острова».", "transfer")
-        } finally {
-            OriginPortalsModule.onQuit(PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED))
-            unmockkObject(OriginServices)
-            directory.toFile().deleteRecursively()
-        }
-    }
-
-    "Slimefun entry volume stays at floor-level while the gate display is raised" {
-        val directory = Files.createTempDirectory("arc-origin-portals-slimefun-entry")
-        try {
-            val anchor = OriginPortalsConfig.load(directory).anchors.first { it.id == OriginPortalId.SLIMEFUN }.copy(enabled = true)
-            val world = mockk<World>()
-            everyWorldName(world, "rc_origin_spawn")
-
-            anchor.contains(Location(world, -17.5, 72.0, -52.5)).shouldBeTrue()
-            anchor.contains(Location(world, -17.5, 70.5, -52.5)).shouldBeFalse()
-            anchor.contains(Location(world, -17.5, 73.5, -52.5)).shouldBeFalse()
-            anchor.contains(Location(world, -15.9, 72.0, -52.5)).shouldBeFalse()
-        } finally {
-            directory.toFile().deleteRecursively()
-        }
-    }
-
     "furniture entry volume is anchored from its moved floor coordinate" {
         val directory = Files.createTempDirectory("arc-origin-portals-furniture-entry")
         try {
@@ -534,31 +459,6 @@ class OriginPortalsModuleTest : FreeSpec({
             anchor.contains(Location(world, anchor.x, anchor.y - 0.01, anchor.z)).shouldBeFalse()
             anchor.contains(Location(world, anchor.x, anchor.y + anchor.height, anchor.z)).shouldBeTrue()
             anchor.contains(Location(world, anchor.x, anchor.y + anchor.height + 0.01, anchor.z)).shouldBeFalse()
-        } finally {
-            directory.toFile().deleteRecursively()
-        }
-    }
-
-    "Slimefun anchor overrides stay within its small visual bounds" {
-        val directory = Files.createTempDirectory("arc-origin-portals-slimefun-bounds")
-        try {
-            OriginPortalsConfig.load(directory)
-            val source = ConfigManager.ofModule(directory, "origin-spawn.yml")
-            source.setBoolean("origin-portals.anchors.slimefun.enabled", true)
-            source.setDouble("origin-portals.anchors.slimefun.particles.radius", 6.0)
-            source.setDouble("origin-portals.anchors.slimefun.particles.height", 12.0)
-            source.setBoolean("origin-portals.anchors.slimefun.particles.enabled", true)
-            source.setDouble("origin-portals.anchors.slimefun.pulse.amplitude", 0.08)
-            source.saveStrict()
-            ConfigManager.clear()
-
-            val slimefun = OriginPortalsConfig.load(directory).anchors.first { it.id == OriginPortalId.SLIMEFUN }
-            slimefun.enabled.shouldBeTrue()
-            slimefun.particleRadius shouldBe 1.4
-            slimefun.particleHeight shouldBe 2.8
-            slimefun.particlesEnabled.shouldBeTrue()
-            OriginPortalsConfig.load(directory).gateSettings(slimefun).particlesEnabled.shouldBeTrue()
-            slimefun.pulseAmplitude shouldBe 0.08f
         } finally {
             directory.toFile().deleteRecursively()
         }
@@ -736,9 +636,9 @@ class OriginPortalsModuleTest : FreeSpec({
         }
     }
 
-    "Origin portal bypass preserves world and furniture control while Slimefun and services remain enterable" {
+    "Origin portal bypass skips world and furniture portals and leaves service portals available" {
         OriginPortalId.entries.forEach { id ->
-            shouldBypassOriginPortal(id, hasBypassPermission = true) shouldBe (id != OriginPortalId.SLIMEFUN && !id.compactService)
+            shouldBypassOriginPortal(id, hasBypassPermission = true) shouldBe !id.compactService
             shouldBypassOriginPortal(id, hasBypassPermission = false).shouldBeFalse()
         }
 
@@ -752,62 +652,50 @@ class OriginPortalsModuleTest : FreeSpec({
         ).shouldBeFalse()
     }
 
-    "explicit Slimefun entry stays available to bypassed admins without dispatching twice" {
-        val directory = Files.createTempDirectory("arc-origin-portals-explicit-entry")
+    "bypass cancels the configured automatic route and permits other commands" {
+        val directory = Files.createTempDirectory("arc-origin-portals-command-bypass")
         val player = mockk<Player>()
         try {
-            OriginPortalsConfig.load(directory)
-            val source = ConfigManager.ofModule(directory, "origin-spawn.yml")
-            source.setBoolean("origin-portals.anchors.slimefun.enabled", true)
             val config = OriginPortalsConfig.load(directory)
-            val slimefun = config.anchors.first { it.id == OriginPortalId.SLIMEFUN }
-            val world = mockk<World>()
-            everyWorldName(world, slimefun.worldName)
-            every { player.location } returns slimefun.center(world)
-
-            for (bypass in listOf(true, false)) {
-                every { player.hasPermission("arc.origin.portals.bypass") } returns bypass
-                val event = PlayerCommandPreprocessEvent(player, "/ARC originportals enter SLIMEFUN", mutableSetOf())
-                OriginPortalsModule.handlePortalCommand(event, config)
-                event.isCancelled.shouldBeFalse()
-            }
-            verify(exactly = 0) { player.performCommand(any()) }
-
-            every { player.hasPermission("arc.origin.portals.bypass") } returns true
             val survival = config.anchors.first { it.id == OriginPortalId.SURVIVAL }
+            val world = mockk<World>()
+            everyWorldName(world, survival.worldName)
             every { player.location } returns survival.center(world)
+
+            every { player.hasPermission("arc.origin.portals.bypass") } returns false
             val automaticCommand = PlayerCommandPreprocessEvent(player, "/${survival.command}", mutableSetOf())
             OriginPortalsModule.handlePortalCommand(automaticCommand, config)
+            automaticCommand.isCancelled.shouldBeFalse()
+
+            every { player.hasPermission("arc.origin.portals.bypass") } returns true
+            OriginPortalsModule.handlePortalCommand(automaticCommand, config)
             automaticCommand.isCancelled.shouldBeTrue()
+
+            val unrelatedCommand = PlayerCommandPreprocessEvent(player, "/home", mutableSetOf())
+            OriginPortalsModule.handlePortalCommand(unrelatedCommand, config)
+            unrelatedCommand.isCancelled.shouldBeFalse()
         } finally {
             directory.toFile().deleteRecursively()
         }
     }
 
-    "public Slimefun entry is narrowly permission-bypassed and transfers are cooldown fenced" {
-        OriginPortalId.parse("ISLANDS") shouldBe OriginPortalId.SLIMEFUN
-        OriginPortalId.parse("slimefun") shouldBe OriginPortalId.SLIMEFUN
-        OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "islands")).shouldBeTrue()
-        OriginPortalsSubCommand.isPublicAction(arrayOf("move", "islands")).shouldBeFalse()
-        OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "islands", "extra")).shouldBeFalse()
-        OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "slimefun")).shouldBeTrue()
-        OriginPortalsSubCommand.isPublicAction(arrayOf("ENTER", "SLIMEFUN")).shouldBeTrue()
-        OriginPortalsSubCommand.isPublicAction(arrayOf("move", "slimefun")).shouldBeFalse()
-        OriginPortalsSubCommand.isPublicAction(arrayOf("enter", "slimefun", "extra")).shouldBeFalse()
+    "unrecognised saved anchors cannot reactivate a retired route" {
+        val directory = Files.createTempDirectory("arc-origin-portals-unknown-anchor")
+        try {
+            OriginPortalsConfig.load(directory)
+            val source = ConfigManager.ofModule(directory, "origin-spawn.yml")
+            source.setBoolean("origin-portals.anchors.retired.enabled", true)
+            source.setString("origin-portals.anchors.retired.command", "home")
+            source.saveStrict()
+            ConfigManager.clear()
 
-        var now = 1_000L
-        val tracker = OriginPortalTransferTracker(nowMillis = { now }, cooldownMillis = 10_000L)
-        val playerId = UUID.randomUUID()
-        val first = tracker.begin(playerId) as OriginPortalTransferAttempt.Started
-        (tracker.begin(playerId) is OriginPortalTransferAttempt.AlreadyPending).shouldBeTrue()
-        tracker.finish(playerId, first.token).shouldBeTrue()
-        (tracker.begin(playerId) is OriginPortalTransferAttempt.CoolingDown).shouldBeTrue()
-        now += 10_000L
-        val second = tracker.begin(playerId) as OriginPortalTransferAttempt.Started
-        tracker.finish(playerId, first.token).shouldBeFalse()
-        tracker.finish(playerId, second.token).shouldBeTrue()
-        tracker.clearPlayer(playerId)
-        (tracker.begin(playerId) is OriginPortalTransferAttempt.Started).shouldBeTrue()
+            val reloaded = OriginPortalsConfig.load(directory)
+            reloaded.anchors.map { it.id } shouldContainExactly OriginPortalId.entries
+            OriginPortalId.parse("retired") shouldBe null
+            OriginPortalId.parse(" SURVIVAL ") shouldBe OriginPortalId.SURVIVAL
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
     }
 })
 

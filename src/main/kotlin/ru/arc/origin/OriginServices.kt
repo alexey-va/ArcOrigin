@@ -10,7 +10,6 @@ import ru.arc.origin.api.ArcOriginEconomy
 import ru.arc.origin.api.ArcOriginFurniture
 import ru.arc.origin.api.ArcOriginNpcHolograms
 import ru.arc.origin.api.ArcOriginPortalVisuals
-import ru.arc.origin.api.ArcOriginTransfers
 import ru.arc.origin.api.ArcOriginViewerGlow
 
 /** Resolves individual host-owned ports; there is deliberately no aggregate host context. */
@@ -44,9 +43,6 @@ internal object OriginServices {
 
     val caseFiles: ArcOriginCaseFiles?
         get() = optional(ArcOriginCaseFiles::class.java)
-
-    val transfers: ArcOriginTransfers?
-        get() = optional(ArcOriginTransfers::class.java)
 
     private fun <T : Any> optional(type: Class<T>): T? = Bukkit.getServicesManager().load(type)
 

@@ -59,14 +59,12 @@ internal enum class OriginPortalId(
     val defaultHeight: Double,
     val compactService: Boolean = false,
     val defaultEnabled: Boolean = true,
-    val destinationServer: String? = null,
     val defaultParticleRadius: Double? = if (compactService) 2.5 else null,
     val defaultParticleHeight: Double? = if (compactService) defaultHeight else null,
     val defaultPulseAmplitude: Double? = null,
     val defaultParticlesEnabled: Boolean? = null,
     val maxParticleRadius: Double = 8.0,
     val maxParticleHeight: Double = 16.0,
-    val maxTransferDistance: Double = 8.0,
     val liftDisplayByConfiguredOffset: Boolean = compactService,
     val defaultVerticalOffset: Double? = if (compactService) defaultHeight / 2.0 else null,
     val defaultLabelHeightOffset: Double = if (compactService) 4.7 else if (central) -0.5 else 0.75,
@@ -129,31 +127,6 @@ internal enum class OriginPortalId(
         defaultYaw = 90f,
         defaultWidth = 4.5,
         defaultHeight = 6.3,
-    ),
-    SLIMEFUN(
-        key = "slimefun",
-        central = false,
-        defaultWorld = "rc_origin_spawn",
-        defaultStyle = OriginPortalStyle.ORIGIN,
-        defaultCommand = "arc originportals enter islands",
-        defaultLabel = "Острова",
-        // Disabled by default; the anchor is the floor-level entry point.
-        defaultX = -17.5,
-        defaultY = 72.0,
-        defaultZ = -52.5,
-        defaultYaw = 180f,
-        defaultWidth = 2.8,
-        defaultHeight = 2.8,
-        defaultEnabled = false,
-        destinationServer = "slimefun",
-        defaultParticleRadius = 1.25,
-        defaultParticleHeight = 3.0,
-        defaultPulseAmplitude = 0.0,
-        defaultParticlesEnabled = false,
-        maxParticleRadius = 1.4,
-        maxParticleHeight = 2.8,
-        maxTransferDistance = 8.0,
-        liftDisplayByConfiguredOffset = true,
     ),
     FURNITURE_ENTRY(
         key = "furniture_entry",
@@ -220,19 +193,12 @@ internal enum class OriginPortalId(
     ),
     ;
 
-    // Retain the saved anchor and proxy route while advertising only the public name.
-    val commandKey: String
-        get() = if (this == SLIMEFUN) "islands" else key
-
-    fun matchesCommandKey(raw: String?): Boolean =
-        commandKey.equals(raw, ignoreCase = true) || key.equals(raw, ignoreCase = true)
-
     val usesFixedTwoSidedLabels: Boolean
         get() = central || feetAnchored
 
     companion object {
         fun parse(raw: String?): OriginPortalId? =
-            entries.firstOrNull { it.matchesCommandKey(raw?.trim()) }
+            entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) }
     }
 }
 
@@ -284,7 +250,6 @@ internal data class OriginPortalAnchor(
     val particleRadius: Double = 5.5,
     val particleHeight: Double = 8.4,
     val pulseAmplitude: Float = 0.035f,
-    val transferDistance: Double = 8.0,
     /** Fraction of model height to offset for transparent pixels below the visible image. */
     val visibleBottomInsetRatio: Double = 0.0,
     val entryWidth: Double = width,
@@ -525,8 +490,6 @@ internal class OriginPortalsConfig private constructor(
                 particleRadius = particleRadius,
                 particleHeight = particleHeight,
                 pulseAmplitude = pulseAmplitude,
-                transferDistance = source.real("$path.transfer-distance", id.maxTransferDistance)
-                    .finite(id.maxTransferDistance).coerceIn(1.0, id.maxTransferDistance),
                 visibleBottomInsetRatio = source.real(
                     "$path.visible-bottom-inset-ratio",
                     id.defaultVisibleBottomInsetRatio,
@@ -725,13 +688,12 @@ object OriginPortalsModule : PluginModule, Listener {
     private var modelListener: Listener? = null
     internal val plazaDisplayCount get() = plaza.size
     private var task: ScheduledTask? = null
-    private var transferTasks = LifecycleTaskScope()
+    private var lifecycleTasks = LifecycleTaskScope()
     private var tick = 0
     private val inside = mutableMapOf<UUID, OriginPortalId>()
-    private val transfers = OriginPortalTransferTracker()
 
     override fun init() {
-        transferTasks = LifecycleTaskScope()
+        lifecycleTasks = LifecycleTaskScope()
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         apply()
     }
@@ -747,8 +709,7 @@ object OriginPortalsModule : PluginModule, Listener {
         winter.clear()
         task?.cancel()
         task = null
-        transferTasks.close()
-        transfers.clear()
+        lifecycleTasks.close()
         visuals.forEach(OriginPortalVisual::remove)
         visuals = emptyList()
         config = null
@@ -779,16 +740,12 @@ object OriginPortalsModule : PluginModule, Listener {
                 Placeholder.unparsed("portal", current.label.ifBlank { current.id.defaultLabel }),
             ))
         }
-        if (current.id.destinationServer != null) {
-            beginTransfer(event.player, current)
-        } else {
-            event.player.performCommand(current.command)
-        }
+        event.player.performCommand(current.command)
     }
 
     /**
      * CMI and other command-based portal integrations can dispatch automatic routes independently
-     * of [onMove]. Keep their administrator bypass while allowing explicit island entry.
+     * of [onMove]. Keep their administrator bypass as well.
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPortalCommand(event: PlayerCommandPreprocessEvent) {
@@ -797,7 +754,6 @@ object OriginPortalsModule : PluginModule, Listener {
 
     internal fun handlePortalCommand(event: PlayerCommandPreprocessEvent, settings: OriginPortalsConfig?) {
         if (!event.player.hasPermission(BYPASS_PERMISSION)) return
-        if (matchesPortalCommand(event.message, OriginPortalId.SLIMEFUN.defaultCommand)) return
         val current = settings?.takeIf { it.enabled }?.anchors?.nearestContaining(event.player.location) ?: return
         if (!shouldBypassOriginPortal(current.id, hasBypassPermission = true)) return
         if (matchesPortalCommand(event.message, current.command)) event.isCancelled = true
@@ -808,24 +764,6 @@ object OriginPortalsModule : PluginModule, Listener {
         winter.leave(event.player)
         plaza.leave(event.player)
         inside.remove(event.player.uniqueId)
-        transfers.clearPlayer(event.player.uniqueId)
-    }
-
-    internal fun enter(id: OriginPortalId, player: Player): OriginPortalEnterResult {
-        val current = config?.takeIf { it.enabled } ?: return OriginPortalEnterResult.PORTAL_DISABLED
-        val anchor = current.anchors.firstOrNull { it.id == id && it.enabled }
-            ?: return OriginPortalEnterResult.PORTAL_DISABLED
-        val destination = id.destinationServer ?: return OriginPortalEnterResult.UNSUPPORTED_DESTINATION
-        if (id != OriginPortalId.SLIMEFUN || destination != "slimefun") {
-            return OriginPortalEnterResult.UNSUPPORTED_DESTINATION
-        }
-        if (anchor.worldName != id.defaultWorld || player.world.name != id.defaultWorld) {
-            return OriginPortalEnterResult.WRONG_WORLD
-        }
-        if (player.location.distanceSquared(anchor.center(player.world)) > anchor.transferDistance * anchor.transferDistance) {
-            return OriginPortalEnterResult.TOO_FAR
-        }
-        return beginTransfer(player, anchor)
     }
 
     internal fun move(id: OriginPortalId, player: Player): java.util.concurrent.CompletableFuture<Boolean> = move(id, player.location)
@@ -833,10 +771,10 @@ object OriginPortalsModule : PluginModule, Listener {
     internal fun move(id: OriginPortalId, location: Location): java.util.concurrent.CompletableFuture<Boolean> {
         val current = config ?: return java.util.concurrent.CompletableFuture.completedFuture(false)
         val x = location.x; val y = location.y; val z = location.z; val yaw = location.yaw
-        val token = transferTasks.token()
+        val token = lifecycleTasks.token()
         return ArcOriginPlugin.instance.compute { current.persistFeet(id, x, y, z, yaw) }
             .handle { _, failure -> failure }
-            .thenCompose { failure -> transferTasks.callSync(token) {
+            .thenCompose { failure -> lifecycleTasks.callSync(token) {
                 if (failure != null) {
                     warn("Could not persist Origin portal {} location: {}", id.key, failure.message ?: failure.javaClass.simpleName)
                     false
@@ -884,7 +822,7 @@ object OriginPortalsModule : PluginModule, Listener {
     private fun startPlaza() {
         val current = config ?: return
         if (!current.enabled || current.plazaProps.isEmpty() || modelListener != null) return
-        val tasks = transferTasks
+        val tasks = lifecycleTasks
         modelListener = OriginPlazaModelListener {
             tasks.runSync { if (config === current) showPlaza(Bukkit.getWorld(GUILD_WORLD)) }
         }.also { Bukkit.getPluginManager().registerEvents(it, ArcOriginPlugin.instance) }
@@ -939,96 +877,13 @@ object OriginPortalsModule : PluginModule, Listener {
                 dx * dx + dy * dy + dz * dz
             }
 
-    private fun beginTransfer(player: Player, anchor: OriginPortalAnchor): OriginPortalEnterResult {
-        val destination = anchor.id.destinationServer ?: return OriginPortalEnterResult.UNSUPPORTED_DESTINATION
-        val sourceServer = OriginServices.configuration.serverName()?.takeIf(String::isNotBlank)
-            ?: return OriginPortalEnterResult.TRANSFER_UNAVAILABLE
-        val attempt = transfers.begin(player.uniqueId)
-        if (attempt !is OriginPortalTransferAttempt.Started) {
-            return when (attempt) {
-                OriginPortalTransferAttempt.AlreadyPending -> OriginPortalEnterResult.ALREADY_PENDING
-                is OriginPortalTransferAttempt.CoolingDown -> OriginPortalEnterResult.COOLDOWN
-                is OriginPortalTransferAttempt.Started -> error("unreachable")
-            }
-        }
-        val messenger = OriginServices.transfers
-        if (messenger == null || !runCatching { messenger.sendPlayerToServer(player, destination) }.getOrDefault(false)) {
-            transfers.finish(player.uniqueId, attempt.token)
-            return OriginPortalEnterResult.TRANSFER_UNAVAILABLE
-        }
-        player.sendMessage(TextUtils.mm("<white></white> <green>Подключаю к серверу <white>«Острова»<green>…"))
-        transferTasks.runLater(TRANSFER_TIMEOUT_TICKS) {
-            if (!transfers.finish(player.uniqueId, attempt.token)) return@runLater
-            val currentPlayer = Bukkit.getPlayer(player.uniqueId) ?: return@runLater
-            if (currentPlayer.isOnline && OriginServices.configuration.serverName().equals(sourceServer, ignoreCase = true)) {
-                currentPlayer.sendMessage(
-                    TextUtils.mm(
-                        "<white></white> <red>Переход не завершился: вы всё ещё на Origin. Попробуйте снова через несколько секунд.",
-                    ),
-                )
-            }
-        }
-        return OriginPortalEnterResult.REQUESTED
-    }
-
     private const val BYPASS_PERMISSION = "arc.origin.portals.bypass"
-    private const val TRANSFER_TIMEOUT_TICKS = 200L
-}
-
-internal enum class OriginPortalEnterResult {
-    REQUESTED,
-    PORTAL_DISABLED,
-    WRONG_WORLD,
-    TOO_FAR,
-    ALREADY_PENDING,
-    COOLDOWN,
-    TRANSFER_UNAVAILABLE,
-    UNSUPPORTED_DESTINATION,
-}
-
-internal sealed interface OriginPortalTransferAttempt {
-    data class Started(val token: Long) : OriginPortalTransferAttempt
-    data object AlreadyPending : OriginPortalTransferAttempt
-    data object CoolingDown : OriginPortalTransferAttempt
-}
-
-/** Per-player repeat guard; delayed callbacks are fenced by their unique token. */
-internal class OriginPortalTransferTracker(
-    private val nowMillis: () -> Long = System::currentTimeMillis,
-    private val cooldownMillis: Long = 10_000L,
-) {
-    private val pending = mutableMapOf<UUID, Long>()
-    private val cooldownUntil = mutableMapOf<UUID, Long>()
-    private var nextToken = 0L
-
-    fun begin(playerId: UUID): OriginPortalTransferAttempt {
-        val now = nowMillis()
-        cooldownUntil.entries.removeIf { it.value <= now && it.key !in pending }
-        if (playerId in pending) return OriginPortalTransferAttempt.AlreadyPending
-        if ((cooldownUntil[playerId] ?: Long.MIN_VALUE) > now) return OriginPortalTransferAttempt.CoolingDown
-        val token = ++nextToken
-        pending[playerId] = token
-        cooldownUntil[playerId] = now + cooldownMillis
-        return OriginPortalTransferAttempt.Started(token)
-    }
-
-    fun finish(playerId: UUID, token: Long): Boolean = pending.remove(playerId, token)
-
-    fun clearPlayer(playerId: UUID) {
-        pending.remove(playerId)
-        cooldownUntil.remove(playerId)
-    }
-
-    fun clear() {
-        pending.clear()
-        cooldownUntil.clear()
-    }
 }
 
 internal fun shouldBypassOriginPortal(
     id: OriginPortalId,
     hasBypassPermission: Boolean,
-): Boolean = hasBypassPermission && id != OriginPortalId.SLIMEFUN && !id.compactService
+): Boolean = hasBypassPermission && !id.compactService
 
 internal fun matchesPortalCommand(message: String, configuredCommand: String): Boolean =
     message.trim().removePrefix("/").equals(configuredCommand.trim().removePrefix("/"), ignoreCase = true)
