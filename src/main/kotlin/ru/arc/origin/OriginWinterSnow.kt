@@ -123,10 +123,10 @@ internal class OriginWinterSnow(
             for (cell in wanted) {
                 if (cell in next || cell.y !in (chunk.world.minHeight + 1) until chunk.world.maxHeight) continue
                 val block = cell.block(chunk)
-                if (block.type != Material.AIR) continue
+                val surface = block.world.getHighestBlockYAt(cell.x, cell.z, HeightMap.WORLD_SURFACE)
+                if (!isExposedAir(block, surface)) continue
                 val below = block.getRelative(BlockFace.DOWN)
                 if (!below.type.isSolid || !layer.isSupported(block)) continue
-                if (block.world.getHighestBlockYAt(cell.x, cell.z, HeightMap.WORLD_SURFACE) != cell.y - 1) continue
                 val ground = below.blockData
                 // Remember only grass sides we change. Existing snowy surfaces belong to the map.
                 next[cell] = if (ground is Snowable && !ground.isSnowy) {
@@ -167,6 +167,17 @@ internal class OriginWinterSnow(
         private val SNOWABLE = listOf(null, Material.GRASS_BLOCK, Material.PODZOL, Material.MYCELIUM)
         private const val WIDTH = 4
         private const val RESOURCE = "/origin-winter-snow.txt"
+
+        internal fun isExposedAir(block: Block, surface: Int): Boolean {
+            if (block.type != Material.AIR) return false
+            // Some surveyed lawns still report a surface one or two blocks above the ground.
+            // Check the entire disputed space, never accepting a roof or scanning a tall column.
+            return when (surface - block.y) {
+                -1, 0 -> true
+                1 -> block.getRelative(BlockFace.UP).type.isAir
+                else -> false
+            }
+        }
 
         fun read(source: Config): List<Cell> {
             val winter = source.map<Any?>("plaza-decor.new-year", emptyMap())

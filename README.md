@@ -36,7 +36,10 @@ are respected. A reload restores the real loaded palettes and releases owned
 weather and time. No world biome, global weather or game rule changes.
 
 `new-year.ground-snow` lays one vanilla snow layer on surveyed outdoor blocks
-from `origin-winter-snow.txt`. A chunk journal records only layers installed
+from `origin-winter-snow.txt`. If a lawn's recorded surface is one or two
+blocks too high, the controller checks each intervening block for air. It
+skips covered ground and larger discrepancies without altering the map's
+height data. A chunk journal records only layers installed
 in empty air and any snowy grass sides changed by the module. Fade protection
 is limited to those layers. The controller queues at most four chunks and
 256 cells per tick and releases unchanged layers at shutdown or saving unload.

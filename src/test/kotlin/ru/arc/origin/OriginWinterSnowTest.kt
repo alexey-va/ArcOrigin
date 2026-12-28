@@ -72,6 +72,29 @@ class OriginWinterSnowTest : FreeSpec({
         }
     }
 
+    "stale lawn heights allow snow only when the entire gap above the ground is air" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld(GUILD_WORLD)
+            val air = world.getBlockAt(-14, 68, -31)
+            air.getRelative(BlockFace.DOWN).setType(Material.MOSS_BLOCK, false)
+            val over = air.getRelative(BlockFace.UP)
+            OriginWinterSnow.isExposedAir(air, 67) shouldBe true
+            OriginWinterSnow.isExposedAir(air, 68) shouldBe true
+            OriginWinterSnow.isExposedAir(air, 69) shouldBe true
+            OriginWinterSnow.isExposedAir(air, 66) shouldBe false
+            OriginWinterSnow.isExposedAir(air, 70) shouldBe false
+            over.setType(Material.GLASS, false)
+            OriginWinterSnow.isExposedAir(air, 69) shouldBe false
+            over.setType(Material.AIR, false)
+            for (material in listOf(Material.WATER, Material.SHORT_GRASS, Material.STONE)) {
+                air.setType(material, false)
+                OriginWinterSnow.isExposedAir(air, 68) shouldBe false
+                OriginWinterSnow.isExposedAir(air, 69) shouldBe false
+                air.type shouldBe material
+            }
+        }
+    }
+
     "only owned single layers resist melting, while roofs, water and map snow stay untouched" {
         MockBukkitTestRuntime.open().use { paper ->
             val world = paper.addSimpleWorld(GUILD_WORLD)
