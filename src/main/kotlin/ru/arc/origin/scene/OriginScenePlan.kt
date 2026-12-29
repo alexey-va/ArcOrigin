@@ -12,6 +12,7 @@ import ru.arc.npc.NpcRouteProfile
 import ru.arc.origin.util.SoundUtils
 import java.nio.file.Path
 import java.util.Locale
+import java.util.UUID
 
 internal data class OriginScenePoint(
     val x: Double,
@@ -34,6 +35,8 @@ internal data class OriginSceneActor(
     val home: OriginScenePoint,
     val deniedDenizenFlags: Set<String>,
     val stallGateAnchorIds: List<String> = emptyList(),
+    val uuid: UUID? = null,
+    val clickReply: String? = null,
 )
 
 /** Native animal pose operations supported by the configured entity type. */
@@ -171,7 +174,7 @@ internal sealed interface OriginSceneStep {
         val count: Int,
     ) : OriginSceneStep
 
-    data class Speech(override val actorId: Int, val text: String) : OriginSceneStep
+    data class Speech(override val actorId: Int, val text: String, val durationTicks: Int? = null) : OriginSceneStep
 
     data class ContainerLid(
         override val actorId: Int,
@@ -234,6 +237,7 @@ internal data class OriginSceneDefinition(
     val propSurfaces: Map<String, OriginScenePropSurface>,
     val routeProfiles: Map<String, NpcRouteProfile>,
     val cycles: List<OriginSceneCycle>,
+    val audienceHeight: Double? = null,
 ) {
     fun validate() {
         require(id.isNotBlank()) { "scene id must not be blank" }
@@ -252,6 +256,7 @@ internal data class OriginSceneDefinition(
             }
             require(actorId >= 0 && actor.id == actorId) { "scene $id has invalid actor id $actorId" }
         }
+        if (id == OriginPensionScene.ID) OriginPensionScene.validate(this)
         require(anchors.keys.all(String::isNotBlank)) { "scene $id has a blank anchor id" }
         require(propSurfaces.keys.all(String::isNotBlank)) { "scene $id has a blank prop surface id" }
         require(routeProfiles.keys.all(String::isNotBlank)) { "scene $id has a blank route profile id" }
@@ -520,6 +525,11 @@ internal data class OriginScenePlan(
         require(scenes.map(OriginSceneDefinition::id).distinct().size == scenes.size) {
             "scene-ids contains duplicate ids"
         }
+        scenes.firstOrNull { it.id == OriginPensionScene.ID }?.let { bank ->
+            require(scenes.none { it !== bank && it.actors.keys.any(bank.actors::containsKey) }) {
+                "Blokbank actors must not belong to another scene"
+            }
+        }
     }
 
     private val scenesById = scenes.associateBy(OriginSceneDefinition::id)
@@ -552,6 +562,8 @@ internal data class OriginScenePlan(
                 OriginSceneActor(
                     id = actorId,
                     home = point(source.string("$root.actors.$actorId.home"), "$root.actors.$actorId.home"),
+                    uuid = source.stringOrNull("$root.actors.$actorId.uuid")?.let(UUID::fromString),
+                    clickReply = source.stringOrNull("$root.actors.$actorId.click-reply")?.takeIf(String::isNotBlank),
                     deniedDenizenFlags = source.stringList("$root.actors.$actorId.denied-denizen-flags").toSet(),
                     stallGateAnchorIds = distinctIds(source.stringList("$root.actors.$actorId.stall-gate-anchor-ids"), "$root.actors.$actorId.stall-gate-anchor-ids"),
                 )
@@ -582,6 +594,8 @@ internal data class OriginScenePlan(
                 id = id,
                 anchor = point(source.string("$root.anchor"), "$root.anchor"),
                 audienceRange = boundedReal(source, "$root.audience-range", 48.0, 4.0..128.0),
+                audienceHeight = if (id == OriginPensionScene.ID)
+                    boundedReal(source, "$root.audience-height", 2.5, 1.0..4.0) else null,
                 retryMillis = boundedInteger(source, "$root.retry-seconds", 8, 1..120).toLong() * 1_000L,
                 maxConcurrentCycles = boundedInteger(source, "$root.max-concurrent-cycles", 1, 1..8),
                 actors = actors,
@@ -730,7 +744,12 @@ internal data class OriginScenePlan(
                 particle = source.string("$root.particle"),
                 count = boundedInteger(source, "$root.count", 3, 1..50),
             )
-            "SPEECH" -> OriginSceneStep.Speech(source.integer("$root.actor-id"), source.string("$root.text"))
+            "SPEECH" -> OriginSceneStep.Speech(
+                source.integer("$root.actor-id"), source.string("$root.text"),
+                source.stringOrNull("$root.duration-ticks")?.let {
+                    boundedInteger(source, "$root.duration-ticks", 100, 20..300)
+                },
+            )
             "CONTAINER_LID" -> OriginSceneStep.ContainerLid(
                 actorId = source.integer("$root.actor-id"),
                 anchor = source.string("$root.anchor"),

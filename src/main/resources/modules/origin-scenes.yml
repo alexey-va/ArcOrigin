@@ -26,7 +26,7 @@ training-dummy:
   partial-reward: 20
   full-reward: 60
 
-scene-ids: [forge, mount-yard, brewery-kitchen]
+scene-ids: [forge, mount-yard, brewery-kitchen, blokbank]
 
 scenes:
   forge:
@@ -1995,3 +1995,160 @@ scenes:
             change-ticks: 30
             stir-ticks: 72
             taste-ticks: 56
+
+  # The left half of the teller window stays clear for players.
+  blokbank:
+    anchor: "-63.45,78.0625,12.5"
+    audience-range: 10.0
+    audience-height: 2.5
+    retry-seconds: 6
+    max-concurrent-cycles: 1
+    actor-ids: ["466", "467", "468"]
+    actors:
+      466:
+        uuid: "91545305-b9f0-499c-bc9c-866dd757363a"
+        home: "-62.95,78,15.48,180,0"
+      467:
+        uuid: "41fb5709-91ec-40a0-8ed3-00ae7373d9a2"
+        home: "-64.40,78.0625,8.65,0,0"
+        click-reply: "За мной будете.\nЯ за пенсией!"
+      468:
+        uuid: "bd9c4203-6cea-45a6-99f9-7d7f3daebc73"
+        home: "-65.38,78.0625,9.40,-35,0"
+        click-reply: "Мы с Зиной вместе!\nА вы за кем?"
+    anchor-ids: [aisle, bend, queue, window, counter, aside, zina-home, taya-home]
+    anchors:
+      aisle: "-64.45,78.0625,10.5"
+      bend: "-64.45,78.0625,9.40"
+      queue: "-64.5,78.0625,11.50"
+      window: "-63.65,78.0625,13.23"
+      counter: "-63.41,79,14.4"
+      aside: "-65.1,78.0625,12.25"
+      zina-home: "-64.40,78.0625,8.65,0,0"
+      taya-home: "-65.38,78.0625,9.40,-35,0"
+    route-profile-ids: [queue]
+    route-profiles:
+      queue:
+        floor-y: 78
+        min-block: "-66,7"
+        max-block: "-64,13"
+        forbidden-areas: ["-66,8,-66,8", "-66,10,-66,10", "-66,13,-66,13"]
+        max-visited: 64
+        snap-radius: 1
+        distance-margin: 0.16
+        path-distance-margin: 0.18
+        speed-modifier: 0.57
+        corner-smoothing-distance: 0.38
+        corner-smoothing-lead: 0.12
+        path-shortcut-max-deviation: 0.26
+        maximum-step-height: 0.125
+    cycle-ids: [passbook, ticket]
+    cycles:
+      passbook:
+        actor-ids: ["466", "467", "468"]
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 36
+        cooldown-max-seconds: 54
+        step-ids: [ask-taya, listen, settle, pension, think, yesterday, heard, book, approach, window,
+                   face-nina, glance, wait-turn, bang, demand, protest, taya-bend, taya-queue, taya-watch, ledger,
+                   check, turn-page, read, answer, paid, silence, object, to-whom, glare, notice,
+                   recognise, reaction, wrong-book, realise, aside, turn-back, offer, wave, exchange, laugh,
+                   my-book, lower, join-window, follow, leave, leave-aisle, leave-home, receipt, heard-again, goodbye,
+                   taya-out, taya-home]
+        steps:
+          ask-taya: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          listen: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          settle: {type: WAIT, ticks: 10}
+          pension: {type: SPEECH, actor-id: 467, text: "Тая, пенсию дали?", duration-ticks: 44}
+          think: {type: WAIT, ticks: 49}
+          yesterday: {type: SPEECH, actor-id: 468, text: "Мне ещё вчера!", duration-ticks: 38}
+          heard: {type: WAIT, ticks: 42}
+          book: {type: EQUIP, actor-id: 467, material: BOOK}
+          approach: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 467, anchor: window, route-profile: queue}
+          face-nina: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          glance: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
+          wait-turn: {type: WAIT, ticks: 8}
+          bang: {type: SWING, actor-id: 467, feedback-anchor: counter, repetitions: 2, period-ticks: 9, contact-ticks: 3, sound: BLOCK_WOOD_HIT, sound-volume: 0.33, sound-pitch: 0.82}
+          demand: {type: SPEECH, actor-id: 467, text: "А моя пенсия где?!", duration-ticks: 45}
+          protest: {type: WAIT, ticks: 16}
+          taya-bend: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          taya-queue: {type: MOVE, actor-id: 468, anchor: queue, route-profile: queue}
+          taya-watch: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          ledger: {type: EQUIP, actor-id: 466, material: WRITABLE_BOOK}
+          check: {type: LOOK_AT_POINT, actor-id: 466, anchor: counter}
+          turn-page: {type: SWING, actor-id: 466, feedback-anchor: counter, contact-ticks: 3, sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.32}
+          read: {type: WAIT, ticks: 31}
+          answer: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
+          paid: {type: SPEECH, actor-id: 466, text: "По этой книжке\nвчера и выдали.", duration-ticks: 63}
+          silence: {type: WAIT, ticks: 68}
+          object: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          to-whom: {type: SPEECH, actor-id: 467, text: "Кому?! Я бы помнила!", duration-ticks: 51}
+          glare: {type: SWING, actor-id: 467}
+          notice: {type: WAIT, ticks: 56}
+          recognise: {type: SWING, actor-id: 468}
+          reaction: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          wrong-book: {type: SPEECH, actor-id: 468, text: "Зин! Это ж моя книжка!", duration-ticks: 54}
+          realise: {type: WAIT, ticks: 60}
+          aside: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
+          turn-back: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          offer: {type: WAIT, ticks: 12}
+          wave: {type: SWING, actor-id: 467, contact-ticks: 3}
+          exchange: {type: EQUIP, actor-id: 467, material: AIR}
+          laugh: {type: EQUIP, actor-id: 468, material: BOOK}
+          my-book: {type: SPEECH, actor-id: 467, text: "Тогда моя у тебя!", duration-ticks: 46}
+          lower: {type: WAIT, ticks: 51}
+          join-window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
+          follow: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          leave: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
+          leave-aisle: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
+          leave-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+          receipt: {type: SWING, actor-id: 466, feedback-anchor: counter, contact-ticks: 3, sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.25}
+          heard-again: {type: SPEECH, actor-id: 466, text: "Зинаида! Вернитесь!", duration-ticks: 44}
+          goodbye: {type: WAIT, ticks: 50}
+          taya-out: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          taya-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+      ticket:
+        actor-ids: ["466", "467", "468"]
+        initial-delay-seconds: 32
+        cooldown-min-seconds: 36
+        cooldown-max-seconds: 54
+        step-ids: [first, wait-here, bend, approach, aside, look, excuse, pause, let-pass, watch, slip, window, notice, serve, demand, wait, ask, wait-slip, offer, tap, scan, read, list, wait-list, turn, object, wait-answer, recognise, tell, wait-news, glance, shopping, wait-laugh, leave, exit, join, return]
+        steps:
+          first: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
+          wait-here: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          bend: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          approach: {type: MOVE, actor-id: 468, anchor: aisle, route-profile: queue}
+          aside: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          look: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          excuse: {type: SPEECH, actor-id: 468, text: "Зин, я на минуточку!", duration-ticks: 48}
+          pause: {type: WAIT, ticks: 52}
+          let-pass: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          slip: {type: EQUIP, actor-id: 468, material: PAPER}
+          window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
+          serve: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          demand: {type: SPEECH, actor-id: 468, text: "Пенсию давайте!\nЯ с утра тут стою!", duration-ticks: 63}
+          wait: {type: WAIT, ticks: 68}
+          ask: {type: SPEECH, actor-id: 466, text: "А талон у вас есть?", duration-ticks: 45}
+          wait-slip: {type: WAIT, ticks: 49}
+          offer: {type: SPEECH, actor-id: 468, text: "Вот он! Глядите!", duration-ticks: 42}
+          tap: {type: SWING, actor-id: 468, feedback-anchor: counter, contact-ticks: 3, sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.35, sound-pitch: 1.28}
+          scan: {type: LOOK_AT_POINT, actor-id: 466, anchor: counter}
+          read: {type: WAIT, ticks: 44}
+          list: {type: SPEECH, actor-id: 466, text: "Хлеб, укроп, сметана…", duration-ticks: 53}
+          wait-list: {type: WAIT, ticks: 59}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          object: {type: SPEECH, actor-id: 468, text: "Да где ж мой талон?!", duration-ticks: 48}
+          wait-answer: {type: WAIT, ticks: 53}
+          recognise: {type: SWING, actor-id: 467}
+          tell: {type: SPEECH, actor-id: 467, text: "Так с ним твой дед\nв лавку пошёл!", duration-ticks: 67}
+          wait-news: {type: WAIT, ticks: 72}
+          glance: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          shopping: {type: SPEECH, actor-id: 468, text: "Лишь бы сдачу принёс…", duration-ticks: 54}
+          wait-laugh: {type: WAIT, ticks: 61}
+          leave: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          exit: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+          join: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
+          return: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}

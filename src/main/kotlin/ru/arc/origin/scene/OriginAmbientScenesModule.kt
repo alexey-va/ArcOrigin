@@ -10,6 +10,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.Color
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
@@ -134,6 +135,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcClick(event: NPCRightClickEvent) {
         if (ru.arc.origin.OriginPortalsModule.snowInput(event.clicker.uniqueId)) return
+        if (service?.pensionClick(event.npc) == true) return
         service?.dozorInteracted(event.npc)
         service?.talk(event.npc, event.clicker.uniqueId)
         service?.interruptActor(
@@ -146,6 +148,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcLeftClick(event: NPCLeftClickEvent) {
         if (ru.arc.origin.OriginPortalsModule.snowInput(event.clicker.uniqueId)) return
+        if (service?.pensionClick(event.npc) == true) return
         if (service?.dozorInteracted(event.npc) == true ||
             (event.npc.id == Artisan.EDGAR.id && event.npc.uniqueId == Artisan.EDGAR.uuid)) {
             service?.talk(event.npc, event.clicker.uniqueId)
@@ -234,6 +237,8 @@ private class OriginSceneService(
 ) : AutoCloseable {
     private val tasks = LifecycleTaskScope()
     private val coordinator = OriginSceneCoordinator()
+    private val pension = plan.scenes.firstOrNull { it.id == OriginPensionScene.ID }?.let(::OriginPensionScene)
+    private val replyOwner = UUID.randomUUID()
     private val savva = OriginSavvaSeat(plan)
     private val visits = ForgeVisits()
     private val routeController = CitizensNpcRouteController(::logRouteEvent, NpcRouteObstacleSource(::originFurnitureObstacleCells))
@@ -260,6 +265,19 @@ private class OriginSceneService(
         if (visits.begin(viewer, actor.id, System.currentTimeMillis())) routeController.abandon(actor)
         val cycle = active.values.firstOrNull { it.scene.id == "forge" && actor.id in it.cycle.actorIds }?.cycle ?: return
         visits.interrupted(cycle)
+    }
+
+    /** Never cancel the Citizens event. ARC owns the cashier's service, including during a return walk. */
+    fun pensionClick(actor: NPC): Boolean {
+        val bank = pension ?: return false
+        if (!bank.owns(actor.id, actor.uniqueId) || !actor.isSpawned || actor.entity.world.name != plan.world) return false
+        val now = System.currentTimeMillis()
+        if (bank.answering(now)) return true
+        active.values.firstOrNull { it.scene === bank.scene }?.let { finish(it, "player-click") }
+        val text = bank.reply(actor.id, now, plan.speechDurationTicks) ?: return true
+        (actor.entity as? LivingEntity)?.swingMainHand()
+        showSpeech(replyOwner, actor.id, text, plan.speechDurationTicks.toInt())
+        return true
     }
 
     fun dozorInteracted(actor: NPC): Boolean {
@@ -342,6 +360,7 @@ private class OriginSceneService(
                     running != null -> running.execution.reason ?: "working"
                     Bukkit.getWorld(plan.world) == null -> "world-unavailable"
                     !hasAudience(scene) -> "no-audience"
+                    pension?.scene === scene && pension.answering(now) -> "reply"
                     cooldown > 0L -> "cooldown"
                     cycle.actorIds.any(busyActors::contains) -> "actor-leased"
                     playerOccupiesYieldZone(scene, cycle) -> "player-proximity"
@@ -378,6 +397,9 @@ private class OriginSceneService(
             ?: return OriginSceneStartResult.Unknown(sceneId, cycleId)
         val key = OriginSceneCycleKey(sceneId, cycleId)
         if (playerOccupiesYieldZone(scene, cycle)) return OriginSceneStartResult.Busy(key, "player-near-yield-anchor")
+        if (pension?.scene === scene && (!hasAudience(scene) || pension.answering(System.currentTimeMillis()))) {
+            return OriginSceneStartResult.Busy(key, "window-unavailable")
+        }
 
         active.values.filter { running -> !running.manual && running.cycle.actorIds.any(cycle.actorIds::contains) }
             .toList()
@@ -399,6 +421,7 @@ private class OriginSceneService(
         val world = Bukkit.getWorld(plan.world)
         if (world == null) {
             savva.close()
+            pension?.let(::clearReplies)
             active.values.toList().forEach { interruptCycle(it, "world-unavailable") }
             return
         }
@@ -429,7 +452,14 @@ private class OriginSceneService(
                 if (!visitorPresent(running)) finish(running, "visitor-left")
             }
         for (scene in plan.scenes.shuffled()) {
-            if (!hasAudience(scene)) continue
+            if (!hasAudience(scene)) {
+                if (pension?.scene === scene) {
+                    active.values.firstOrNull { it.scene === scene }?.let { finish(it, "no-audience") }
+                    clearReplies(pension)
+                }
+                continue
+            }
+            if (pension?.scene === scene && pension.answering(now)) continue
             if (active.values.count { it.scene.id == scene.id } >= scene.maxConcurrentCycles) continue
             if (scene.id == "mount-yard") {
                 val actor = npc(OriginDozorGreetings.NPC_ID)
@@ -519,6 +549,15 @@ private class OriginSceneService(
 
     private fun hasAudience(scene: OriginSceneDefinition): Boolean {
         val rangeSquared = scene.audienceRange * scene.audienceRange
+        if (pension?.scene === scene) {
+            val world = Bukkit.getWorld(plan.world) ?: return false
+            val anchor = scene.anchor.inWorld(world)
+            return world.isChunkLoaded(anchor.blockX shr 4, anchor.blockZ shr 4) &&
+                world.getNearbyPlayers(anchor, scene.audienceRange).any {
+                    !it.isDead && it.gameMode != GameMode.SPECTATOR && !it.hasMetadata("NPC") &&
+                        pension.audienceAt(it.y) && it.location.distanceSquared(anchor) <= rangeSquared
+                }
+        }
         return Bukkit.getOnlinePlayers().any { player ->
             player.world.name == plan.world && player.location.distanceSquared(scene.anchor.inWorld(player.world)) <= rangeSquared
         }
@@ -622,7 +661,7 @@ private class OriginSceneService(
                 runStep(running, index + 1)
             }
             is OriginSceneStep.Sound -> {
-                playSound(stepLocation(running, step.actorId, step.anchor), step.sound, step.volume, step.pitch)
+                playSound(running.scene, stepLocation(running, step.actorId, step.anchor), step.sound, step.volume, step.pitch)
                 runStep(running, index + 1)
             }
             is OriginSceneStep.Particle -> {
@@ -641,7 +680,7 @@ private class OriginSceneService(
                         return
                     }
                 }
-                showSpeech(running, step.actorId, step.text)
+                showSpeech(running, step.actorId, step.text, step.durationTicks ?: plan.speechDurationTicks.toInt())
                 runStep(running, index + 1)
             }
             is OriginSceneStep.ContainerLid -> {
@@ -909,7 +948,7 @@ private class OriginSceneService(
                 spawnParticle(feedbackLocation, step.particle, step.particleCount, if (step.feedbackAnchor == null && step.feedbackSurface == null) 1.0 else 0.15)
             }
             if (step.sound != null && strike % step.soundEvery == 0) {
-                playSound(feedbackLocation, step.sound, step.soundVolume, step.soundPitch)
+                playSound(running.scene, feedbackLocation, step.sound, step.soundVolume, step.soundPitch)
             }
             if (strike >= step.repetitions) runStep(running, index + 1)
             else later(running, step.periodTicks - feedbackTicks) { swing(running, index, step, strike) }
@@ -1145,9 +1184,14 @@ private class OriginSceneService(
         }
     }
 
-    private fun playSound(location: Location?, soundName: String, volume: Float, pitch: Float) {
+    private fun playSound(scene: OriginSceneDefinition, location: Location?, soundName: String, volume: Float, pitch: Float) {
         if (location == null) return
-        SoundUtils.getSound(soundName)?.let { location.world.playSound(location, it, volume, pitch) }
+        val sound = SoundUtils.getSound(soundName) ?: return
+        if (pension?.scene === scene) {
+            for (viewer in location.world.getNearbyPlayers(location, scene.audienceRange)) {
+                if (pension.audienceAt(viewer.y)) viewer.playSound(location, sound, volume, pitch)
+            }
+        } else location.world.playSound(location, sound, volume, pitch)
     }
 
     private fun damageNpc(
@@ -1226,9 +1270,9 @@ private class OriginSceneService(
         running.resources.cleanupForReturn(restoreFacing = running.cycle.observesOnly && keepMounted).forEach { failure ->
             failures += IllegalStateException("Scene ${failure.resource} ${failure.id} cleanup failed", failure.failure)
         }
-        if (!keepMounted) running.speechActors.forEach { actorId ->
+        if (!keepMounted || pension?.scene === running.scene) running.speechActors.forEach { actorId ->
             try {
-                OriginNpcHolograms.clearTemporaryBubble(actorId, speechOwner(running))
+                OriginNpcHolograms.clearTemporaryBubble(actorId, speechOwner(running.lease.token))
                 speech[actorId]?.takeIf { it.owner == running.lease.token }?.let { bubble ->
                     removeSpeech(actorId, bubble.display)
                 }
@@ -1250,6 +1294,10 @@ private class OriginSceneService(
         originSceneReturnActorIds(running.cycle.actorIds, running.mountedPairs, keepMounted).forEach { actorId ->
             val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return@forEach
             val home = running.scene.actors.getValue(actorId).home.inWorld(world)
+            if (pension?.scene === running.scene && actor.entity.location.distanceSquared(home) <= .04) {
+                smoothNpcRotation(actor, home.yaw, home.pitch)
+                return@forEach
+            }
             if (!openStallGates(running, actorId, world)) {
                 teleportHome(running, actorId, world)
                 return@forEach
@@ -1347,7 +1395,9 @@ private class OriginSceneService(
         if (active.remove(running.lease.token) !== running) return
         running.resources.releaseIdleLook().forEach { reportFailure(running, "idle-look", it.failure) }
         val cooldown = running.cycle.cooldownMillis.random()
-        coordinator.release(running.lease, System.currentTimeMillis(), cooldown)
+        val now = System.currentTimeMillis()
+        coordinator.release(running.lease, now, cooldown)
+        if (pension?.scene === running.scene) pension.pause(coordinator, running.cycle.id, now, cooldown)
         lastResults[OriginSceneCycleKey(running.scene.id, running.cycle.id)] = reason
         running.cycle.actorIds.mapNotNull(::npc).filter(NPC::isSpawned).forEach { actor ->
             try { actor.entity.removeScoreboardTag(BUSY_TAG) }
@@ -1379,15 +1429,32 @@ private class OriginSceneService(
         if (isCurrent(running)) running.execution.interrupt(reason, recoveryPolicy)
     }
 
-    private fun speechOwner(running: ActiveOriginSceneCycle): String = "origin-scene:${running.lease.token}"
+    private fun speechOwner(token: UUID): String = "origin-scene:$token"
 
-    private fun showSpeech(running: ActiveOriginSceneCycle, actorId: Int, text: String) {
+    private fun clearReplies(bank: OriginPensionScene) {
+        if (!bank.stopReply()) return
+        for (actor in bank.scene.actors.values) {
+            if (actor.clickReply == null) continue
+            try {
+                OriginNpcHolograms.clearTemporaryBubble(actor.id, speechOwner(replyOwner))
+                speech[actor.id]?.takeIf { it.owner == replyOwner }?.let { removeSpeech(actor.id, it.display) }
+            } catch (failure: Exception) {
+                warn("ORIGIN_SCENE phase=FAILED stage=reply-close npc=${actor.id}", failure)
+            }
+        }
+    }
+
+    private fun showSpeech(running: ActiveOriginSceneCycle, actorId: Int, text: String, ticks: Int = plan.speechDurationTicks.toInt()) {
         running.speechActors += actorId
-        if (OriginNpcHolograms.showTemporaryBubble(actorId, listOf(text), plan.speechDurationTicks.toInt(), speechOwner(running))) return
+        showSpeech(running.lease.token, actorId, text, ticks)
+    }
+
+    private fun showSpeech(owner: UUID, actorId: Int, text: String, ticks: Int) {
+        if (OriginNpcHolograms.showTemporaryBubble(actorId, text.lines(), ticks, speechOwner(owner))) return
         val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return
         speech[actorId]?.let { removeSpeech(actorId, it.display) }
         val display = actor.entity.world.spawn(actor.entity.location.clone().add(0.0, plan.speechHeight, 0.0), TextDisplay::class.java) { created ->
-            speech[actorId] = OriginSceneSpeech(created, running.lease.token)
+            speech[actorId] = OriginSceneSpeech(created, owner)
             created.text(Component.text(text, NamedTextColor.GOLD))
             created.billboard = Display.Billboard.CENTER
             created.isShadowed = true
@@ -1401,10 +1468,10 @@ private class OriginSceneService(
             created.transformation = Transformation(Vector3f(), AxisAngle4f(), Vector3f(plan.speechScale), AxisAngle4f())
             created.isPersistent = false
             created.addScoreboardTag(SPEECH_TAG)
-            created.addScoreboardTag(speechOwner(running))
+            created.addScoreboardTag(speechOwner(owner))
         }
-        followSpeech(actorId, display, plan.speechDurationTicks)
-        tasks.runLater(plan.speechDurationTicks) { removeSpeech(actorId, display) }
+        followSpeech(actorId, display, ticks.toLong())
+        tasks.runLater(ticks.toLong()) { removeSpeech(actorId, display) }
     }
 
     private fun removeSpeech(actorId: Int, display: TextDisplay) {
@@ -1448,7 +1515,13 @@ private class OriginSceneService(
             running.scene.actors.getValue(actorId).deniedDenizenFlags.any { hasDenizenFlag(actor, it) }
         }
 
-    private fun npc(id: Int): NPC? = runCatching { CitizensAPI.getNPCRegistry().getById(id) }.getOrNull()
+    private fun npc(id: Int): NPC? {
+        val actor = runCatching { CitizensAPI.getNPCRegistry().getById(id) }.getOrNull() ?: return null
+        // Check every lookup, including home recovery. A newly reused Citizens ID is never ours.
+        val bank = pension ?: return actor
+        if (id !in bank.scene.actors) return actor
+        return actor.takeIf { bank.owns(id, it.uniqueId) && (!it.isSpawned || it.entity.world.name == plan.world) }
+    }
 
     private fun hasDenizenFlag(npc: NPC, flag: String): Boolean {
         if (flag.isBlank() || !Bukkit.getPluginManager().isPluginEnabled("Denizen")) return false
@@ -1482,6 +1555,7 @@ private class OriginSceneService(
         active.values.toList().forEach { it.execution.close() }
         active.clear()
         coordinator.clear()
+        pension?.let(::clearReplies)
         speech.toMap().forEach { (actorId, bubble) ->
             try { removeSpeech(actorId, bubble.display) }
             catch (failure: Exception) { warn("ORIGIN_SCENE phase=FAILED stage=speech-close npc=$actorId", failure) }
