@@ -238,6 +238,10 @@ class OriginScribeActorTest {
                         cast.tick(world, both)
                         val original = checkNotNull(OriginScribeCast.active[role.id])
                         val group = original.group()
+                        if (role == Artisan.GUIDE) {
+                            verify { hit.interactionWidth = 1.095f }
+                            verify(atLeast = 2) { hit.interactionHeight = match { it in 2.74f..2.89f } }
+                        }
                         assertTrue(admitted!!(nearby))
                         assertFalse(admitted!!(approaching))
                         if (role == Artisan.DORAN) {

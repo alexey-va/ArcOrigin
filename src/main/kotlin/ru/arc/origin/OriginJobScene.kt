@@ -63,6 +63,8 @@ internal data class JobPart(
     val basePitch: Double = 0.0,
     val ground: Boolean = false,
     val worldLight: Boolean = false,
+    // depth > 0 selects a block. An item such as a scaled player head still needs a third scale axis.
+    val itemDepth: Double = 1.0,
 ) {
     val block get() = depth > 0.0
     val brightness get() = if (worldLight) null else Display.Brightness(15, 15)
@@ -228,12 +230,13 @@ internal class OriginJobScene(
             // With a shared anchor, even pure movement must update the local transform.
             if (before != null && (bounds == null || before.at == part.at) &&
                 part.width == before.width && part.height == before.height &&
-                part.depth == before.depth && part.pitch == before.pitch && part.yaw == before.yaw &&
+                part.depth == before.depth && part.itemDepth == before.itemDepth &&
+                part.pitch == before.pitch && part.yaw == before.yaw &&
                 part.basePitch == before.basePitch && part.fixed == before.fixed && part.ground == before.ground) continue
             val depth = when {
                 part.block -> part.depth.toFloat()
                 part.ground -> part.width.toFloat()
-                else -> 1f
+                else -> part.itemDepth.toFloat()
             }
             val scale = Vector3f(part.width.toFloat(), part.height.toFloat(), depth)
             val rotation = part.rotation()

@@ -22,7 +22,7 @@ internal data class DeskGreetingSettings(
 )
 
 /** One greeting per arrival. A crowd shares the same beat, with no queue of late replies. */
-internal class OriginDeskGreeting {
+internal class OriginDeskGreeting(private val actorScale: Double = 1.0) {
     private val seen = mutableSetOf<Player>()
     private var visitor: Player? = null
     private var cooldown = 0
@@ -86,7 +86,10 @@ internal class OriginDeskGreeting {
             return idle
         }
         val tick = (time * GREETING_TICKS.toDouble() / duration).roundToInt()
-        return deskGreeting(idle, viewer.eyeLocation.jobPoint(), right, tick, facing)
+        // The pose is solved at normal size, then enlarged about the boots.
+        val eyes = viewer.eyeLocation.jobPoint()
+        val target = if (actorScale == 1.0) eyes else eyes.scaledAbout(idle.feet, 1.0 / actorScale)
+        return deskGreeting(idle, target, right, tick, facing)
     }
 }
 

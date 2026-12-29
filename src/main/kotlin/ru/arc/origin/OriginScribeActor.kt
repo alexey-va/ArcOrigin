@@ -92,12 +92,17 @@ internal class OriginScribeBody(
     private val guest = bank && artisan != Artisan.NINA
     private var backstage = false
     private var audience: PacketDisplayAudienceGroup? = null
-    fun group() = audience ?: displays.createAudienceGroup { it in hidden && tracking?.admitted(it) != false }.also { audience = it }
+    private val scale = scribeScale(npcId)
+    private fun visibleTo(viewer: Player) = viewer in hidden && tracking?.admitted(viewer) != false
+    private val outline = if (artisan == Artisan.GUIDE) OriginGuideOutline(displays, world, frame, ::visibleTo) else null
+    fun group() = audience ?: displays.createAudienceGroup {
+        visibleTo(it) && outline?.contains(it) != true
+    }.also { audience = it }
     val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
         OriginFigurePoses(displays) else null
     private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f,
         poseAt = poses?.let { it::part }, audienceAt = { group() })
-    val displayCount get() = model.parts.size
+    val displayCount get() = model.parts.size + (outline?.displayCount ?: 0)
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
     private val hat by lazy(LazyThreadSafetyMode.NONE) { artisan?.headwear?.resolve() }
@@ -166,8 +171,8 @@ internal class OriginScribeBody(
             it.isVisibleByDefault = false
             it.setGravity(false)
             it.isResponsive = true
-            it.interactionWidth = .73f
-            it.interactionHeight = 1.86f
+            it.interactionWidth = (.73 * scale).toFloat()
+            it.interactionHeight = (1.86 * scale).toFloat()
         }
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         viewers.forEach { if (it.seesActor(actor)) hide(it, actor) }
@@ -265,24 +270,26 @@ internal class OriginScribeBody(
             lastPose = null
             return true
         }
-        val parts = scribeActorFrame(npcId, pose, skin, bankVisitor = visitor)
+        val parts = scribeActorFrame(npcId, pose, skin, bankVisitor = visitor).scaledFigure(pose.feet, scale)
         val skull = parts.first { it.key == "head" }
         val head = skull.at
         val next = pose.feet.offset((head.x - pose.feet.x) * .38, .0, (head.z - pose.feet.z) * .38)
         val at = next.inWorld(world)
         if (!world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4) ||
             (!hit.location.jobPoint().near(next, .001) && !hit.teleport(at))) return false
-        val top = (head.y - pose.feet.y + if (villager) .30 else .24).toFloat()
+        val top = (head.y - pose.feet.y + (if (villager) .30 else .24) * scale).toFloat()
         if (hit.interactionHeight != top) hit.interactionHeight = top
         feet = pose.feet
         lastPose = pose
         val worn = hat?.let { artisan?.headwear?.on(skull, it) }
-        val held = if (carry) motion.held(pose) else emptyList()
-        model.show(if (worn == null && held.isEmpty()) parts else buildList {
+        val held = if (carry) motion.held(pose).scaledFigure(pose.feet, scale) else emptyList()
+        val frame = if (worn == null && held.isEmpty()) parts else buildList {
             addAll(parts)
             if (worn != null) add(worn)
             addAll(held)
-        })
+        }
+        model.show(frame)
+        outline?.show(frame)
         figure = parts
         return true
     }
@@ -309,6 +316,7 @@ internal class OriginScribeBody(
     private fun hide(viewer: Player, actor: LivingEntity) {
         if (viewer !in hidden && tracking?.set(viewer, actor, true) != false) {
             hidden.add(viewer)
+            outline?.update(viewer, model.parts)
             if (tracking == null) viewer.hideEntity(ArcOriginPlugin.instance, actor)
             if (!backstage) target?.let { viewer.showEntity(ArcOriginPlugin.instance, it) }
         }
@@ -319,6 +327,7 @@ internal class OriginScribeBody(
         if (viewer.hasMetadata("NPC")) return
         if (viewer.world.uid != world.uid || !withinStage(viewer) || tracking != null && !viewer.seesActor(actor)) {
             if (hidden.remove(viewer)) {
+                outline?.remove(viewer)
                 target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
                 restore(viewer, actor)
             }
@@ -327,7 +336,10 @@ internal class OriginScribeBody(
         } else if (tracking?.selected(viewer) == false) {
             target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
             hidden.remove(viewer)
+            outline?.remove(viewer)
             if (viewer.seesActor(actor)) hide(viewer, actor)
+        } else {
+            outline?.update(viewer, model.parts)
         }
     }
 
@@ -340,6 +352,7 @@ internal class OriginScribeBody(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         hidden.remove(event.player)
+        outline?.remove(event.player)
         repairClicks.remove(event.player.uniqueId)
         tracking?.forget(event.player)
     }
@@ -432,6 +445,7 @@ internal class OriginScribeBody(
         release { HandlerList.unregisterAll(this) }
         release { hit?.remove() }
         release(model::close)
+        release { outline?.close() }
         release { audience?.close() }
         audience = null
         hidden.forEach { release { restore(it, actor) } }
