@@ -64,8 +64,18 @@ internal enum class Artisan(
         Material.BROWN_TERRACOTTA, Material.TERRACOTTA),
     CHRIS(OriginMaster.CHRIS.npcId, OriginMaster.CHRIS.uuid,
         Material.RED_WOOL, Material.WHITE_TERRACOTTA, Material.RED_NETHER_BRICKS,
-        Material.GRAY_TERRACOTTA, Material.WHITE_TERRACOTTA);
+        Material.GRAY_TERRACOTTA, Material.WHITE_TERRACOTTA),
+    NINA(466, UUID.fromString("91545305-b9f0-499c-bc9c-866dd757363a"),
+        Material.LIGHT_BLUE_TERRACOTTA, Material.CYAN_TERRACOTTA, Material.SMOOTH_SANDSTONE,
+        Material.LIGHT_BLUE_TERRACOTTA, Material.WHITE_TERRACOTTA),
+    ZINAIDA(467, UUID.fromString("41fb5709-91ec-40a0-8ed3-00ae7373d9a2"),
+        Material.WHITE_WOOL, Material.PINK_TERRACOTTA, Material.BROWN_TERRACOTTA,
+        Material.LIGHT_GRAY_TERRACOTTA, Material.WHITE_TERRACOTTA),
+    TAISIYA(468, UUID.fromString("bd9c4203-6cea-45a6-99f9-7d7f3daebc73"),
+        Material.BROWN_WOOL, Material.SMOOTH_SANDSTONE, Material.RED_TERRACOTTA,
+        Material.GREEN_TERRACOTTA, Material.WHITE_TERRACOTTA);
 
+    val bankActor get() = this == NINA || this == ZINAIDA || this == TAISIYA
     val villager get() = this == MATEO || this == REMI
     val greetsVisitors get() = this == MILA || this == ARTHUR || this == GRIGORY || this == MATEO || this == GUIDE
 

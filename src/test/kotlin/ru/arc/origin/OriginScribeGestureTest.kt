@@ -12,7 +12,7 @@ import kotlin.random.Random
 
 class OriginScribeGestureTest {
     private val hands = listOf(369, 393, 399, 402, 405, 411, 439)
-    private val all = hands + listOf(349, 350, 355, 358, 367, 390, 447)
+    private val all = hands + listOf(349, 350, 355, 358, 367, 390, 447, 466, 467, 468)
 
     @Test
     fun `per worker shuffled bags survive interleaved turns even when the previous last is drawn first`() {

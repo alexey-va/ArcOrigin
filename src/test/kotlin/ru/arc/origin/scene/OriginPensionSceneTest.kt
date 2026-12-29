@@ -5,6 +5,9 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import ru.arc.npc.NpcRouteCell
 import ru.arc.npc.findNpcGridPath
+import ru.arc.origin.Artisan
+import ru.arc.origin.OriginScribeCast
+import ru.arc.origin.bankHeading
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
 import java.nio.file.Path
@@ -32,6 +35,25 @@ class OriginPensionSceneTest : FreeSpec({
     }
 
     fun OriginScenePoint.cell() = NpcRouteCell(floor(x).toInt(), floor(z).toInt())
+
+    "the three bodies use the stage identities even when desk greetings are turned off" {
+        val bank = Artisan.entries.filter { it.bankActor }
+        bank.map { it.id }.toSet() shouldBe scene.actors.keys
+        for (actor in bank) {
+            OriginScribeCast.identities[actor.id] shouldBe scene.actors.getValue(actor.id).uuid
+            (actor.id in OriginScribeCast.greetingOnly) shouldBe false
+        }
+        Artisan.NINA.id shouldBe scene.actors.values.single { it.clickReply == null }.id
+        Artisan.ARTHUR.greetsVisitors shouldBe true
+        Artisan.ARTHUR.bankActor shouldBe false
+    }
+
+    "a turn at the desk crosses the yaw seam without spinning or snapping" {
+        bankHeading(179.0, -179.0) shouldBe 181.0
+        bankHeading(-176.0, 174.0) shouldBe -186.0
+        bankHeading(10.0, 140.0) shouldBe 42.0
+        (1..5).fold(10.0) { yaw, _ -> bankHeading(yaw, 140.0) } shouldBe 140.0
+    }
 
     "each play stages two visitors on carpet, off the player's side, then walks them home" {
         scene.cycles.map { it.id } shouldBe listOf("passbook", "ticket")
@@ -120,6 +142,10 @@ class OriginPensionSceneTest : FreeSpec({
         shouldThrow<IllegalArgumentException> {
             scene.copy(actors = scene.actors + (cashier.id to cashier.copy(uuid = null))).validate()
         }
+        shouldThrow<IllegalArgumentException> {
+            scene.copy(actors = scene.actors + (cashier.id to cashier.copy(uuid = UUID.randomUUID()))).validate()
+        }
+        shouldThrow<IllegalArgumentException> { scene.copy(anchors = scene.anchors - "counter").validate() }
         val cycle = scene.cycles.first()
         val steps = cycle.steps.map {
             if (it is OriginSceneStep.Move) it.copy(actorId = cashier.id) else it

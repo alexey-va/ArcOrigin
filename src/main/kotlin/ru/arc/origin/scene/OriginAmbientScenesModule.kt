@@ -35,6 +35,7 @@ import ru.arc.origin.OriginScribeActor
 import ru.arc.origin.artisanAudience
 import ru.arc.origin.ArcOriginPlugin
 import ru.arc.origin.Artisan
+import ru.arc.origin.BankCue
 import ru.arc.origin.OriginNpcHolograms
 import ru.arc.origin.jobPoint
 import ru.arc.origin.menu.OriginMenus
@@ -104,6 +105,10 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     }
 
     fun cycleKeys(): List<OriginSceneCycleKey> = service?.cycleKeys().orEmpty()
+
+    internal fun bankCue(actorId: Int) = service?.bankCue(actorId)
+
+    internal fun bankVisible(id: Int, uuid: UUID, y: Double) = service?.bankVisible(id, uuid, y) == true
 
     internal fun busy(actorId: Int) = service?.busy(actorId) == true
     internal fun follows(actorId: Int, key: String) = service?.follows(actorId, key) == true
@@ -220,6 +225,7 @@ private data class ActiveOriginSceneCycle(
     val startedNanos: Long = System.nanoTime(),
 ) {
     lateinit var execution: OriginSceneExecution
+    var stepStartedTick = 0
 }
 
 private data class OriginSceneGroupRoute(
@@ -342,6 +348,18 @@ private class OriginSceneService(
 
     fun cycleKeys(): List<OriginSceneCycleKey> = plan.scenes.flatMap { scene ->
         scene.cycles.map { cycle -> OriginSceneCycleKey(scene.id, cycle.id) }
+    }
+
+    fun bankVisible(id: Int, uuid: UUID, y: Double) =
+        pension?.let { it.owns(id, uuid) && it.audienceAt(y) } == true
+
+    // Sample the stage clock on the render tick. Consecutive instant actions leave the first
+    // visible wait, walk or strike in control, including when someone joins mid-performance.
+    fun bankCue(id: Int): BankCue? {
+        val bank = pension ?: return null
+        val run = active.values.firstOrNull { it.scene === bank.scene && id in it.cycle.actorIds } ?: return null
+        if (run.execution.phase != OriginSceneExecutionPhase.RUNNING) return null
+        return BankCue(run.cycle.id, run.execution.stepId ?: return null, Bukkit.getCurrentTick() - run.stepStartedTick, bank.stage)
     }
 
     fun busy(actorId: Int) = coordinator.isBusy(actorId)
@@ -605,6 +623,7 @@ private class OriginSceneService(
             return
         }
 
+        if (pension?.scene === running.scene) running.stepStartedTick = Bukkit.getCurrentTick()
         when (val step = running.cycle.steps[index]) {
             is OriginArtisanStep -> step.play(npc(step.actorId), running.scene, running.cycle, running.resources,
                 running.execution, index, available = {

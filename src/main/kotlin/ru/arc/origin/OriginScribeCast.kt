@@ -5,6 +5,7 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.logging.ArcLogging.warn
+import ru.arc.origin.scene.OriginAmbientScenesModule
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
 
@@ -54,6 +55,8 @@ internal class OriginScribeCast(
                 continue
             }
             if (viewers.isNullOrEmpty() || frame < (retry[id] ?: 0)) continue
+            // A crowd at the auction below the counter must not create invisible bank models.
+            if (id in bankActors && viewers.none { OriginAmbientScenesModule.bankVisible(id, uuid, it.y) }) continue
             try {
                 val npc = diningRegistry()?.getById(id) ?: continue
                 if (npc.uniqueId != uuid || !npc.isSpawned) continue
@@ -81,6 +84,7 @@ internal class OriginScribeCast(
         const val RANGE = 24.0
         // Hysteresis keeps a player at the edge from toggling the entire figure with each step.
         const val EXIT_RANGE = 28.0
+        private val bankActors = Artisan.entries.filter { it.bankActor }.map { it.id }.toSet()
         val greetingOnly = Artisan.entries.filter { it.greetsVisitors && it != Artisan.MATEO }.map { it.id }.toSet()
         val identities = buildMap {
             put(399, UUID.fromString("62049fcc-626d-4551-83c4-e81d824f5822"))

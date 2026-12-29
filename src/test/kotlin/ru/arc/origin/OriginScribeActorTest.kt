@@ -8,8 +8,10 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkConstructor
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.citizensnpcs.api.event.NPCRightClickEvent
@@ -42,6 +44,7 @@ import org.junit.jupiter.api.Test
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginNpcHolograms
+import ru.arc.origin.scene.OriginAmbientScenesModule
 import ru.arc.paper.api.ArcVisualPacketBudget
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -129,7 +132,7 @@ class OriginScribeActorTest {
     fun `two jobs and idle share the same body and hitbox until both observers leave`() = villager(true)
 
     @Test
-    fun `the guide and contract bodies keep native tracking, names and the original click through shutdown`() {
+    fun `desk and bank models keep native tracking, names and the original click through shutdown`() {
         val previous = PacketEvents.getAPI()
         try {
             PacketEvents.setAPI(mockk<PacketEventsAPI<Any>>(relaxed = true))
@@ -137,8 +140,12 @@ class OriginScribeActorTest {
             every { anyConstructed<OriginScribeTracking>().set(any(), any(), any()) } returns true
             every { anyConstructed<OriginScribeTracking>().admitted(any()) } returns true
             every { anyConstructed<OriginScribeTracking>().selected(any()) } returns true
-            for (role in Artisan.entries.filter { it.greetsVisitors }) villager(true, role)
+            mockkObject(OriginAmbientScenesModule)
+            every { OriginAmbientScenesModule.bankVisible(any(), any(), any()) } returns true
+            every { OriginAmbientScenesModule.bankCue(any()) } returns null
+            for (role in Artisan.entries.filter { it.greetsVisitors || it.bankActor }) villager(true, role)
         } finally {
+            unmockkObject(OriginAmbientScenesModule)
             unmockkConstructor(OriginScribeTracking::class)
             PacketEvents.setAPI(previous)
         }
@@ -160,7 +167,7 @@ class OriginScribeActorTest {
             val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
             val holograms = mockk<ArcOriginNpcHolograms>(relaxed = true)
             paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, holograms, plugin, ServicePriority.Normal)
-            if (role.greetsVisitors) {
+            if (role.greetsVisitors || role.bankActor) {
                 paper.createSimplePlugin("packetevents")
                 paper.server.servicesManager.register(ArcVisualPacketBudget::class.java, mockk(relaxed = true),
                     plugin, ServicePriority.Normal)
@@ -268,7 +275,7 @@ class OriginScribeActorTest {
                             verify(exactly = 0) { npc.getTraitNullable(CommandTrait::class.java) }
                             return@scene
                         }
-                        if (role.greetsVisitors) {
+                        if (role.greetsVisitors || role.bankActor) {
                             var sneaking = false
                             var tracked = true
                             every { source.isTrackedBy(nearby) } answers { tracked }
@@ -301,7 +308,7 @@ class OriginScribeActorTest {
                             verify(exactly = 1) { commands.dispatch(nearby, CommandTrait.Hand.RIGHT) }
                             cast.greetings = DeskGreetingSettings(enabled = false)
                             cast.tick(world, both)
-                            assertEquals(role == Artisan.MATEO, role.id in OriginScribeCast.active)
+                            assertEquals(role == Artisan.MATEO || role.bankActor, role.id in OriginScribeCast.active)
                             cast.close()
                             assertNull(OriginScribeCast.active[role.id])
                             verify(exactly = 1) {

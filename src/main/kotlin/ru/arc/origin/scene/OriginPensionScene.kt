@@ -1,10 +1,13 @@
 package ru.arc.origin.scene
 
+import ru.arc.origin.Artisan
+import ru.arc.origin.BankStage
 import java.util.UUID
 import kotlin.math.abs
 
 /** Two short plays share the same window and cast. A visitor can interrupt either one. */
 internal class OriginPensionScene(val scene: OriginSceneDefinition) {
+    val stage = BankStage(scene)
     private var replyUntil = 0L
 
     fun owns(id: Int, uuid: UUID): Boolean = scene.actors[id]?.uuid == uuid
@@ -38,11 +41,15 @@ internal class OriginPensionScene(val scene: OriginSceneDefinition) {
         const val ID = "blokbank"
 
         fun validate(scene: OriginSceneDefinition) {
-            require(scene.actors.size == 3 && scene.actors.values.mapNotNull { it.uuid }.distinct().size == 3) {
-                "Blokbank needs three distinct Citizens UUIDs"
+            val identities = Artisan.entries.filter { it.bankActor }.associate { it.id to it.uuid }
+            require(scene.actors.mapValues { it.value.uuid } == identities) {
+                "Blokbank roles must match the pinned cashier and visitor models"
+            }
+            require(scene.anchors.keys.containsAll(listOf("counter", "window", "aside", "queue"))) {
+                "Blokbank gestures need the counter, window, aside and queue anchors"
             }
             val cashier = scene.actors.values.singleOrNull { it.clickReply == null }
-            require(cashier != null && scene.maxConcurrentCycles == 1 && scene.audienceHeight != null) {
+            require(cashier != null && cashier.id == Artisan.NINA.id && scene.maxConcurrentCycles == 1 && scene.audienceHeight != null) {
                 "Only the Blokbank cashier must leave clicks to the bank"
             }
             for (cycle in scene.cycles) {

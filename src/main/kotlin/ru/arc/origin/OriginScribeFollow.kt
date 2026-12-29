@@ -10,8 +10,14 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
 
+/** Rotate through the short arc across the north seam. Let walking feet catch up in a few frames. */
+internal fun bankHeading(previous: Double, target: Double): Double =
+    previous + Math.IEEEremainder(target - previous, 360.0).coerceIn(-32.0, 32.0)
+
 /** Sample the real route and hands. A short counter gesture owns neither the NPC nor its workstation. */
 internal class OriginScribeFollow(private val id: Int) {
+    private val bank = Artisan.byId(id)?.bankActor == true
+    private var performing = false
     private var last: JobPoint? = null
     private var yaw = .0
     private var pitch = .0
@@ -29,11 +35,12 @@ internal class OriginScribeFollow(private val id: Int) {
     private var quiet = 0
     private val greeting = if (Artisan.byId(id)?.greetsVisitors == true) OriginDeskGreeting() else null
     val waving get() = greeting?.playing == true
-    private val hasInterludes = id != Artisan.DORAN.id && id != Artisan.EDGAR.id && id !in OriginScribeCast.greetingOnly
+    private val hasInterludes = !bank && id != Artisan.DORAN.id && id != Artisan.EDGAR.id && id !in OriginScribeCast.greetingOnly
     private var gesture: ScribeInterlude? = null
     private var props = emptyList<JobPart>()
 
     fun reset() {
+        performing = false
         last = null
         moving = .0
         contact = 0
@@ -64,7 +71,7 @@ internal class OriginScribeFollow(private val id: Int) {
     }
 
     fun held(pose: ScribePose) = when {
-        gesture != null -> props
+        bank || gesture != null -> props
         carrying -> emptyList()
         else -> scribeEquipment(pose, main, off, stroke, id)
     }
@@ -94,16 +101,23 @@ internal class OriginScribeFollow(private val id: Int) {
         val saddle = id == 369 && OriginAmbientScenesModule.follows(id, "saddle-seat")
         val tongs = id == 349 && OriginAmbientScenesModule.follows(id, "tongs-hinge")
         val carry = saddle || tongs
-        if (scan || dirty || before == null || carry != carrying) equipment(actor)
+        val cue = if (bank) OriginAmbientScenesModule.bankCue(id) else null
+        val refresh = cue != null || performing
+        performing = cue != null
+        if (refresh || scan || dirty || before == null || carry != carrying) equipment(actor)
         val displaced = before == null || !feet.near(before, .001)
         // The hall is east of this counter. Citizens can keep the last yaw of a conversation or a pour.
         // Only a stationary display uses this mark. Walking and borrowed work poses keep their own heading.
         val faceHall = id == Artisan.MATEO.id && speed == .0 && contact == 0 &&
             OriginDiningLayout.lifeConfig.bars.any { it.atMateoCounter(feet) }
-        val heading = if (faceHall) -90.0 else location.yaw.toDouble()
+        val heading = when {
+            faceHall -> -90.0
+            bank && before != null && stride < 1.5 -> bankHeading(yaw, location.yaw.toDouble())
+            else -> location.yaw.toDouble()
+        }
         val tilt = if (faceHall) .0 else location.pitch.toDouble()
         val turned = abs(Math.IEEEremainder(heading - yaw, 360.0)) > .5 || abs(tilt - pitch) > .5
-        val changed = dirty || displaced || turned || blending || moving != speed || carrying != carry || contact != 0
+        val changed = refresh || dirty || displaced || turned || blending || moving != speed || carrying != carry || contact != 0
         carrying = carry
         if (stride in .002..1.5) distance += stride
         moving = speed
@@ -154,6 +168,11 @@ internal class OriginScribeFollow(private val id: Int) {
             val pose = scribeWalkingPose(feet, yaw, view, distance, moving,
                 main?.type, off?.type, stroke, saddle, tongs, strikeAt)
             return if (greeting != null && moving == .0 && contact == 0) deskStance(id, pose, main?.type) else pose
+        }
+        if (bank) {
+            val frame = bankFrame(id, walking(), cue, main?.type)
+            props = frame.parts
+            return frame.pose
         }
         if (greeting?.playing == true) {
             val pose = greeting.next(walking())

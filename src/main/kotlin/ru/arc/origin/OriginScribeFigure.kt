@@ -62,6 +62,7 @@ internal fun scribeActorFrame(
     npcId: Int, pose: ScribePose, skin: (() -> ItemStack)? = null, seated: DiningGuestRig? = null,
 ): List<JobPart> = buildList {
     val artisan = Artisan.byId(npcId)
+    val bank = artisan?.bankActor == true
     val guest = seated?.style
     require(npcId == 399 || npcId == 402 || artisan != null || guest != null)
     val kaspar = npcId == 399
@@ -91,8 +92,40 @@ internal fun scribeActorFrame(
     val hand = if (guest != null) Material.WHITE_TERRACOTTA else artisan?.glove ?: if (kaspar) pale else Material.BLACK_TERRACOTTA
 
     cloth("coat", coat, .0, .373, .0, .494, .738, .253)
-    cloth("belt", black, .0, .048, .013, .507, .076, .300)
-    if (guest != null) {
+    cloth("belt", if (bank) Material.BROWN_TERRACOTTA else black, .0, .048, .013, .507, .076, .300)
+    if (bank) {
+        // The skirt follows the hips, leaving the two shins and boots free to step under its hem.
+        val hem = if (artisan == Artisan.ZINAIDA) .326 else .238
+        add(JobPart("skirt", local(.0, hip - hem / 2 + .01, .0), artisan.trousers,
+            .535, hem, .334, yaw, worldLight = true))
+        when (artisan) {
+            Artisan.NINA -> {
+                cloth("blouse", artisan.apron, .0, .402, .130, .316, .582, .041)
+                for (s in intArrayOf(-1, 1)) {
+                    cloth("braid-$s", Material.BROWN_WOOL, s * .179, .460, .158, .068, .496, .070)
+                }
+                cloth("ribbon", stripe, .0, .571, .159, .242, .068, .045)
+                cloth("pin", gold, .0, .564, .188, .069, .084, .025)
+            }
+            Artisan.ZINAIDA -> {
+                cloth("bodice", artisan.apron, .0, .307, .0, .502, .456, .279)
+                cloth("lace", Material.WHITE_TERRACOTTA, .0, .540, .147, .197, .217, .045)
+                cloth("rose", stripe, -.144, .480, .170, .109, .112, .052)
+                for (s in intArrayOf(-1, 1)) {
+                    add(JobPart("rose-$s", local(s * .157, hip - .159 + s * .052, s * .174),
+                        if (s == 1) Material.PINK_WOOL else stripe, .114, .103, .030, yaw, worldLight = true))
+                }
+            }
+            Artisan.TAISIYA -> {
+                cloth("jacket", artisan.apron, .0, .349, .0, .506, .535, .284)
+                cloth("shawl", stripe, .0, .607, .0, .553, .151, .331)
+                cloth("knot", stripe, .082, .464, .163, .109, .192, .048)
+                cloth("clasp", gold, .082, .564, .197, .073, .073, .034)
+                cloth("pocket", coat, -.135, .215, .152, .158, .139, .029)
+            }
+            else -> Unit
+        }
+    } else if (guest != null) {
         cloth("shirtfront", pale, .0, .472, .132, .142, .376, .030)
         if (guest.tankard) {
             cloth("scarf", stripe, .0, .61, .012, .514, .103, .304)
@@ -216,7 +249,14 @@ internal fun scribeActorFrame(
         val rest = scribeRestHand(pose, side == 1)
         val grip = (if (side == 1) pose.right else pose.left) ?: rest
         val hammer = if (side == 1) smith else null
-        val shoulder = hammer?.shoulder(socket, grip) ?: socket
+        val shoulder = when {
+            hammer != null -> hammer.shoulder(socket, grip)
+            bank -> {
+                val extend = ((grip - socket).dot(forward) - .31).coerceIn(.0, .35) * .28
+                socket.offset(forward.x * extend, (grip.y - socket.y + .10).coerceIn(.0, .4) * .15, forward.z * extend)
+            }
+            else -> socket
+        }
         // Two equal links fold down and out, even when both hands work on the same page.
         val reach = grip - shoulder
         val length2 = reach.dot(reach)
@@ -243,12 +283,14 @@ internal fun scribeActorFrame(
                 w, atan2(sine, width.x), pitch = if (key == "hand") pitch + Math.PI / 2 else pitch, basePitch = base, worldLight = true))
         }
         link("sleeve", coat, shoulder, elbow, .225, -.255, 1.09)
-        link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
-        link("forearm", guest?.coat ?: artisan?.shirt ?: if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
-        if (hammer == null) {
+        if (bank && artisan != Artisan.NINA) link("cuff", stripe, elbow, grip, .207, .512, .778)
+        else link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
+        val forearm = if (artisan == Artisan.NINA) hand else guest?.coat ?: artisan?.shirt ?: if (kaspar) pale else green
+        link("forearm", forearm, elbow, grip, .195, -.110, .88)
+        if (hammer == null && !bank) {
             add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw, worldLight = true))
         } else {
-            // Centre the fist on the handle and continue the forearm through the knuckles.
+            // Continue the forearm through the knuckles when grasping a handle or a document.
             val half = .090 / sqrt((elbow - grip).dot(elbow - grip)).coerceAtLeast(.001)
             link("hand", hand, elbow, grip, .189, 1 - half, 1 + half)
         }

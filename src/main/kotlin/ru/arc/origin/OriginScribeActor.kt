@@ -26,6 +26,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.arc.logging.ArcLogging.warn
+import ru.arc.origin.scene.OriginAmbientScenesModule
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.scene.SpatialReach
@@ -87,6 +88,7 @@ internal class OriginScribeBody(
     private val hidden = mutableSetOf<Player>()
     private val repairClicks = mutableMapOf<UUID, Int>()
     private val artisan = Artisan.byId(npcId)
+    private val bank = artisan?.bankActor == true
     private var audience: PacketDisplayAudienceGroup? = null
     fun group() = audience ?: displays.createAudienceGroup { it in hidden && tracking?.admitted(it) != false }.also { audience = it }
     val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
@@ -151,7 +153,7 @@ internal class OriginScribeBody(
             skin = actorHead(actor)
         }
         native = actor
-        if (artisan?.greetsVisitors == true || resident && artisan == Artisan.EDGAR) {
+        if (bank || artisan?.greetsVisitors == true || resident && artisan == Artisan.EDGAR) {
             if (!Bukkit.getPluginManager().isPluginEnabled("packetevents")) return@guarded false
             tracking = OriginScribeTracking(actor.entityId)
         }
@@ -167,7 +169,7 @@ internal class OriginScribeBody(
         }
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         viewers.forEach { if (it.seesActor(actor)) hide(it, actor) }
-        if (resident && artisan?.greetsVisitors == true) {
+        if (resident && (bank || artisan?.greetsVisitors == true)) {
             // The profile, clothing and real hand items must appear in the very first display frame.
             val pose = motion.sample(actor, false, false, hidden) ?: return@guarded false
             return@guarded render(pose, carry = true)
@@ -279,6 +281,7 @@ internal class OriginScribeBody(
     private fun Player.seesActor(actor: LivingEntity) = if (actor is Player) canSee(actor) else canSee(actor)
 
     private fun withinStage(viewer: Player): Boolean {
+        if (bank && !OriginAmbientScenesModule.bankVisible(npcId, uuid, viewer.y)) return false
         if (!resident && artisan == null) return true
         val range = if (resident && viewer in hidden) OriginScribeCast.EXIT_RANGE else OriginScribeCast.RANGE
         return viewer.location.jobPoint().near(feet, range)
