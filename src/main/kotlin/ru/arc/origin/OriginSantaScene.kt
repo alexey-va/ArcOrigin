@@ -138,6 +138,7 @@ internal class OriginSantaScene(
                 label.brightness = ORIGIN_TEXT_LIGHT
                 label.lineWidth = 240
                 label.isShadowed = true
+                label.isSeeThrough = stop.labelThroughLeaves
                 label.backgroundColor = Color.fromARGB(164, 12, 24, 25)
                 label.pauseWhenNotObserved = false
                 label.viewRange = .35f
@@ -227,8 +228,10 @@ internal class OriginSantaScene(
             val stop = stops.closestGift(eye) ?: continue
             if (busy(id)) continue
             val current = visits[id]
-            if (current?.stop != stop || !input.current(player)) {
-                if (!visible(eye, stop)) continue
+            val entering = current?.stop != stop || !input.current(player)
+            // A see-through label may clear the model, but must disappear behind real blocks.
+            if ((entering || stop.labelThroughLeaves) && !visible(eye, stop)) continue
+            if (entering) {
                 if (current?.stop != stop) clearVisit(id)
                 input.showBoxes(player, id, stop.controls, settings.reach)
             }

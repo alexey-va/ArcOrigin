@@ -80,6 +80,9 @@ internal class OriginSantaParcels(val prop: OriginPlazaProp) {
 
 /** Nearby groups share one prompt and input frame. The two sides of the plaza also share a claim. */
 internal class OriginSantaStop(val tree: OriginGiftTree, val parcels: List<OriginSantaParcels>, index: Int) {
+    // At the plaza and brewery the two piles sit inside the fir's opaque lower branches.
+    val labelThroughLeaves = tree == OriginGiftTree.PLAZA || tree == OriginGiftTree.BREWERY
+
     val controls = buildMap {
         parcels.forEachIndexed { group, parcel ->
             parcel.boxes.forEachIndexed { box, bounds -> put("santa-$index-$group-$box", bounds) }

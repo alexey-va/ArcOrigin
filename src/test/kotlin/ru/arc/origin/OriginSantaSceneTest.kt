@@ -234,6 +234,8 @@ class OriginSantaSceneTest : FreeSpec({
                 val stops = OriginSantaStop.from(settings)
                 stops.size shouldBe 7
                 stops.map { it.tree }.toSet() shouldBe OriginGiftTree.entries.toSet()
+                stops.filter { it.labelThroughLeaves }.groupingBy { it.tree }.eachCount() shouldBe
+                    mapOf(OriginGiftTree.PLAZA to 2, OriginGiftTree.BREWERY to 1)
                 stops.sumOf { it.parcels.size } shouldBe 10
                 stops.flatMap { it.controls.keys }.distinct().size shouldBe 30
                 stops.closestGift(Location(null, .5, 71.62, .5)) shouldBe null
