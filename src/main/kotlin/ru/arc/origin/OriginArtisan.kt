@@ -84,7 +84,8 @@ internal class OriginArtisan(
     private val world: World, displays: PaperPacketDisplays, val role: Artisan, home: JobPoint,
 ) : AutoCloseable {
     private val actor = OriginScribeActor(world, displays, FRAME, role.id, role.uuid, home)
-    private val props = OriginJobScene(displays, world, FRAME, displayRange = 32f / 64f, audienceAt = actor.audienceAt)
+    private val props = OriginJobScene(displays, world, FRAME, displayRange = 32f / 64f,
+        poseAt = actor::propPose, audienceAt = actor.audienceAt)
     private var previous = -1
     val displayCount get() = props.parts.size + actor.displayCount
 

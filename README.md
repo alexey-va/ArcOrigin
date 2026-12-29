@@ -298,6 +298,20 @@ Check the wave with a clear view of the counter. Verify that a right-click
 offers food delivery and that a sneaking right-click still opens waiter work.
 Close both menus without accepting a shift or handing in an order.
 
+## Seated guests and hand-held props
+
+The four restaurant guests and seven bar guests keep their Citizens seats,
+names and interactions. Each nearby viewer sees one animated figure per guest.
+Outside the exit radius the native actor is visible again. Right-click the
+waitstaff at both venues in Survival and Creative to check the ordinary menus.
+
+Each arm and its props share a packet display pose group. The head and its
+accessory share another. Watch a fork rise from the plate, a tankard tip at
+the mouth and a napkin cross the face. The hand and held object must arrive
+together even when a client receives two network reads several ticks apart.
+Edgar and Doran share the same groups between the persistent body and the
+temporary hammer. Check Jasper's cap and Edgar's glasses when they turn.
+
 ## Controlled NPC movement
 
 Dining, ambient scenes and the furniture workshop share

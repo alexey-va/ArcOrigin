@@ -15,6 +15,7 @@ import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketDisplayAudienceGroup
+import ru.arc.paper.display.PacketDisplayPoseGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
@@ -126,6 +127,7 @@ internal class OriginJobScene(
     private val viewer: UUID? = null,
     private val displayRange: Float = 14f / 64f,
     private val blockBounds: JobBlockBounds? = null,
+    private val poseAt: ((String) -> PacketDisplayPoseGroup?)? = null,
     // A public fixture can lend the same gate to several scenes. Resolve only on mount.
     private val audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = null,
 ) : AutoCloseable {
@@ -156,6 +158,7 @@ internal class OriginJobScene(
     private fun <T : PacketDisplay> T.mount(key: String, point: JobPoint): T {
         displays[key] = this
         if (audienceAt != null) audienceGroup = audienceAt(point)
+        if (poseAt != null) poseGroup = poseAt(key)
         // These are targets and their supports. Even a stationary player pressing F must see the reset.
         pauseWhenNotObserved = false
         isVisibleByDefault = viewer == null

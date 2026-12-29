@@ -140,7 +140,8 @@ private class DiningGuestBody(val actor: Player, private val rig: DiningGuestRig
     private val displays = ArcOriginPlugin.instance.propDisplays()
     private val tracking = OriginScribeTracking(actor.entityId)
     private val audience by lazy { displays.createAudienceGroup { shownTo(it) } }
-    private val model = OriginJobScene(displays, actor.world, 2, displayRange = 32f / 64f, audienceAt = { audience })
+    private val model = OriginJobScene(displays, actor.world, 2, displayRange = 32f / 64f,
+        poseAt = OriginFigurePoses(displays)::part, audienceAt = { audience })
     private val idle = OriginJobDeck(if (rig.style.tankard) listOf(DiningMotion.SIP, DiningMotion.TOAST, DiningMotion.PONDER)
         else listOf(DiningMotion.WIPE, DiningMotion.PONDER, DiningMotion.LISTEN))
     private var next = now + (16..config.guestRest.first.coerceAtLeast(16)).random()

@@ -2,9 +2,13 @@ package ru.arc.origin
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import ru.arc.config.Config
+import ru.arc.paper.display.PacketDisplayPoseGroup
+import ru.arc.paper.display.PaperPacketDisplays
 import java.nio.file.Path
 import kotlin.math.abs
 import kotlin.math.cos
@@ -27,6 +31,30 @@ class OriginDiningGuestMotionTest : StringSpec({
         config.fork.item shouldBe "arc:npc/dinner_fork"
         config.fork.scale shouldBe .4f
         OriginDiningLifeConfig().guestRange shouldBe .0
+    }
+
+    "hands and props move together without sharing a pose across sides, heads or actors" {
+        val displays = mockk<PaperPacketDisplays>()
+        every { displays.createPoseGroup() } answers { mockk<PacketDisplayPoseGroup>() }
+        val actor = OriginFigurePoses(displays)
+        val next = OriginFigurePoses(displays)
+        val right = requireNotNull(actor.part("right-hand"))
+        val left = requireNotNull(actor.part("left-hand"))
+        val head = requireNotNull(actor.part("head"))
+        check(left !== right && right !== head && left !== head)
+        check(next.part("right-hand") !== right && next.part("left-hand") !== left && next.part("head") !== head)
+        check(actor.part("left-boot") == null && actor.part("hammer-face") == null)
+        for (key in listOf("fork", "bite", "napkin", "hem", "held-right", "hammer")) check(actor.part(key) === right)
+        for (key in listOf("mug", "held-left")) check(actor.part(key) === left)
+        check(actor.part("hat") === head)
+        for (guest in listOf(rig(407), rig(416), rig(435))) {
+            for (motion in DiningMotion.entries) for (tick in 0..64) {
+                val frame = guest.frame(motion, tick, plate = guest.ahead.offset(dy = -.52), dish = "egg")
+                val parts = frame.mapNotNull { actor.part(it.key) }
+                check(parts.count { it === right } in 4..6 && parts.count { it === left } in 4..5)
+                check(parts.count { it === head } == 2)
+            }
+        }
     }
 
     "all gestures return to the same seat without an extra target, a full-bright limb or a sliding boot" {

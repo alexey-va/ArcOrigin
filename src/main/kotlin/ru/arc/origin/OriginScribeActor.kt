@@ -55,6 +55,8 @@ internal class OriginScribeActor(
 
     fun show(pose: ScribePose) = body?.work(this, pose) == true
 
+    fun propPose(key: String) = if (key == "hammer") body?.poses?.part(key) else null
+
     override fun close() {
         val current = body ?: return
         body = null
@@ -87,7 +89,10 @@ internal class OriginScribeBody(
     private val artisan = Artisan.byId(npcId)
     private var audience: PacketDisplayAudienceGroup? = null
     fun group() = audience ?: displays.createAudienceGroup { it in hidden && tracking?.admitted(it) != false }.also { audience = it }
-    private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f, audienceAt = { group() })
+    val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
+        OriginFigurePoses(displays) else null
+    private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f,
+        poseAt = poses?.let { it::part }, audienceAt = { group() })
     val displayCount get() = model.parts.size
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
