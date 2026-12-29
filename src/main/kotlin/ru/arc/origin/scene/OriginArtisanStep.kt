@@ -86,7 +86,7 @@ internal data class OriginArtisanStep(
         // LOOK_AT_SURFACE has only just begun its turn. Use the final direction to the bench,
         // which is also the native carrier's direction by the time the saddle is raised.
         val sequence = if (role == Artisan.EMMA) OriginSaddlerSequence(feet, top)
-            else smithSequence(feet, top, OriginSpawnModule.scribes?.draw(role.id) ?: 0)
+            else smithSequence(feet, top, OriginSpawnModule.scribes?.draw(role.id) ?: 0, role)
         fun render(tick: Int) {
             if (tick % 10 == 0 && (!available() || !world.artisanAudience(feet, range))) {
                 execution.finish("artisan-unavailable")

@@ -39,10 +39,31 @@ internal fun scribeRestHand(pose: ScribePose, right: Boolean): JobPoint {
         .812 - pose.crouch + .067 * abs(step), -side * sin(yaw) * .356 + cos(yaw) * z)
 }
 
+/** Food, hats and the face share the same neck pivot, even through a nod. */
+internal fun scribeHead(pose: ScribePose, skin: (() -> ItemStack)? = null): JobPart {
+    val yaw = -Math.toRadians(pose.yaw)
+    val forward = JobPoint(sin(yaw), .0, cos(yaw))
+    val right = JobPoint(-cos(yaw), .0, sin(yaw))
+    val neck = pose.feet.offset(forward.x * .720 * sin(pose.lean), pose.hipHeight + .720 * cos(pose.lean),
+        forward.z * .720 * sin(pose.lean))
+    val gaze = pose.look - neck.offset(dy = .195)
+    val lateral = -gaze.dot(right)
+    val ahead = gaze.dot(forward)
+    // Let the body lead a turn when the prop passes behind the head. Clamping atan2 at ±π snaps across the neck.
+    val follow = (.85 + ahead / hypot(gaze.x, gaze.z).coerceAtLeast(.23)).coerceIn(.0, 1.0)
+    val heading = yaw + atan2(lateral, ahead.coerceAtLeast(.12)).coerceIn(-1.27, 1.27) * follow
+    val pitch = atan2(-gaze.y, hypot(gaze.x, gaze.z)).coerceIn(-.72, .98)
+    val head = neck.offset(sin(heading) * sin(pitch) * .201, cos(pitch) * .201, cos(heading) * sin(pitch) * .201)
+    return JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true, worldLight = true)
+}
+
 /** The same rigid parts and hand contacts drive both the public scene and the offline preview. */
-internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemStack)? = null): List<JobPart> = buildList {
+internal fun scribeActorFrame(
+    npcId: Int, pose: ScribePose, skin: (() -> ItemStack)? = null, seated: DiningGuestRig? = null,
+): List<JobPart> = buildList {
     val artisan = Artisan.byId(npcId)
-    require(npcId == 399 || npcId == 402 || artisan != null)
+    val guest = seated?.style
+    require(npcId == 399 || npcId == 402 || artisan != null || guest != null)
     val kaspar = npcId == 399
     val yaw = -Math.toRadians(pose.yaw)
     val forward = JobPoint(sin(yaw), .0, cos(yaw))
@@ -65,13 +86,22 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
     val white = Material.WHITE_WOOL
     val pale = Material.SMOOTH_SANDSTONE
     val slate = Material.CYAN_TERRACOTTA
-    val coat = artisan?.shirt ?: if (kaspar) red else green
-    val stripe = artisan?.trim ?: if (kaspar) gold else black
-    val hand = artisan?.glove ?: if (kaspar) pale else Material.BLACK_TERRACOTTA
+    val coat = guest?.coat ?: artisan?.shirt ?: if (kaspar) red else green
+    val stripe = guest?.trim ?: artisan?.trim ?: if (kaspar) gold else black
+    val hand = if (guest != null) Material.WHITE_TERRACOTTA else artisan?.glove ?: if (kaspar) pale else Material.BLACK_TERRACOTTA
 
     cloth("coat", coat, .0, .373, .0, .494, .738, .253)
     cloth("belt", black, .0, .048, .013, .507, .076, .300)
-    if (artisan != null) {
+    if (guest != null) {
+        cloth("shirtfront", pale, .0, .472, .132, .142, .376, .030)
+        if (guest.tankard) {
+            cloth("scarf", stripe, .0, .61, .012, .514, .103, .304)
+            cloth("knot", stripe, .103, .499, .164, .088, .176, .044)
+        } else {
+            cloth("lapel", stripe, .0, .360, .0, .508, .347, .274)
+            cloth("brooch", gold, .0, .575, .164, .072, .077, .035)
+        }
+    } else if (artisan != null) {
         cloth("buckle", gold, .0, .049, .151, .099, .079, .037)
         if (artisan == Artisan.MILA) {
             // The ledger keeper wears brass-pinned leather straps over her claret tunic.
@@ -120,16 +150,10 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
         cloth("lock", Material.OXIDIZED_COPPER, .187, .397, .176, .081, .688, .077)
     }
 
-    // Rotate the skull around the neck. A FIXED player head is a half-block cube.
-    val neck = body(.0, .720)
-    val gaze = pose.look - neck.offset(dy = .195)
-    val lateral = -gaze.dot(right)
-    val ahead = gaze.dot(forward)
-    // Let the body lead a turn when the prop passes behind the head. Clamping atan2 at ±π snaps across the neck.
-    val follow = (.85 + ahead / hypot(gaze.x, gaze.z).coerceAtLeast(.23)).coerceIn(.0, 1.0)
-    val heading = yaw + atan2(lateral, ahead.coerceAtLeast(.12)).coerceIn(-1.27, 1.27) * follow
-    val pitch = atan2(-gaze.y, hypot(gaze.x, gaze.z)).coerceIn(-.72, .98)
-    val head = neck.offset(sin(heading) * sin(pitch) * .201, cos(pitch) * .201, cos(heading) * sin(pitch) * .201)
+    val skull = scribeHead(pose, skin)
+    val heading = skull.yaw
+    val pitch = skull.pitch
+    val head = skull.at
     if (artisan?.villager == true) {
         fun face(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double) {
             val depth = y * sin(pitch) + z * cos(pitch)
@@ -145,28 +169,31 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
             face("iris-$s", Material.GREEN_CONCRETE, s * .102, -.030, .253, .061, .063, .011)
         }
     } else {
-        add(JobPart("head", head, Material.PLAYER_HEAD, 1.0, yaw = heading, pitch = pitch, item = skin, fixed = true, worldLight = true))
+        add(skull)
     }
 
     // A smith twists above the belt. The feet stay lined up with the work, even at full wind-up.
     val smith = pose.smith
-    val stance = smith?.heading ?: yaw
-    val aheadLeg = if (smith == null) forward else JobPoint(sin(stance), .0, cos(stance))
+    val stance = seated?.heading ?: smith?.heading ?: yaw
+    val aheadLeg = if (smith == null && seated == null) forward else JobPoint(sin(stance), .0, cos(stance))
     fun legAt(side: Double, y: Double, z: Double, planted: Double = 1.0): JobPoint {
         // The free-side boot bears the weight all the way through a series of blows.
         val lead = if (pose.braced && side < .0) .225 else .0
-        if (smith == null) return local(side, y, z + lead * planted)
-        val depth = z + (lead - smith.advance) * planted
+        if (smith == null && seated == null) return local(side, y, z + lead * planted)
+        val depth = z + (lead - (smith?.advance ?: .0)) * planted
         return pose.feet.offset(-cos(stance) * side + aheadLeg.x * depth, y, sin(stance) * side + aheadLeg.z * depth)
     }
 
+    val covered = seated?.solidTable == true
     for (side in intArrayOf(1, -1)) {
         val name = if (side == 1) "right" else "left"
         val step = side * stride
         val sole = .085 * maxOf(.0, side * pose.lift)
         val boot = if (kaspar) .124 else .231
-        val ankle = legAt(side * .123, sole + boot, .196 * step)
-        val knee = legAt(side * .123, (sole + boot + hip) * .50, .098 * step + .50 * pose.crouch + sole, .35)
+        val foot = if (seated == null) .196 * step else .423
+        val ankle = legAt(side * .123, sole + boot, foot)
+        val knee = if (seated != null) legAt(side * .123, hip, if (covered) .274 else .423)
+            else legAt(side * .123, (sole + boot + hip) * .50, .098 * step + .50 * pose.crouch + sole, .35)
         val thigh = legAt(side * .123, hip + .018, .0, .0)
         fun leg(key: String, mat: Material, top: JobPoint, end: JobPoint, w: Double) {
             val v = top - end
@@ -174,10 +201,12 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
                 pitch = atan2(v.dot(aheadLeg), v.y), worldLight = true))
         }
         leg("thigh", artisan?.trousers ?: if (kaspar) white else slate, thigh, knee, .239)
-        leg("shin", artisan?.trousers ?: if (kaspar) pale else white, knee, ankle, .231)
-        add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, .196 * step + .020),
-            if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance, worldLight = true))
-        if (artisan == null && !kaspar) {
+        if (!covered) {
+            leg("shin", artisan?.trousers ?: if (seated != null) slate else if (kaspar) pale else white, knee, ankle, .231)
+            add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, foot + .020),
+                if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance, worldLight = true))
+        }
+        if (artisan == null && !kaspar && guest == null) {
             add(JobPart("$name-trim", legAt(side * .123, sole + .172, .196 * step + .020),
                 white, .244, .042, .285, yaw, worldLight = true))
             cloth("$name-strap", slate, side * .127, .464, .137, .050, .472, .022)
@@ -215,7 +244,7 @@ internal fun scribeActorFrame(npcId: Int, pose: ScribePose, skin: (() -> ItemSta
         }
         link("sleeve", coat, shoulder, elbow, .225, -.255, 1.09)
         link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
-        link("forearm", artisan?.shirt ?: if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
+        link("forearm", guest?.coat ?: artisan?.shirt ?: if (kaspar) pale else green, elbow, grip, .195, -.110, .88)
         if (hammer == null) {
             add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw, worldLight = true))
         } else {

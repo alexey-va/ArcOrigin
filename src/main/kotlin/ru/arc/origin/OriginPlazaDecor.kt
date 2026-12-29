@@ -8,7 +8,6 @@ import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.Material
-import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
@@ -100,10 +99,6 @@ private val WINTER_MODELS = setOf(
     "arc_frost:stocking_pair", "arc_frost:bells",
 )
 
-internal fun winterModel(key: String) = ItemStack(Material.PAPER).apply {
-    check(editMeta { it.setItemModel(requireNotNull(NamespacedKey.fromString(key))) })
-}
-
 // FIXED model extents in blocks, measured from the 8px model pivot. A horizontal
 // radius covers every yaw, including strings stretched independently along X.
 private data class PlazaBounds(val radius: Float, val below: Float, val above: Float)
@@ -139,7 +134,7 @@ internal class OriginPlazaDecor {
         if (world.name != GUILD_WORLD || props.isEmpty()) return
         try {
             val items = props.distinctBy { it.item }.associate {
-                it.item to if (it.item in WINTER_MODELS) winterModel(it.item) else resolve(it.item)
+                it.item to if (it.item in WINTER_MODELS) originModel(it.item) else resolve(it.item)
             }
             val missing = items.filterValues { it == null }.keys
             if (missing.isNotEmpty()) warn("Origin plaza waiting for ItemsAdder models: {}", missing.joinToString())

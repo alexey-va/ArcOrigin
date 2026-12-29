@@ -77,7 +77,29 @@ internal class FairTavern(
         var departed = false
     }
     private class Reply(val culprit: UUID, val start: Int)
-    private class Head(val prop: OriginWorkshopProp, val scale: Double, var expires: Int, val diner: FairMugDiner?) {
+    // A spectator outside the articulated audience still sees the native passenger and its foam.
+    private inner class GuestFoam(val diner: FairMugDiner) : AutoCloseable {
+        val native = renderer.createAudienceGroup { OriginDiningModule.guestHead(diner, it) == null }
+        private val posed = renderer.createAudienceGroup { OriginDiningModule.guestHead(diner, it) != null }
+        private val cap = OriginJobScene(renderer, world, 2, displayRange = 24f / 64f, audienceAt = { posed })
+        private var last: JobPart? = null
+
+        fun follow() {
+            val head = OriginDiningModule.guestHead(diner)
+            if (head == last) return
+            last = head
+            cap.show(if (head == null) emptyList() else FairTavernModel.seatedFoam(head))
+        }
+
+        override fun close() {
+            cap.close()
+            posed.close()
+            native.close()
+        }
+    }
+
+    private class Head(val prop: OriginWorkshopProp, val scale: Double, var expires: Int, val diner: FairMugDiner?,
+                       val attached: GuestFoam?) {
         var pose: OriginWorkshopCarryPose? = null
         var height = .0
     }
@@ -192,7 +214,7 @@ internal class FairTavern(
         val actors = diners(home).filter { it.present(world) && player.canSee(it.actor) }
         var diner: FairMugDiner? = null
         for (actor in actors) {
-            val contact = actor.actor.boundingBox.expand(.12).rayTrace(origin, ray, distance) ?: continue
+            val contact = actor.trace(player, origin, ray, distance) ?: continue
             distance = contact.hitPosition.distance(origin)
             diner = actor
         }
@@ -224,7 +246,7 @@ internal class FairTavern(
 
     // Trace the actual arc, including the low first segment over a table. A
     // passing waiter can intercept it without moving the endpoint after release.
-    private fun advance(f: Toss, age: Int) {
+    private fun advance(f: Toss, age: Int, viewer: Player?) {
         val a = f.motion.center(age - 1)
         val d = f.motion.center(age) - a
         val ray = Vector(d.x, d.y, d.z)
@@ -236,7 +258,7 @@ internal class FairTavern(
         var diner: FairMugDiner? = null
         for (candidate in f.diners) {
             if (!candidate.present(world)) continue
-            val contact = candidate.actor.boundingBox.expand(.12).rayTrace(origin, ray, nearest) ?: continue
+            val contact = candidate.trace(viewer, origin, ray, nearest) ?: continue
             nearest = contact.hitPosition.distance(origin)
             hit = contact
             diner = candidate
@@ -272,7 +294,7 @@ internal class FairTavern(
                 val age = t - f.start
                 val owner = if (age <= f.motion.hitTick) guest(f.owner) else null
                 if (age <= f.motion.hitTick && owner == null) f.departed = true
-                if (age in 1 until f.motion.hitTick) advance(f, age)
+                if (age in 1 until f.motion.hitTick) advance(f, age, owner)
                 if (age == f.motion.hitTick) smash(f, f.victim?.let(::guest), owner)
                 age >= f.motion.hitTick + 10
             }
@@ -322,13 +344,13 @@ internal class FairTavern(
     private fun smash(f: Toss, victim: Player?, owner: Player?) {
         val contact = f.motion.impact
         fun touches(player: Player) = player.boundingBox.expand(.16).contains(contact.x, contact.y, contact.z)
-        val diner = f.diner?.takeIf { it.present(world) && (f.motion.blocked || touches(it.actor)) }
+        val diner = f.diner?.takeIf { it.present(world) && (f.motion.blocked || it.touches(owner, contact)) }
         val direct = !f.motion.blocked && f.atKeeper && FairTavernModel.touches(keeper.parts, contact)
         val hitPlayer = !f.motion.blocked && victim != null && touches(victim)
         if (!direct && !hitPlayer && diner == null && (f.atKeeper || f.victim != null || f.diner != null) &&
             f.motion.fall(home.y, air)) {
             f.diner = null
-            advance(f, now - f.start)
+            advance(f, now - f.start, owner)
             return
         }
         world.playSound(contact.inWorld(world), Sound.BLOCK_DECORATED_POT_SHATTER, .63f, 1.26f)
@@ -365,7 +387,7 @@ internal class FairTavern(
 
     private fun splash(diner: FairMugDiner, contact: JobPoint) {
         val actor = diner.actor
-        // Native animation only. The dining service keeps its seat, route, items and dialogue.
+        // The dining service keeps its seat, route, items and dialogue.
         actor.playHurtAnimation(npcRouteYaw(actor.x, actor.z, contact.x, contact.z))
         world.playSound(contact.inWorld(world), Sound.ENTITY_PLAYER_SPLASH, .34f, 1.65f)
         val head = heads.getOrPut(actor.uniqueId) { foam(actor, diner) }
@@ -380,6 +402,7 @@ internal class FairTavern(
 
     private fun clearHead(head: Head) {
         head.prop.remove()
+        head.attached?.close()
         head.diner?.let { OriginNpcHolograms.clearTemporaryBubble(it.id, voice) }
     }
 
@@ -397,23 +420,27 @@ internal class FairTavern(
                     (p.depth * scale).toFloat()), p.material)
         }
         val pending = mutableListOf<PacketDisplay>()
+        val attached = diner?.takeUnless { it.waiter }?.let { GuestFoam(it) }
         try {
             val prop = OriginWorkshopProp(renderer, player.location, parts, onSpawn = { pending.add(it) })
             for (d in pending) {
+                if (attached != null) d.audienceGroup = attached.native
                 d.displayWidth = 0f
                 d.displayHeight = 0f
                 d.viewRange = (if (diner == null) 20f else 24f) / 64f
                 d.brightness = Display.Brightness(15, 15)
                 d.pauseWhenNotObserved = false
             }
-            return Head(prop, scale, now + 200, diner)
+            return Head(prop, scale, now + 200, diner, attached)
         } catch (failure: Exception) {
             pending.forEach(PacketDisplay::remove)
+            attached?.close()
             throw failure
         }
     }
 
     private fun follow(head: Head, player: Player) {
+        head.attached?.follow()
         val pose = PilloryPose(player.bodyYaw, player.yaw, player.pitch, player.pose == Pose.SNEAKING, false)
             .on(PillorySurface.HAIR)
         if (head.pose == pose && head.height == player.height) return

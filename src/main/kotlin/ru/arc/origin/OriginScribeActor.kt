@@ -1,7 +1,5 @@
 package ru.arc.origin
 
-import io.papermc.paper.datacomponent.DataComponentTypes
-import io.papermc.paper.datacomponent.item.ResolvableProfile
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import io.papermc.paper.event.player.PlayerTrackEntityEvent
 import net.citizensnpcs.api.event.NPCLeftClickEvent
@@ -11,7 +9,6 @@ import net.citizensnpcs.trait.CommandTrait
 import org.bukkit.Bukkit
 import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
-import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Interaction
@@ -94,6 +91,7 @@ internal class OriginScribeBody(
     val displayCount get() = model.parts.size
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
+    private val hat by lazy(LazyThreadSafetyMode.NONE) { artisan?.headwear?.resolve() }
     private var tracking: OriginScribeTracking? = null
     private var target: Interaction? = null
     private var skin: (() -> ItemStack)? = null
@@ -125,15 +123,9 @@ internal class OriginScribeBody(
         val viewers = players.filter { !it.hasMetadata("NPC") && withinStage(it) }
         if (!resident && artisan == null && viewers.any { !it.seesActor(actor) }) return@guarded false
         if (viewers.none { it.seesActor(actor) }) return@guarded false
-        val profile = (actor as? Player)?.playerProfile
-        if (!villager && profile?.hasTextures() != true) return@guarded false
-        if (profile != null) {
-            val head by lazy(LazyThreadSafetyMode.NONE) {
-                ItemStack.of(Material.PLAYER_HEAD).apply {
-                    setData(DataComponentTypes.PROFILE, ResolvableProfile.resolvableProfile(profile))
-                }
-            }
-            skin = { head }
+        if (actor is Player) {
+            if (!actor.playerProfile.hasTextures()) return@guarded false
+            skin = actorHead(actor)
         }
         native = actor
         if (artisan?.contractDesk == true || resident && artisan == Artisan.EDGAR) {
@@ -230,7 +222,8 @@ internal class OriginScribeBody(
             } else blendScribePose(from, nextPose, blend / 3.0)
         } ?: nextPose
         val parts = scribeActorFrame(npcId, pose, skin)
-        val head = parts.first { it.key == "head" }.at
+        val skull = parts.first { it.key == "head" }
+        val head = skull.at
         val next = pose.feet.offset((head.x - pose.feet.x) * .38, .0, (head.z - pose.feet.z) * .38)
         val at = next.inWorld(world)
         if (!world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4) ||
@@ -239,8 +232,13 @@ internal class OriginScribeBody(
         if (hit.interactionHeight != top) hit.interactionHeight = top
         feet = pose.feet
         lastPose = pose
+        val worn = hat?.let { artisan?.headwear?.on(skull, it) }
         val held = if (carry) motion.held(pose) else emptyList()
-        model.show(if (held.isEmpty()) parts else parts + held)
+        model.show(if (worn == null && held.isEmpty()) parts else buildList {
+            addAll(parts)
+            if (worn != null) add(worn)
+            addAll(held)
+        })
         return true
     }
 

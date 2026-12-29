@@ -13,7 +13,6 @@ import ru.arc.paper.menu.PaperDialogScreen
 
 /** Native order dialogs for seated service in the Origin brewery and restaurant. */
 object BreweryTableDialogs {
-    internal const val ORIGIN_WORLD = "rc_origin_spawn"
     internal const val BREWERY_X = -8.5
     internal const val BREWERY_Y = 70.0
     internal const val BREWERY_Z = 42.5
@@ -26,12 +25,11 @@ object BreweryTableDialogs {
     internal enum class Menu(
         val id: String,
         val title: String,
-        val command: String,
     ) {
-        FOOD("food", "Заказ за столиком", "rcbreweryorder"),
-        DRINKS("drinks", "Напитки у костра", "rcdiningorder"),
-        COURTYARD("courtyard", "Меню во дворе", "rcdiningorder"),
-        RESTAURANT("restaurant", "Меню ресторана", "rcdiningorder"),
+        FOOD("food", "Заказ за столиком"),
+        DRINKS("drinks", "Напитки у костра"),
+        COURTYARD("courtyard", "Меню во дворе"),
+        RESTAURANT("restaurant", "Меню ресторана"),
         ;
 
         companion object {
@@ -50,7 +48,6 @@ object BreweryTableDialogs {
     internal data class Dish(
         val id: String,
         val label: String,
-        val choice: String,
         val price: Int,
         val color: TextColor,
         val tooltip: String,
@@ -58,29 +55,29 @@ object BreweryTableDialogs {
 
     internal val food =
         listOf(
-            Dish("egg", "Яичница с травами", "egg", 300, eggColor, "Восстанавливает 5 сытости и 3 насыщения."),
-            Dish("fish", "Запечённая рыба", "fish", 450, fishColor, "Восстанавливает 7 сытости и 5 насыщения."),
-            Dish("steak", "Стейк с перцем", "steak", 650, steakColor, "Восстанавливает 9 сытости и 7 насыщения."),
+            Dish("egg", "Яичница с травами", 300, eggColor, "Восстанавливает 5 сытости и 3 насыщения."),
+            Dish("fish", "Запечённая рыба", 450, fishColor, "Восстанавливает 7 сытости и 5 насыщения."),
+            Dish("steak", "Стейк с перцем", 650, steakColor, "Восстанавливает 9 сытости и 7 насыщения."),
         )
 
     internal val drinks =
         listOf(
-            Dish("herbal_tea", "Пиво", "herbal_tea", 250, drinkColor, "Бутылка пива с обычной крепостью."),
-            Dish("berry_kvass", "Красное вино", "berry_kvass", 400, fishColor, "Бутылка выдержанного красного вина."),
-            Dish("spiced_mead", "Медовуха", "spiced_mead", 600, eggColor, "Бутылка крепкой медовухи."),
+            Dish("herbal_tea", "Пиво", 250, drinkColor, "Бутылка пива с обычной крепостью."),
+            Dish("berry_kvass", "Красное вино", 400, fishColor, "Бутылка выдержанного красного вина."),
+            Dish("spiced_mead", "Медовуха", 600, eggColor, "Бутылка крепкой медовухи."),
         )
 
     internal fun openOrder(player: Player, menu: Menu = Menu.FOOD) {
-        if (!canOpen(player, menu)) return
+        if (!OriginDiningModule.canOpen(player, menu)) return
         OriginMenus.beginDialogFlow(player)
-        OriginMenus.openDialog(player, orderScreen(player, menu), reopen = { showOrder(player, menu) })
+        OriginMenus.openDialog(player, orderScreen(menu), reopen = { showOrder(player, menu) })
     }
 
     private fun showOrder(player: Player, menu: Menu) {
-        if (canOpen(player, menu)) OriginMenus.openDialog(player, orderScreen(player, menu), reopen = { showOrder(player, menu) })
+        if (OriginDiningModule.canOpen(player, menu)) OriginMenus.openDialog(player, orderScreen(menu), reopen = { showOrder(player, menu) })
     }
 
-    internal fun orderScreen(player: Player, menu: Menu = Menu.FOOD): PaperDialogScreen {
+    internal fun orderScreen(menu: Menu = Menu.FOOD): PaperDialogScreen {
         val choices =
             when (menu) {
                 Menu.FOOD -> food
@@ -115,34 +112,8 @@ object BreweryTableDialogs {
     }
 
     private fun orderIfCurrent(player: Player, menu: Menu, dish: Dish) {
-        if (!canOpen(player, menu)) return
-        if (!OriginDiningModule.order(player, menu, dish)) {
-            // Tests and non-Origin development servers retain the old command bridge.
-            player.performCommand("${menu.command} ${dish.choice}")
-        }
-    }
-
-    private fun canOpen(player: Player, menu: Menu): Boolean {
-        OriginDiningModule.canOpen(player, menu)?.let { return it }
-        if (!player.isOnline) return false
-        val location = player.location
-        val allowed =
-            when (menu) {
-                Menu.RESTAURANT -> within(location.x, location.y, location.z, RESTAURANT_X, RESTAURANT_Y, RESTAURANT_Z, RESTAURANT_RADIUS)
-                Menu.FOOD, Menu.DRINKS, Menu.COURTYARD -> within(location.x, location.y, location.z, BREWERY_X, BREWERY_Y, BREWERY_Z, BREWERY_RADIUS)
-            }
-        if (location.world?.name != ORIGIN_WORLD || !allowed) {
-            player.sendMessage(component("Это меню доступно только с занятого места в Origin."))
-            return false
-        }
-        return true
-    }
-
-    private fun within(x: Double, y: Double, z: Double, cx: Double, cy: Double, cz: Double, radius: Double): Boolean {
-        val dx = x - cx
-        val dy = y - cy
-        val dz = z - cz
-        return dx * dx + dy * dy + dz * dz <= radius * radius
+        if (!OriginDiningModule.canOpen(player, menu)) return
+        OriginDiningModule.order(player, menu, dish)
     }
 
     private fun prose(text: String): PaperDialogBody = PaperDialogBody(component(text), width = 320)

@@ -23,6 +23,7 @@ import ru.arc.origin.scene.OriginSceneResources
 import ru.arc.logging.ArcLogging.info
 import ru.arc.logging.ArcLogging.warn
 import ru.arc.paper.display.PacketItemDisplay
+import ru.arc.worldcontent.BreweryTableDialogs
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
@@ -61,6 +62,7 @@ internal class OriginDiningLife(
     private var viewers = emptyList<Player>()
     private var ticks = 0L
     val drinks = OriginDiningDrinks(config, ::item)
+    val guests = OriginDiningCast(config, ::item)
     private var closed = false
 
     /** Called once per service reconciliation; no world or entity scan per prop. */
@@ -123,7 +125,21 @@ internal class OriginDiningLife(
         }
     }
 
+    /** The waiter lease precludes an ambient bite. Animate the served course under that same lease. */
+    fun waiterBite(key: String, owner: UUID) {
+        val meal = meals[key]?.takeIf { it.display.isValid && it.portion != DiningPortion.EMPTY } ?: return
+        takeBite(meal, owner)
+    }
+
+    private fun takeBite(meal: Meal, owner: UUID) {
+        // A cancelled drink-first order may leave a bottle for the ambient service to clear.
+        if (BreweryTableDialogs.food.none { it.id == meal.dish }) return
+        guests.play(meal.actorId, DiningMotion.BITE, owner, 8 + config.biteDurationTicks,
+            meal.anchor.jobPoint(), meal.dish)
+    }
+
     fun preempt(actorId: Int) {
+        guests.stop(actorId)
         cycles.values.filter { actorId in it.actors }.toList().forEach {
             it.execution.interrupt("player-or-service-priority", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)
         }
@@ -222,8 +238,12 @@ internal class OriginDiningLife(
     /** One guest takes one bite. The display's plate never changes size. */
     private fun bite(meal: Meal): Boolean {
         val npc = diningActor(meal.actorId) ?: return false
+        val owner = UUID.randomUUID()
         return startCycle("bite:${meal.key}", setOf(npc.id), listOf(
-            Beat("look-at-food", 8) { resources, _ -> resources.facePoint(npc, meal.anchor) },
+            Beat("look-at-food", 8) { resources, _ ->
+                resources.facePoint(npc, meal.anchor)
+                takeBite(meal, owner)
+            },
             Beat("eat", config.biteDurationTicks) { resources, execution ->
                 resources.equip(npc, Material.AIR)
                 swing(npc)
@@ -242,7 +262,7 @@ internal class OriginDiningLife(
                     }
                 }
             },
-        ))
+        ), cleanup = { guests.stop(npc.id, owner) })
     }
 
     private fun updatePortion(meal: Meal, next: DiningPortion) {
@@ -455,6 +475,7 @@ internal class OriginDiningLife(
         closed = true
         cycles.values.toList().forEach { it.execution.close() }
         cycles.clear()
+        guests.close()
         drinks.close()
         meals.clear()
         itemCache.clear()

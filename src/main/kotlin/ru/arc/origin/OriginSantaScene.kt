@@ -106,7 +106,7 @@ internal class OriginSantaScene(
 
     fun open() {
         for (part in SantaPart.entries) {
-            val item = winterModel("arc_frost:santa/" + part.model)
+            val item = originModel("arc_frost:santa/" + part.model)
             val model = displays.spawnItem(at, item)
             handles[part] = model
             model.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED

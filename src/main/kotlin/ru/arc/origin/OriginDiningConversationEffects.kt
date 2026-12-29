@@ -57,6 +57,11 @@ internal class OriginDiningConversationEffects(
     override fun speak(ownerToken: UUID, actorId: Int, text: String, ttlMillis: Long) {
         val owned = owners.getOrPut(ownerToken, ::Owned)
         owned.speakers += actorId
+        val ticks = (ttlMillis / 50L).toInt().coerceIn(28, GESTURE_TICKS)
+        life.guests.play(actorId, DiningMotion.TELL, ownerToken, ticks)
+        owned.targets[actorId]?.let { listener ->
+            life.guests.play(listener, DiningMotion.LISTEN, ownerToken, ticks + 8)
+        }
         OriginNpcHolograms.showTemporaryBubble(actorId, listOf(text),
             ceil(ttlMillis / 50.0).toInt(), ownerToken.toString())
         info("ORIGIN_DINING phase=AMBIENT_DIALOGUE_LINE owner={} npc={} read_ms={}", ownerToken, actorId, ttlMillis)
@@ -65,6 +70,11 @@ internal class OriginDiningConversationEffects(
     override fun gesture(ownerToken: UUID, gesture: OriginDiningConversations.Gesture, actorIds: Set<Int>) {
         val owned = owners.getOrPut(ownerToken, ::Owned)
         if (gesture == OriginDiningConversations.Gesture.TOAST) {
+            actorIds.forEach { id ->
+                if (OriginDiningLayout.lifeConfig.guests[id]?.tankard == true) {
+                    life.guests.play(id, DiningMotion.TOAST, ownerToken, 36)
+                }
+            }
             val mug = life.conversationMug() ?: return
             actorIds.forEach { id -> diningActor(id)?.let { npc ->
                 owned.gestures.equip(npc, mug)
@@ -85,6 +95,7 @@ internal class OriginDiningConversationEffects(
     override fun cleanup(ownerToken: UUID) {
         val owned = owners[ownerToken] ?: return
         owned.tasks.close()
+        owned.targets.keys.forEach { life.guests.stop(it, ownerToken) }
         owned.speakers.forEach { OriginNpcHolograms.clearTemporaryBubble(it, ownerToken.toString()) }
         val failures = owned.gestures.cleanup() + owned.resources.cleanup()
         check(failures.isEmpty()) { "Dining conversation cleanup failed: ${failures.map { it.resource }}" }

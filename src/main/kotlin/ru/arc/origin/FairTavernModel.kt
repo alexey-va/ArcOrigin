@@ -244,6 +244,12 @@ internal object FairTavernModel {
     }
 
     /** Local to the head joint, leaving a gap over the eyes even with a helmet. */
+    /** The cap is authored about the native neck, 0.18 below the centre of a half-block head. */
+    fun seatedFoam(head: JobPart) = foam.map { part ->
+        part.copy(at = head.localPoint(part.at.x, part.at.y - .18, part.at.z),
+            yaw = head.yaw, pitch = head.pitch, basePitch = head.basePitch)
+    }
+
     val foam = PilloryModel(Location(null, .0, .0, .0)).apply {
         box("lather", Material.WHITE_WOOL, .0, .505, .0, .553, .124, .544)
         box("curl", Material.SNOW_BLOCK, -.091, .584, -.024, .274, .129, .331)

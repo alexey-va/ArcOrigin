@@ -2,6 +2,7 @@ package ru.arc.origin
 
 import org.bukkit.Material
 import org.bukkit.Sound
+import org.bukkit.inventory.ItemStack
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -9,10 +10,13 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-internal fun smithSequence(feet: JobPoint, bench: JobPoint, variant: Int): ArtisanSequence = when (variant) {
+@JvmOverloads
+internal fun smithSequence(
+    feet: JobPoint, bench: JobPoint, variant: Int, role: Artisan? = null,
+    resolve: (String) -> (() -> ItemStack)? = ::originNpcItem,
+): ArtisanSequence = when (variant) {
     0 -> OriginSmithSequence(feet, bench)
-    1 -> ForgeWork(feet, bench, blade = true)
-    2 -> ForgeWork(feet, bench, blade = false)
+    1, 2 -> ForgeWork(feet, bench, blade = variant == 1, hammer = SmithHammerItem.forSmith(role, resolve))
     else -> throw IllegalArgumentException("Unknown smith variant $variant")
 }
 
@@ -60,8 +64,10 @@ internal data class ForgeBlow(val start: Int, val peak: Int, val tick: Int, val 
 }
 
 /** The tool follows the work, including the two ticks while the metal yields under its face. */
-private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint, private val blade: Boolean) :
-    ArtisanSequence {
+private class ForgeWork(
+    private val feet: JobPoint, private val bench: JobPoint, private val blade: Boolean,
+    private val hammer: SmithHammerItem?,
+) : ArtisanSequence {
     override val duration = 200
     private val yaw = atan2(bench.x - feet.x, bench.z - feet.z)
     private val side = JobPoint(cos(yaw), .0, -sin(yaw))
@@ -223,6 +229,10 @@ private class ForgeWork(private val feet: JobPoint, private val bench: JobPoint,
     }
 
     private fun MutableList<JobPart>.tool(axis: SmithHammer, draw: Double, file: Boolean) {
+        if (!file && hammer != null) {
+            add(hammer.part(axis, draw))
+            return
+        }
         val end = -.085 + .73 * draw
         fun part(key: String, mat: Material, y: Double, z: Double, w: Double, h: Double, d: Double) {
             val depth = minOf(d, end - z + d / 2)

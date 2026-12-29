@@ -22,6 +22,12 @@ internal data class OriginDiningLifeConfig(
     val steamDurationTicks: Int = 200,
     val bartenderRestTicks: IntRange = 120..200,
     val barAnimationRange: Double = .0,
+    val guestRange: Double = .0,
+    val guestRest: IntRange = 160..320,
+    val gestureTicks: Int = 64,
+    val guestHip: Double = .62,
+    val fork: DiningProp = DiningProp("arc:npc/dinner_fork", .40f, 0f),
+    val guests: Map<Int, DiningGuestStyle> = emptyMap(),
     val polishActor: Int = -1,
     val polishRestTicks: IntRange = 220..340,
     val handSide: Double = 0.32,
@@ -69,6 +75,15 @@ internal data class OriginDiningLifeConfig(
                 steamDurationTicks = ticks("steam-duration-ticks", 200, 20, 600),
                 bartenderRestTicks = interval("bartender-rest", 120, 200),
                 barAnimationRange = real("bar-animation-range", .0, .0, 24.0),
+                guestRange = real("guest-animation-range", .0, .0, 24.0),
+                guestRest = interval("guest-rest", 160, 320),
+                gestureTicks = ticks("guest-gesture-ticks", 64, 32, 120),
+                guestHip = real("guest-hip-height", .62, .48, .82),
+                fork = prop("life.guest-fork", defaults.fork),
+                guests = source.stringList("scene.guest-ids").mapNotNull { key ->
+                    val id = key.toIntOrNull() ?: return@mapNotNull null
+                    DiningGuestStyle.load(source, "scene.guests.$id")?.let { id to it }
+                }.toMap(),
                 polishActor = source.integer("life.polish-actor", -1),
                 polishRestTicks = interval("polish-rest", 220, 340),
                 handSide = real("hand-side", 0.32, -1.0, 1.0),

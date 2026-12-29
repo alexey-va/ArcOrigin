@@ -1,4 +1,4 @@
-# ARC owns the interactive meals in both Origin restaurants.
+# ArcOrigin owns the guests and table service in both venues.
 
 waiter-game:
   # With job-desks, the normal click at Mateo goes through the shared contract/shift menu.
@@ -216,8 +216,14 @@ waiter-game:
     dispute-loud_toast-bring_water: "Гость остыл · успокой второго"
     dispute-loud_toast-reassure: "Гости помирились"
 
-# Small, bounded choreography. ARC owns these props; no Denizen tasks.
 life:
+  # Zero keeps the original Citizens appearance. No guest or inventory is replaced.
+  guest-animation-range: 15.0
+  guest-rest-min-ticks: 160
+  guest-rest-max-ticks: 320
+  guest-gesture-ticks: 64
+  guest-hip-height: 0.62
+  guest-fork: {item: "arc:npc/dinner_fork", scale: 0.40}
   # The two bartenders use their existing Citizens interactions and the dining lease.
   bar-animation-range: 15.0
   polish-actor: 405
@@ -276,7 +282,7 @@ conversation:
   venue-cooldown-millis: 3000
   execution-timeout-millis: 120000
 
-# Run /arc reload after editing this file; no server restart is required.
+# ArcOrigin reloads these settings with the dining module.
 
 placement:
   # Every dish starts exactly at the center of the block directly in front of
@@ -497,8 +503,8 @@ dynamic-seats:
       offset-z: 0.0
       require-table: true
 
-# Все координаты двух ресторанных сцен находятся здесь и перечитываются через
-# /arc reload. Формат точки: x,y,z,yaw. Формат блока: x,y,z.
+# Все координаты двух ресторанных сцен находятся здесь и перечитываются при
+# перезагрузке ArcOrigin. Формат точки: x,y,z,yaw. Формат блока: x,y,z.
 scene:
   ambient-cycle-min-seconds: 18
   ambient-cycle-max-seconds: 30
@@ -560,17 +566,68 @@ scene:
     order-label: "-5.5,72.35,37.5,0"
   guest-ids: ["407", "408", "416", "417", "418", "419", "420", "433", "434", "435", "436"]
   guests:
-    407: {seat: "-10.5,70.0,45.5,-90"}
-    408: {seat: "-6.5,70.0,45.5,90"}
-    416: {seat: "-16.5,70.0,40.5,-90"}
-    417: {seat: "-14.5,70.0,40.5,90"}
-    418: {seat: "-16.5,70.0,47.5,-90"}
-    419: {seat: "-2.5,70.0,47.5,180"}
-    420: {seat: "-2.5,70.0,45.5,0"}
-    433: {seat: "-56.5,72.0,46.5,-90"}
-    434: {seat: "-54.5,72.0,44.5,0"}
-    435: {seat: "-45.5,72.0,50.5,90"}
-    436: {seat: "-47.5,72.0,48.5,0"}
+    407: # Эмиль
+      seat: "-10.5,70.0,45.5,-90"
+      uuid: "332b2740-1a37-40be-b6a0-43bea5a00974"
+      coat: CYAN_TERRACOTTA
+      trim: YELLOW_TERRACOTTA
+      tankard: true
+      headwear: {item: "fantasy_npc:fisherman_hat", scale: 1.58, up: 0.087, forward: 0}
+    408: # Диего
+      seat: "-6.5,70.0,45.5,90"
+      uuid: "35c86ad7-5588-4733-86e2-1a0397540382"
+      coat: RED_NETHER_BRICKS
+      trim: ORANGE_TERRACOTTA
+      tankard: true
+    416: # Альберт
+      seat: "-16.5,70.0,40.5,-90"
+      uuid: "22683fdc-62a6-4ad8-8f26-eb1776b38113"
+      coat: BROWN_WOOL
+      trim: CUT_COPPER
+      headwear: {item: "fantasy_npc:mechanic_glasses", scale: 2.02, up: 0.012, forward: 0.048}
+    417: # Жасмин
+      seat: "-14.5,70.0,40.5,90"
+      uuid: "9cc02bf4-2240-4c8d-8e79-07e640c1888f"
+      coat: WARPED_PLANKS
+      trim: SMOOTH_SANDSTONE
+      tankard: true
+    418: # Павел
+      seat: "-16.5,70.0,47.5,-90"
+      uuid: "93e454a3-008b-42fc-95e8-548294af6d65"
+      coat: BLUE_TERRACOTTA
+      trim: LIGHT_BLUE_TERRACOTTA
+    419: # Элла
+      seat: "-2.5,70.0,47.5,180"
+      uuid: "e08ba51a-5d18-49f0-8e1c-0abf4ecd37a0"
+      coat: RED_TERRACOTTA
+      trim: PINK_TERRACOTTA
+    420: # Нильс
+      seat: "-2.5,70.0,45.5,0"
+      uuid: "73bc60ec-c266-433a-927c-0bd837f5bd2a"
+      coat: GREEN_TERRACOTTA
+      trim: YELLOW_TERRACOTTA
+      tankard: true
+    433: # Лев
+      seat: "-56.5,72.0,46.5,-90"
+      uuid: "a3c95bbe-6796-414a-ae37-31797b3af918"
+      coat: BLUE_WOOL
+      trim: HONEYCOMB_BLOCK
+    434: # Инга
+      seat: "-54.5,72.0,44.5,0"
+      uuid: "d1d4511e-807f-4f7f-9b2a-7938b6ad6030"
+      coat: PURPLE_TERRACOTTA
+      trim: PINK_TERRACOTTA
+    435: # Тимур
+      seat: "-45.5,72.0,50.5,90"
+      uuid: "d8a9b2a8-4df0-4efa-ad7e-b80b37c2acaf"
+      coat: GREEN_WOOL
+      trim: STRIPPED_BIRCH_WOOD
+      headwear: {item: "fantasy_npc:wheat_farmer_hat", scale: 1.35, up: 0.122, forward: 0}
+    436: # Эльза
+      seat: "-47.5,72.0,48.5,0"
+      uuid: "f260f473-9b84-40b9-9260-01870bdf1063"
+      coat: RED_NETHER_BRICKS
+      trim: SMOOTH_SANDSTONE
   waiters:
     410: {home: "2.5,70.0,54.5,90"}
     431: {home: "-51.5,72.0,56.5,63.434948"}

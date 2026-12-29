@@ -15,7 +15,13 @@ internal fun diningCitizensReady(): Boolean =
 
 internal fun diningRegistry(): NPCRegistry? = if (diningCitizensReady()) CitizensAPI.getNPCRegistry() else null
 
-internal fun diningActor(id: Int): NPC? = diningRegistry()?.getById(id)?.takeIf {
+/** Number reuse must not make a different Citizens actor sit, eat, turn or join a dispute. */
+internal fun NPCRegistry.diningNpc(id: Int): NPC? = getById(id)?.takeIf { actor ->
+    val style = OriginDiningLayout.lifeConfig.guests[id]
+    style == null || actor.uniqueId == style.uuid
+}
+
+internal fun diningActor(id: Int): NPC? = diningRegistry()?.diningNpc(id)?.takeIf {
     it.isSpawned && it.entity.world.name == OriginDiningLayout.WORLD
 }
 

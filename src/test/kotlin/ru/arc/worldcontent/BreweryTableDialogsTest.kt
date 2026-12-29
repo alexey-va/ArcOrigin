@@ -7,41 +7,26 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
-import org.bukkit.Location
-import org.bukkit.World
 import org.bukkit.entity.Player
+import ru.arc.origin.OriginDiningModule
 import ru.arc.paper.menu.PaperDialogClickContext
 
 class BreweryTableDialogsTest : FreeSpec({
     val player = mockk<Player>(relaxed = true)
     val context = mockk<PaperDialogClickContext>()
-    val location = mockk<Location>(relaxed = true)
-    val world = mockk<World>(relaxed = true)
-    var x = BreweryTableDialogs.BREWERY_X
-    var y = BreweryTableDialogs.BREWERY_Y
-    var z = BreweryTableDialogs.BREWERY_Z
 
     beforeEach {
-        x = BreweryTableDialogs.BREWERY_X
-        y = BreweryTableDialogs.BREWERY_Y
-        z = BreweryTableDialogs.BREWERY_Z
-        clearMocks(player, context, location, world)
-        every { player.isOnline } returns true
-        every { player.location } returns location
-        every { location.world } returns world
-        every { world.name } returns BreweryTableDialogs.ORIGIN_WORLD
-        every { location.x } answers { x }
-        every { location.y } answers { y }
-        every { location.z } answers { z }
-        every { player.performCommand(any()) } returns true
+        clearMocks(player, context)
         every { context.player } returns player
     }
 
     "food screen is native, priced, and has no close button" {
-        val screen = BreweryTableDialogs.orderScreen(player, BreweryTableDialogs.Menu.FOOD)
+        val screen = BreweryTableDialogs.orderScreen(BreweryTableDialogs.Menu.FOOD)
         val body = screen.body.joinToString("\n") { PlainTextComponentSerializer.plainText().serialize(it.text) }
         screen.id shouldBe "dining.food.order"
         body shouldContain "блюдо"
@@ -53,7 +38,7 @@ class BreweryTableDialogsTest : FreeSpec({
     }
 
     "campfire screen offers three drinks" {
-        val screen = BreweryTableDialogs.orderScreen(player, BreweryTableDialogs.Menu.DRINKS)
+        val screen = BreweryTableDialogs.orderScreen(BreweryTableDialogs.Menu.DRINKS)
         screen.id shouldBe "dining.drinks.order"
         screen.buttons.map { it.id.value } shouldContainExactly
             listOf("drinks_herbal_tea", "drinks_berry_kvass", "drinks_spiced_mead")
@@ -62,16 +47,13 @@ class BreweryTableDialogsTest : FreeSpec({
     }
 
     "restaurant includes meals and one drink" {
-        x = BreweryTableDialogs.RESTAURANT_X
-        y = BreweryTableDialogs.RESTAURANT_Y
-        z = BreweryTableDialogs.RESTAURANT_Z
-        val screen = BreweryTableDialogs.orderScreen(player, BreweryTableDialogs.Menu.RESTAURANT)
+        val screen = BreweryTableDialogs.orderScreen(BreweryTableDialogs.Menu.RESTAURANT)
         screen.buttons.map { it.id.value } shouldContainExactly
             listOf("restaurant_egg", "restaurant_fish", "restaurant_steak", "restaurant_herbal_tea")
     }
 
     "courtyard combines all fixed food and drink choices" {
-        val screen = BreweryTableDialogs.orderScreen(player, BreweryTableDialogs.Menu.COURTYARD)
+        val screen = BreweryTableDialogs.orderScreen(BreweryTableDialogs.Menu.COURTYARD)
         screen.id shouldBe "dining.courtyard.order"
         screen.buttons.map { it.id.value } shouldContainExactly
             listOf(
@@ -84,13 +66,29 @@ class BreweryTableDialogsTest : FreeSpec({
             )
     }
 
-    "callbacks use fixed commands and recheck the venue" {
-        BreweryTableDialogs.orderScreen(player, BreweryTableDialogs.Menu.FOOD).buttons.forEach { it.onClick.handle(context) }
-        verify(exactly = 1) { player.performCommand("rcbreweryorder egg") }
-        verify(exactly = 1) { player.performCommand("rcbreweryorder fish") }
-        verify(exactly = 1) { player.performCommand("rcbreweryorder steak") }
-        x = BreweryTableDialogs.BREWERY_X + BreweryTableDialogs.BREWERY_RADIUS + 0.01
-        BreweryTableDialogs.orderScreen(player, BreweryTableDialogs.Menu.FOOD).buttons.first().onClick.handle(context)
-        verify(exactly = 3) { player.performCommand(any()) }
+    "each callback rechecks the seat and submits one native order only while authorized" {
+        mockkObject(OriginDiningModule)
+        try {
+            val menu = BreweryTableDialogs.Menu.FOOD
+            val buttons = BreweryTableDialogs.orderScreen(menu).buttons
+            every { OriginDiningModule.canOpen(player, menu) } returnsMany listOf(true, true, true, false)
+            every { OriginDiningModule.order(player, menu, any()) } returns Unit
+            buttons.forEach { it.onClick.handle(context) }
+            buttons.first().onClick.handle(context)
+            verify(exactly = 4) { OriginDiningModule.canOpen(player, menu) }
+            BreweryTableDialogs.food.forEach { dish ->
+                verify(exactly = 1) { OriginDiningModule.order(player, menu, dish) }
+            }
+        } finally {
+            unmockkObject(OriginDiningModule)
+        }
+    }
+
+    "a stale dialog on a stopped service cannot dispatch a player command" {
+        BreweryTableDialogs.Menu.entries.forEach { menu ->
+            OriginDiningModule.canOpen(player, menu) shouldBe false
+            BreweryTableDialogs.orderScreen(menu).buttons.first().onClick.handle(context)
+        }
+        verify(exactly = 0) { player.performCommand(any()) }
     }
 })

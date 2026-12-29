@@ -26,7 +26,7 @@ class OriginPlazaDecorTest : FreeSpec({
     "native festive models select their exact resource path on plain paper" {
         MockBukkitTestRuntime.open().use {
             for (name in listOf("path_lantern", "wreath", "candy_cane", "stocking_pair", "bells")) {
-                val stack = winterModel("arc_frost:$name")
+                val stack = originModel("arc_frost:$name")
                 stack.type shouldBe Material.PAPER
                 stack.itemMeta.itemModel.toString() shouldBe "arc_frost:$name"
             }

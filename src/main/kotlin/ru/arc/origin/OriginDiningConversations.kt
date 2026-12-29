@@ -292,7 +292,7 @@ internal class OriginDiningConversations(
             normalized.contains("выпьем") ||
             normalized.contains("выпить") ||
             normalized.contains("выпью") ||
-            normalized.contains("круж") ||
+            normalized.contains("кружк") || normalized.contains("кружек") ||
             normalized.contains("здоров") ||
             normalized.contains("за встреч")
         ) Gesture.TOAST else Gesture.NOD
