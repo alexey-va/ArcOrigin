@@ -41,6 +41,7 @@ internal data class OriginPlazaProp(
     val scaleY: Float = scale,
     val dailyGift: Boolean = false,
     val viewRangeBlocks: Float? = null,
+    val giftTree: OriginGiftTree? = if (dailyGift) OriginGiftTree.SANTA else null,
 ) {
     // The sign sits just outside the front of the repair model. Text and FIXED items
     // have opposite forward axes. TextDisplay positions the bottom of its two rows.
@@ -84,11 +85,21 @@ internal data class OriginPlazaProp(
                 number("scale-x")?.takeIf { !repair && it in 0.05..12.0 }?.toFloat() ?: return null
             val scaleY = if ("scale-y" !in row) scale else
                 number("scale-y")?.takeIf { !repair && it in 0.05..12.0 }?.toFloat() ?: return null
+            val gift = !repair && item == "arc_frost:presents"
+            val stage = gift && row["daily-gift"] == true
+            val tree = when {
+                stage -> OriginGiftTree.SANTA
+                gift && "gift-tree" in row -> OriginGiftTree.entries.find {
+                    it != OriginGiftTree.SANTA && it.id == row["gift-tree"]
+                } ?: return null
+                else -> null
+            }
             return OriginPlazaProp(
                 item, number("x") ?: return null, number("y") ?: return null, number("z") ?: return null,
                 number("yaw")?.takeIf { it in -360.0..360.0 }?.toFloat() ?: return null, scale, scaleX, repair, scaleY,
-                !repair && item == "arc_frost:presents" && row["daily-gift"] == true,
+                stage,
                 if (repair) null else number("view-range")?.takeIf { it in 1.0..64.0 }?.toFloat(),
+                tree,
             )
         }
     }
@@ -160,11 +171,11 @@ internal class OriginPlazaDecor {
                 val bounds = if (prop.repair) null else PLAZA_BOUNDS[prop.item]
                 val lift = if (bounds == null) 0f else bounds.below * prop.scaleY + 0.125f
                 val at = Location(world, prop.x, prop.y - lift, prop.z)
-                displays.spawnItem(at, stack).also(handles::add).apply {
+                val model = displays.spawnItem(at, stack).also(handles::add).apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                     brightness = when {
                         prop.item == "arc_frost:ded_moroz" -> null
-                        prop.item == "arc_frost:path_lantern" || (santa != null && prop.dailyGift) -> Display.Brightness(14, 15)
+                        prop.item == "arc_frost:path_lantern" || (santa != null && prop.giftTree != null) -> Display.Brightness(14, 15)
                         else -> Display.Brightness(11, 15)
                     }
                     viewRange = (prop.viewRangeBlocks ?: if (fir) 36f else 64f) / 64f
@@ -176,6 +187,7 @@ internal class OriginPlazaDecor {
                     transformation = Transformation(Vector3f(0f, lift, 0f), Quaternionf().rotateY(-Math.toRadians(prop.yaw.toDouble()).toFloat()),
                         Vector3f(prop.scaleX, prop.scaleY, prop.scale), Quaternionf())
                 }
+                if (prop.giftTree != null) santa?.bindParcel(prop, model, at, stack)
                 if (prop.repair) {
                     val sign = Component.text(OriginPortalId.SURVIVAL.defaultLabel, NamedTextColor.WHITE)
                         .appendNewline().append(Component.text("Идёт ремонт", NamedTextColor.GOLD, TextDecoration.BOLD))

@@ -116,7 +116,7 @@ internal fun scribeActorFrame(
             cloth("placket", stripe, .0, .341, .144, .078, .502, .025)
             for (i in 0..2) cloth("button-$i", gold, .0, .223 + i * .134, .160, .041, .041, .017)
             cloth("collar", coat, .0, .614, .142, .135, .134, .037)
-        } else if (artisan == Artisan.CHRIS || artisan == Artisan.MATEO || artisan == Artisan.ARTHUR) {
+        } else if (artisan == Artisan.CHRIS || artisan == Artisan.MATEO || artisan == Artisan.ARTHUR || artisan == Artisan.GUIDE) {
             // Layer the shirt over a single waistcoat so the two sides meet below the buttons.
             cloth("vest", artisan.apron, .0, .351, .135, .490, .484, .033)
             cloth("shirtfront", white, .0, .440, .143, .142, .406, .040)

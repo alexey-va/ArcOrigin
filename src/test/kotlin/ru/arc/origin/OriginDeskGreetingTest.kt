@@ -29,11 +29,11 @@ import kotlin.math.sin
 class OriginDeskGreetingTest {
     private val feet = JobPoint(42.5, 72.0, -37.5)
     private val desks = mapOf(350 to Material.WRITABLE_BOOK, 367 to Material.WRITABLE_BOOK,
-        390 to Material.COMPASS, 439 to null)
+        390 to Material.COMPASS, 439 to null, 447 to null)
 
     @Test
     fun `a recognisable two beat wave keeps the skin, off duty tools, feet and part identities`() {
-        assertEquals(desks.keys, Artisan.entries.filter { it.contractDesk }.map { it.id }.toSet())
+        assertEquals(desks.keys, Artisan.entries.filter { it.greetsVisitors }.map { it.id }.toSet())
         val skin: () -> ItemStack = { error("the pose must not resolve the profile") }
         val stances = mutableSetOf<JobPoint?>()
         for ((id, item) in desks) for (yaw in listOf(.0, 60.9, -90.0, 88.28, -179.7)) {
@@ -148,6 +148,54 @@ class OriginDeskGreetingTest {
         assertTrue(wave.playing)
         advance(available = false)
         assertFalse(wave.playing)
+    }
+
+    @Test
+    fun `the plaza guide greets once on approach and resumes following the real Citizens pose`() {
+        val guide = Artisan.GUIDE
+        assertEquals(447, guide.id)
+        assertEquals("fb8f3d0e-2e02-420f-bcff-4ea6696a8dcb", OriginScribeCast.identities[447].toString())
+        assertTrue(guide.id in OriginScribeCast.greetingOnly)
+        val world = mockk<World>()
+        val actor = mockk<LivingEntity>()
+        val viewer = mockk<Player>()
+        val at = Location(world, 9.5, 70.0, -4.5, 61f, 0f)
+        var distance = 10.0
+        every { actor.world } returns world
+        every { actor.location } answers { at.clone() }
+        every { actor.equipment } returns null
+        every { actor.isTrackedBy(viewer) } returns true
+        every { viewer.world } returns world
+        every { viewer.isOnline } returns true
+        every { viewer.isDead } returns false
+        every { viewer.gameMode } returns GameMode.SURVIVAL
+        every { viewer.hasLineOfSight(actor) } returns true
+        every { viewer.location } answers { at.clone().add(at.direction.multiply(distance)) }
+        every { viewer.eyeLocation } answers { viewer.location.add(.0, 1.62, .0) }
+        mockkObject(OriginAmbientScenesModule)
+        try {
+            every { OriginAmbientScenesModule.busy(guide.id) } returns false
+            val motion = OriginScribeFollow(guide.id)
+            fun step(scan: Boolean) = motion.sample(actor, scan, false, setOf(viewer))
+            val idle = checkNotNull(step(false))
+            assertNull(step(true))
+            distance = 6.0
+            val wave = List(GREETING_TICKS / 2) { checkNotNull(step(it % 4 == 0)) }
+            assertTrue(wave.all { it.feet == idle.feet })
+            assertTrue(wave.any { it.right!!.y > at.y + 1.68 })
+            assertEquals(idle, wave.last())
+            repeat(140) { assertNull(step(it % 4 == 0)) }
+            distance = 9.0
+            assertNull(step(true))
+            distance = 4.0
+            assertNotNull(step(true))
+            assertTrue(motion.waving)
+            motion.pause()
+            assertFalse(motion.waving)
+            assertEquals(idle, step(false))
+        } finally {
+            unmockkObject(OriginAmbientScenesModule)
+        }
     }
 
     @Test

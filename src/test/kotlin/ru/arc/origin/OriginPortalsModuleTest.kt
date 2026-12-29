@@ -353,6 +353,59 @@ class OriginPortalsModuleTest : FreeSpec({
         }
     }
 
+    "a level walk reaches Survival before the obsidian wall and the left repair gate never dispatches" {
+        val directory = Files.createTempDirectory("arc-origin-plaza-entrances")
+        val player = mockk<Player>(relaxed = true)
+        every { player.uniqueId } returns UUID.randomUUID()
+        try {
+            val file = Files.createDirectories(directory.resolve("modules")).resolve("origin-spawn.yml")
+            Files.writeString(file, """
+                origin-portals:
+                  anchors:
+                    vanilla:
+                      x: 13.56265542862556
+                      y: 73.99180809447066
+                      z: 0.497842645211571
+                      yaw: -90.74990844726562
+                      entry: {width: 4, height: 8, depth: 0.65}
+                      hologram: {text: Выживание}
+                    survival:
+                      enabled: false
+                      x: 9.322704024344606
+                      y: 73.99180809447066
+                      z: -8.559783489785879
+                      yaw: -133.04971313476562
+                      entry: {width: 4, height: 7, depth: 0.65}
+                plaza-decor:
+                  new-biomes-repair:
+                    {enabled: true, item: 'arc_works:repair_gate', x: 8.5, y: 71.5, z: -7.5, yaw: -135, scale: 3}
+            """.trimIndent())
+            val config = OriginPortalsConfig.load(directory, mergeDefaults = false)
+            val world = mockk<World>()
+            everyWorldName(world, GUILD_WORLD)
+            every { player.hasPermission("arc.origin.portals.bypass") } returns false
+            val gate = config.plazaProps.single { it.repair }
+            val sign = gate.signLocation(world)
+            (sign.x < gate.x && sign.z > gate.z).shouldBeTrue()
+            sign.yaw shouldBe 45f
+            val left = config.anchors.single { it.id == OriginPortalId.SURVIVAL }
+            val center = config.anchors.single { it.id == OriginPortalId.VANILLA }
+            val before = Location(world, 12.5, 70.0, 0.5)
+            val entry = Location(world, 13.1, 70.0, 0.5)
+            center.contains(before).shouldBeFalse()
+            center.contains(entry).shouldBeTrue()
+            center.contains(Location(world, 13.1, 70.0, -2.0)).shouldBeFalse()
+            OriginPortalsModule.handleMove(PlayerMoveEvent(player, before, left.center(world)), config)
+            verify(exactly = 0) { player.performCommand(any()) }
+            OriginPortalsModule.handleMove(PlayerMoveEvent(player, before, entry), config)
+            OriginPortalsModule.handleMove(PlayerMoveEvent(player, entry, Location(world, 13.6, 70.0, 0.5)), config)
+            verify(exactly = 1) { player.performCommand("arc rtp vanilla --only-if-first") }
+        } finally {
+            OriginPortalsModule.onQuit(PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED))
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     "walking into a portal reports its name before dispatch and stays quiet until reentry" {
         val directory = Files.createTempDirectory("arc-origin-portals-entry-message")
         val player = mockk<Player>()

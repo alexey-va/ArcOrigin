@@ -11,6 +11,7 @@ import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Location
 import org.bukkit.entity.Player
 import org.joml.Vector3f
 import ru.arc.config.ConfigManager
@@ -190,6 +191,8 @@ class OriginSantaSceneTest : FreeSpec({
         val done = santaGiftLabel(true)
         plain.serialize(ready) shouldBe "Подарок Санты\nПКМ · Забрать"
         plain.serialize(done) shouldBe "Подарок получен\nЗавтра в 00:00 МСК"
+        plain.serialize(santaGiftLabel(false, compact = true)) shouldBe "ПКМ · Забрать подарок"
+        plain.serialize(santaGiftLabel(true, compact = true)) shouldBe "Подарок получен"
         val icon = ready.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>().single()
         icon.key() shouldBe "arc.ui.control.rmb"
         icon.fallback() shouldBe "ПКМ"
@@ -200,6 +203,59 @@ class OriginSantaSceneTest : FreeSpec({
         glyph.decoration(TextDecoration.BOLD) shouldBe TextDecoration.State.FALSE
         glyph.decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
         done.iterable(ComponentIteratorType.DEPTH_FIRST).none { it is TranslatableComponent } shouldBe true
+    }
+
+    "ten piles give seven nearby prompts and one persisted claim at each of six firs" {
+        val folder = Files.createTempDirectory("tree-gift-settings")
+        try {
+            val file = Files.createDirectories(folder.resolve("modules")).resolve("origin-spawn.yml")
+            val config = """
+                plaza-decor:
+                  new-year:
+                    enabled: true
+                    santa: {enabled: true}
+                    props:
+                      - {item: 'arc_frost:presents', x: -3.01, y: 70.3, z: 9.39, yaw: -34, scale: 0.6, gift-tree: plaza}
+                      - {item: 'arc_frost:presents', x: -4.08, y: 70.3, z: 8.41, yaw: -10, scale: 0.6, gift-tree: plaza}
+                      - {item: 'arc_frost:presents', x: -3.01, y: 70.3, z: -8.39, yaw: -146, scale: 0.6, gift-tree: plaza}
+                      - {item: 'arc_frost:presents', x: -4.08, y: 70.3, z: -7.41, yaw: -170, scale: 0.6, gift-tree: plaza}
+                      - {item: 'arc_frost:ded_moroz', x: -25.1, y: 67.53125, z: 8.74, yaw: 60, scale: 1.0625}
+                      - {item: 'arc_frost:presents', x: -24.6, y: 67.4, z: -8.86, yaw: -90, scale: 0.8, gift-tree: stage-north}
+                      - {item: 'arc_frost:presents', x: -24.6, y: 67.4, z: 10.86, yaw: 90, scale: 0.8, daily-gift: true}
+                      - {item: 'arc_frost:presents', x: -39.5, y: 71.35, z: -4.15, yaw: -90, scale: 0.7, gift-tree: auction-north}
+                      - {item: 'arc_frost:presents', x: -39.5, y: 71.35, z: 5.15, yaw: -90, scale: 0.7, gift-tree: auction-south}
+                      - {item: 'arc_frost:presents', x: -11.0075, y: 70.39, z: 36, yaw: -28, scale: 0.78, gift-tree: brewery}
+                      - {item: 'arc_frost:presents', x: -12.85, y: 70.4, z: 38.2855, yaw: 16, scale: 0.8, gift-tree: brewery}
+            """.trimIndent()
+            Files.writeString(file, config)
+            repeat(3) { pass ->
+                ConfigManager.clear()
+                val settings = checkNotNull(OriginPortalsConfig.load(folder, mergeDefaults = false).santa)
+                val stops = OriginSantaStop.from(settings)
+                stops.size shouldBe 7
+                stops.map { it.tree }.toSet() shouldBe OriginGiftTree.entries.toSet()
+                stops.sumOf { it.parcels.size } shouldBe 10
+                stops.flatMap { it.controls.keys }.distinct().size shouldBe 30
+                stops.closestGift(Location(null, .5, 71.62, .5)) shouldBe null
+                for (stop in stops) {
+                    for (parcel in stop.parcels) {
+                        val label = parcel.label(null)
+                        stops.closestGift(label) shouldBe stop
+                        val eye = JobPoint(label.x, label.y + 1.6, label.z)
+                        val direction = JobPoint(.0, -1.0, .0)
+                        stop.hit(eye, direction, settings.reach)?.first shouldBe parcel
+                        stop.hit(eye, direction, 1.0) shouldBe null
+                    }
+                }
+                val plaza = stops.filter { it.tree == OriginGiftTree.PLAZA }
+                plaza.map { it.parcels.size } shouldBe listOf(2, 2)
+                stops.single { it.tree == OriginGiftTree.BREWERY }.parcels.size shouldBe 2
+                if (pass < 2) ConfigManager.ofModule(folder, "origin-spawn.yml").saveStrict()
+            }
+        } finally {
+            ConfigManager.clear()
+            folder.toFile().deleteRecursively()
+        }
     }
 
     "the stage survives a server save, rejects ambiguous gifts and leaves ordinary props alone" {

@@ -81,7 +81,7 @@ internal class OriginScribeCast(
         const val RANGE = 24.0
         // Hysteresis keeps a player at the edge from toggling the entire figure with each step.
         const val EXIT_RANGE = 28.0
-        val greetingOnly = Artisan.entries.filter { it.contractDesk && it != Artisan.MATEO }.map { it.id }.toSet()
+        val greetingOnly = Artisan.entries.filter { it.greetsVisitors && it != Artisan.MATEO }.map { it.id }.toSet()
         val identities = buildMap {
             put(399, UUID.fromString("62049fcc-626d-4551-83c4-e81d824f5822"))
             put(OriginMaster.IRIS.npcId, OriginMaster.IRIS.uuid)

@@ -129,7 +129,7 @@ class OriginScribeActorTest {
     fun `two jobs and idle share the same body and hitbox until both observers leave`() = villager(true)
 
     @Test
-    fun `contract bodies keep native tracking, names and the original click through shutdown`() {
+    fun `the guide and contract bodies keep native tracking, names and the original click through shutdown`() {
         val previous = PacketEvents.getAPI()
         try {
             PacketEvents.setAPI(mockk<PacketEventsAPI<Any>>(relaxed = true))
@@ -137,7 +137,7 @@ class OriginScribeActorTest {
             every { anyConstructed<OriginScribeTracking>().set(any(), any(), any()) } returns true
             every { anyConstructed<OriginScribeTracking>().admitted(any()) } returns true
             every { anyConstructed<OriginScribeTracking>().selected(any()) } returns true
-            for (role in Artisan.entries.filter { it.contractDesk }) villager(true, role)
+            for (role in Artisan.entries.filter { it.greetsVisitors }) villager(true, role)
         } finally {
             unmockkConstructor(OriginScribeTracking::class)
             PacketEvents.setAPI(previous)
@@ -160,7 +160,7 @@ class OriginScribeActorTest {
             val plugin = paper.loadSimplePlugin(ControlledArcOriginPlugin::class.java)
             val holograms = mockk<ArcOriginNpcHolograms>(relaxed = true)
             paper.server.servicesManager.register(ArcOriginNpcHolograms::class.java, holograms, plugin, ServicePriority.Normal)
-            if (role.contractDesk) {
+            if (role.greetsVisitors) {
                 paper.createSimplePlugin("packetevents")
                 paper.server.servicesManager.register(ArcVisualPacketBudget::class.java, mockk(relaxed = true),
                     plugin, ServicePriority.Normal)
@@ -268,7 +268,7 @@ class OriginScribeActorTest {
                             verify(exactly = 0) { npc.getTraitNullable(CommandTrait::class.java) }
                             return@scene
                         }
-                        if (role.contractDesk) {
+                        if (role.greetsVisitors) {
                             var sneaking = false
                             var tracked = true
                             every { source.isTrackedBy(nearby) } answers { tracked }

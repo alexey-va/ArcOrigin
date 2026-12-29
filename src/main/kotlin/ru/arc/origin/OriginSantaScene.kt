@@ -15,10 +15,12 @@ import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.logging.ArcLogging.warn
+import ru.arc.origin.OriginSantaGift.Status
 import ru.arc.paper.display.PacketDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
@@ -71,7 +73,9 @@ internal class OriginSantaMotion {
 internal fun canGreetPublicly(player: Player) =
     !player.isInvisible && !player.isSleeping && player.getMetadata("vanished").none { it.asBoolean() }
 
-internal fun santaGiftLabel(claimed: Boolean): Component {
+internal fun santaGiftLabel(claimed: Boolean, compact: Boolean = false): Component {
+    if (compact) return if (claimed) Component.text("Подарок получен", NamedTextColor.AQUA)
+        else originRightClick.append(Component.text(" · Забрать подарок", TextColor.color(0xFFDA85)))
     val title = if (claimed) "Подарок получен" else "Подарок Санты"
     val hint = if (claimed) Component.text("Завтра в 00:00 МСК") else {
         originRightClick.append(Component.text(" · Забрать"))
@@ -80,7 +84,7 @@ internal fun santaGiftLabel(claimed: Boolean): Component {
         .appendNewline().append(hint.color(TextColor.color(0xEFFCFA))).build()
 }
 
-/** One box at the foot of the stage. Its projections and claim status belong to a single viewer. */
+/** One personal prompt for the closest pile. Only the stage tree drives Santa's gesture. */
 internal class OriginSantaScene(
     private val world: World,
     private val settings: OriginSantaSettings,
@@ -88,13 +92,15 @@ internal class OriginSantaScene(
 ) : AutoCloseable {
     private val actor = settings.actor
     private val at = Location(world, actor.x, actor.y, actor.z)
-    private val parcels = OriginSantaParcels(settings.presents)
-    private val labelAt = parcels.label(world)
+    private class Visit(val stop: OriginSantaStop, var day: Long, val status: Status, var feedbackAfter: Long = 0)
+    private class ParcelModels(val plain: PacketItemDisplay, val outlined: PacketItemDisplay)
+
+    private val stops = OriginSantaStop.from(settings)
+    private val labels = mutableMapOf<OriginSantaStop, Map<Status, PacketTextDisplay>>()
+    private val models = mutableMapOf<OriginPlazaProp, ParcelModels>()
+    private val visits = mutableMapOf<UUID, Visit>()
     private val handles = mutableMapOf<SantaPart, PacketItemDisplay>()
-    private val labels = mutableMapOf<Boolean, PacketTextDisplay>()
-    private val viewers = mutableMapOf<UUID, Boolean>()
     private val approaching = mutableSetOf<UUID>()
-    private val projected = mutableSetOf<UUID>()
     private val motion = OriginSantaMotion()
     private val returns = OriginSantaReturn(world, actor, displays) { player, point ->
         OriginPortalsModule.respond(this, player, point)
@@ -105,7 +111,7 @@ internal class OriginSantaScene(
     private var day = OriginSantaGift.today()
     private var failed = false
     private val active get() = !failed && inputs != null
-    val size get() = handles.size + labels.size
+    val size get() = handles.size + models.size + labels.values.sumOf { it.size }
 
     fun open() {
         for (part in SantaPart.entries) {
@@ -120,22 +126,41 @@ internal class OriginSantaScene(
             model.interpolationDelay = -1
             model.transformation = lastPose.transform(part, actor)
         }
-        for (claimed in listOf(false, true)) {
-            val label = displays.spawnText(labelAt, santaGiftLabel(claimed))
-            labels[claimed] = label
-            label.isVisibleByDefault = false
-            label.billboard = Display.Billboard.CENTER
-            label.brightness = ORIGIN_TEXT_LIGHT
-            label.lineWidth = 240
-            label.isShadowed = true
-            label.backgroundColor = Color.fromARGB(164, 12, 24, 25)
-            label.pauseWhenNotObserved = false
-            label.viewRange = .35f
-            // Lift only the lettering above the fir's lowest gold string. Keep the hit box and sparkle on the bow.
-            label.transformation = Transformation(Vector3f(0f, .29f, 0f), Quaternionf(), Vector3f(.98f), Quaternionf())
+        for (stop in stops) {
+            val labelAt = stop.parcels.first().label(world)
+            val variants = mutableMapOf<Status, PacketTextDisplay>()
+            labels[stop] = variants
+            for (status in listOf(Status.READY, Status.CLAIMED)) {
+                val label = displays.spawnText(labelAt, santaGiftLabel(status == Status.CLAIMED, stop.tree != OriginGiftTree.SANTA))
+                variants[status] = label
+                label.isVisibleByDefault = false
+                label.billboard = Display.Billboard.CENTER
+                label.brightness = ORIGIN_TEXT_LIGHT
+                label.lineWidth = 240
+                label.isShadowed = true
+                label.backgroundColor = Color.fromARGB(164, 12, 24, 25)
+                label.pauseWhenNotObserved = false
+                label.viewRange = .35f
+                // Clear the fir's low string without offsetting the clickable boxes or the sparkle.
+                label.transformation = Transformation(Vector3f(0f, .29f, 0f), Quaternionf(), Vector3f(.98f), Quaternionf())
+            }
         }
         // The stage owns attacks and throws. Only an uncancelled main-hand use should claim an item.
         inputs = OriginJobControls(ArcOriginPlugin.instance, displays, SpatialInputProfile.ENTITY_RIGHT, ::activate)
+    }
+
+    fun bindParcel(prop: OriginPlazaProp, plain: PacketItemDisplay, at: Location, stack: ItemStack) {
+        val outlined = displays.spawnItem(at, stack)
+        models[prop] = ParcelModels(plain, outlined)
+        outlined.isVisibleByDefault = false
+        outlined.itemDisplayTransform = plain.itemDisplayTransform
+        outlined.brightness = plain.brightness
+        outlined.viewRange = plain.viewRange
+        outlined.displayWidth = plain.displayWidth
+        outlined.displayHeight = plain.displayHeight
+        outlined.transformation = plain.transformation
+        outlined.glowColorOverride = Color.fromRGB(OriginJobFocus.NEXT)
+        outlined.isGlowing = true
     }
 
     internal fun hitDistance(from: JobPoint, aim: JobPoint, reach: Double): Double? =
@@ -155,7 +180,7 @@ internal class OriginSantaScene(
         clock++
         if (tick % 2 != 0) return
         try {
-            if (viewers.isNotEmpty() || tick % 8 == 0) audience()
+            if (visits.isNotEmpty() || approaching.isNotEmpty() || tick % 8 == 0) audience()
             val pose = returns.frame(motion.pose(clock))
             if (pose != lastPose) {
                 for ((part, display) in handles) {
@@ -175,19 +200,19 @@ internal class OriginSantaScene(
     private fun eligible(player: Player) = player.world.uid == world.uid && !player.isDead &&
         player.gameMode != GameMode.SPECTATOR && !player.hasMetadata("NPC") && Bukkit.getPlayer(player.uniqueId) === player
 
+    private fun busy(id: UUID) = OriginPilloryModule.usingStage(id) || OriginPortalsModule.snowInput(id) ||
+        originBusyElsewhere(id)
+
     private fun audience() {
-        val prior = day
-        if (clock % 20L <= 1L || viewers.isEmpty()) day = OriginSantaGift.today()
+        if (clock % 20L <= 1L || visits.isEmpty()) day = OriginSantaGift.today()
         val nearby = mutableSetOf<UUID>()
         val input = inputs ?: return
         var greeting: OriginSantaPose? = null
         var nearest = settings.greetRange * settings.greetRange
-        for (player in world.getNearbyPlayers(at, 16.0)) {
+        for (player in world.players) {
             if (!eligible(player)) continue
             val id = player.uniqueId
             val eye = player.eyeLocation
-            nearby.add(id)
-            if (id !in viewers || prior != day) showStatus(id, OriginSantaGift.claimed(player, day))
             val distance = eye.distanceSquared(at)
             if (distance > (settings.greetRange + 1) * (settings.greetRange + 1)) approaching.remove(id)
             if (distance <= nearest && id !in approaching && canGreetPublicly(player)) {
@@ -199,55 +224,107 @@ internal class OriginSantaScene(
                     approaching.add(id)
                 }
             }
-            if (eye.distanceSquared(labelAt) < 36.0 && !OriginPilloryModule.usingStage(id) && !OriginPortalsModule.snowInput(id)) {
-                projected.add(id)
-                if (!input.current(player)) input.showBoxes(player, id, parcels.controls, settings.reach)
-            } else if (projected.remove(id)) input.clear(id)
+            val stop = stops.closestGift(eye) ?: continue
+            if (busy(id)) continue
+            val current = visits[id]
+            if (current?.stop != stop || !input.current(player)) {
+                if (!visible(eye, stop)) continue
+                if (current?.stop != stop) clearVisit(id)
+                input.showBoxes(player, id, stop.controls, settings.reach)
+            }
+            nearby += id
+            if (current?.stop != stop || current.day != day) {
+                val status = OriginSantaGift.status(player, stop.tree, day)
+                showStatus(id, stop, status, day)
+            }
         }
-        for (id in viewers.keys - nearby) leave(id)
+        for (id in visits.keys - nearby) clearVisit(id)
         greeting?.let { motion.wave(clock, it, settings.waveCooldownTicks) }
     }
 
-    private fun showStatus(id: UUID, claimed: Boolean) {
-        if (viewers.put(id, claimed) == claimed) return
-        labels[!claimed]?.hideFrom(id)
-        labels[claimed]?.showTo(id)
+    private fun visible(eye: Location, stop: OriginSantaStop): Boolean = stop.parcels.any { parcel ->
+        val aim = parcel.label(world).subtract(0.0, .35, 0.0).toVector().subtract(eye.toVector())
+        val range = aim.length()
+        range < .01 || world.rayTraceBlocks(eye, aim, range, FluidCollisionMode.NEVER, true) == null
+    }
+
+    private fun showStatus(id: UUID, stop: OriginSantaStop, status: Status, date: Long) {
+        val prior = visits[id]
+        if (prior?.stop == stop && prior.status == status) {
+            prior.day = date
+            return
+        }
+        prior?.let { labels[it.stop]?.get(it.status)?.hideFrom(id) }
+        visits[id] = Visit(stop, date, status)
+        labels[stop]?.get(status)?.showTo(id)
+        highlight(id, stop, status == Status.READY)
+    }
+
+    private fun highlight(id: UUID, stop: OriginSantaStop, available: Boolean) {
+        for (parcel in stop.parcels) {
+            val model = models[parcel.prop] ?: continue
+            if (available) {
+                model.plain.hideFrom(id)
+                model.outlined.showTo(id)
+            } else {
+                model.outlined.hideFrom(id)
+                model.plain.showTo(id)
+            }
+        }
     }
 
     private fun activate(player: Player): Boolean {
         val id = player.uniqueId
-        if (failed || OriginPortalsModule.snowInput(id) || id !in projected || !eligible(player) || OriginPilloryModule.usingStage(id)) return false
+        val visit = visits[id] ?: return false
+        if (!active || !eligible(player) || busy(id)) return false
         val eye = player.eyeLocation
         val ray = eye.direction
-        val distance = parcels.distance(eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z), settings.reach) ?: return false
+        val stop = visit.stop
+        val (parcel, distance) = stop.hit(eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z), settings.reach) ?: return false
         if (world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, true) != null) return false
-        when (OriginSantaGift.give(player)) {
-            OriginSantaGift.Result.GIVEN -> {
-                showStatus(id, true)
-                if (canGreetPublicly(player)) motion.offer(clock)
-                val ribbon = labelAt.clone().subtract(0.0, .14, 0.0)
+        val date = OriginSantaGift.today()
+        day = date
+        if (visit.status == Status.CLAIMED && visit.day == date && visit.feedbackAfter > clock) return true
+        val result = OriginSantaGift.give(player, stop.tree, date)
+        val message = when (result) {
+            is OriginSantaGift.Result.Given -> {
+                showStatus(id, stop, Status.CLAIMED, date)
+                if (stop.tree == OriginGiftTree.SANTA && canGreetPublicly(player)) motion.offer(clock)
+                val ribbon = parcel.label(world).subtract(0.0, .14, 0.0)
                 player.playSound(ribbon, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .65f, 1.24f)
                 player.spawnParticle(Particle.SNOWFLAKE, ribbon, 16, .23, .14, .23, .052)
                 player.spawnParticle(Particle.FIREWORK, ribbon, 7, .2, .06, .2, .035)
-                player.sendActionBar(Component.text("Пряник Санты ×3", NamedTextColor.GOLD))
+                result.reward.receipt()
             }
-            OriginSantaGift.Result.CLAIMED -> {
-                showStatus(id, true)
-                player.sendActionBar(Component.text("Следующий подарок в 00:00 МСК", NamedTextColor.AQUA))
+            OriginSantaGift.Result.Claimed -> {
+                showStatus(id, stop, Status.CLAIMED, date)
+                Component.text("У этой ёлки новый подарок в 00:00 МСК", NamedTextColor.AQUA)
             }
-            OriginSantaGift.Result.FULL ->
-                player.sendActionBar(Component.text("Освободи место в инвентаре и нажми ещё раз", NamedTextColor.YELLOW))
-            OriginSantaGift.Result.UNAVAILABLE ->
-                player.sendActionBar(Component.text("Не удалось проверить подарок. Обратись к модератору", NamedTextColor.RED))
+            OriginSantaGift.Result.Full ->
+                Component.text("Освободи место в инвентаре и нажми ещё раз", NamedTextColor.YELLOW)
+            OriginSantaGift.Result.Unavailable -> {
+                showStatus(id, stop, OriginSantaGift.status(player, stop.tree, date), date)
+                Component.text("Не удалось выдать подарок. Обратись к модератору", NamedTextColor.RED)
+            }
+        }
+        if (result is OriginSantaGift.Result.Given || visit.feedbackAfter <= clock) {
+            visits[id]?.feedbackAfter = clock + 35
+            player.sendActionBar(message)
         }
         return true
     }
 
+    private fun clearVisit(id: UUID) {
+        val visit = visits.remove(id) ?: return
+        labels[visit.stop]?.get(visit.status)?.hideFrom(id)
+        if (visit.status == Status.READY) highlight(id, visit.stop, false)
+        inputs?.clear(id)
+    }
+
     fun leave(id: UUID) {
         returns.leave(id)
-        viewers.remove(id)?.let { labels[it]?.hideFrom(id) }
         approaching.remove(id)
-        if (projected.remove(id)) inputs?.clear(id)
+        clearVisit(id)
     }
 
     override fun close() {
@@ -255,11 +332,12 @@ internal class OriginSantaScene(
         val input = inputs
         inputs = null
         input?.close()
-        projected.clear()
+        visits.keys.toList().forEach(::clearVisit)
         approaching.clear()
-        viewers.clear()
-        labels.values.forEach(PacketDisplay::remove)
+        labels.values.forEach { it.values.forEach(PacketDisplay::remove) }
         labels.clear()
+        models.values.forEach { it.outlined.remove() }
+        models.clear()
         handles.values.forEach(PacketDisplay::remove)
         handles.clear()
     }

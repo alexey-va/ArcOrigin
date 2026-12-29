@@ -27,7 +27,7 @@ internal class OriginScribeFollow(private val id: Int) {
     private var dirty = true
     private var wait = Random.nextInt(14, 33)
     private var quiet = 0
-    private val greeting = if (Artisan.byId(id)?.contractDesk == true) OriginDeskGreeting() else null
+    private val greeting = if (Artisan.byId(id)?.greetsVisitors == true) OriginDeskGreeting() else null
     val waving get() = greeting?.playing == true
     private val hasInterludes = id != Artisan.DORAN.id && id != Artisan.EDGAR.id && id !in OriginScribeCast.greetingOnly
     private var gesture: ScribeInterlude? = null

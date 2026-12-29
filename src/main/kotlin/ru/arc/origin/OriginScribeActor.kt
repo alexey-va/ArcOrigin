@@ -151,7 +151,7 @@ internal class OriginScribeBody(
             skin = actorHead(actor)
         }
         native = actor
-        if (artisan?.contractDesk == true || resident && artisan == Artisan.EDGAR) {
+        if (artisan?.greetsVisitors == true || resident && artisan == Artisan.EDGAR) {
             if (!Bukkit.getPluginManager().isPluginEnabled("packetevents")) return@guarded false
             tracking = OriginScribeTracking(actor.entityId)
         }
@@ -167,7 +167,7 @@ internal class OriginScribeBody(
         }
         Bukkit.getPluginManager().registerEvents(this, ArcOriginPlugin.instance)
         viewers.forEach { if (it.seesActor(actor)) hide(it, actor) }
-        if (resident && artisan?.contractDesk == true) {
+        if (resident && artisan?.greetsVisitors == true) {
             // The profile, clothing and real hand items must appear in the very first display frame.
             val pose = motion.sample(actor, false, false, hidden) ?: return@guarded false
             return@guarded render(pose, carry = true)
