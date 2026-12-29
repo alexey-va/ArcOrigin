@@ -69,6 +69,7 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
         val visible = mutableSetOf<UUID>()
         for (player in players) {
             val id = player.uniqueId
+            if (OriginPortalsModule.snowInput(id)) continue
             if (fair.owner(id)?.freeAim(id) == true) {
                 visible += id
                 hints.getOrPut(id) { OriginJobGlint() }.clear()
@@ -101,6 +102,7 @@ internal class FairInput(plugin: ArcOriginPlugin, private val fair: FairPlay) : 
 
     private fun click(player: Player, plate: BoundingBox? = null): Boolean {
         val id = player.uniqueId
+        if (OriginPortalsModule.snowInput(id)) return false
         if (used(id)) return plate == null
         val owner = fair.owner(id)
         if (plate != null && owner != null || plate == null && owner == null && id !in hints) return false

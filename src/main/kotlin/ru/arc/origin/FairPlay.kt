@@ -47,6 +47,7 @@ internal class FairPlay(
     private class Seat(val stand: ArmorStand, val entry: Location)
     private val seats = mutableMapOf<UUID, Seat>()
     private val acts = mutableListOf<FairAct>()
+    val snowActors: List<FairAct> get() = acts
     private val input = FairInput(plugin, this)
     private val speech = mutableListOf<Speech>()
     private var time = 0

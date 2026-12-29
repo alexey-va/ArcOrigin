@@ -97,6 +97,12 @@ internal class OriginWinterSnow(
         }
     }
 
+    fun ownedDepth(block: Block): Int? {
+        if (world !== block.world || block.type != Material.SNOW) return null
+        val depth = (block.blockData as? Snow)?.layers ?: return null
+        return depth.takeIf { Cell(block.x, block.y, block.z, it) in owned }
+    }
+
     fun onFade(event: BlockFadeEvent) {
         val block = event.block
         if (world !== block.world) return
@@ -106,8 +112,7 @@ internal class OriginWinterSnow(
             block.type in SNOWABLE && event.newState.type == Material.DIRT -> block.getRelative(BlockFace.UP)
             else -> return
         }
-        val depth = (snow.blockData as? Snow)?.layers ?: return
-        if (Cell(snow.x, snow.y, snow.z, depth) in owned) event.isCancelled = true
+        if (ownedDepth(snow) != null) event.isCancelled = true
     }
 
     private fun reconcile(chunk: Chunk, wanted: Set<Cell>) {

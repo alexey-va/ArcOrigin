@@ -96,6 +96,9 @@ internal class OriginSantaScene(
     private val approaching = mutableSetOf<UUID>()
     private val projected = mutableSetOf<UUID>()
     private val motion = OriginSantaMotion()
+    private val returns = OriginSantaReturn(world, actor, displays) { player, point ->
+        OriginPortalsModule.respond(this, player, point)
+    }
     private var inputs: OriginJobControls? = null
     private var lastPose = OriginSantaPose.REST
     private var clock = 0L
@@ -138,8 +141,13 @@ internal class OriginSantaScene(
     internal fun hitDistance(from: JobPoint, aim: JobPoint, reach: Double): Double? =
         if (active) lastPose.hitDistance(actor, from, aim, reach) else null
 
-    internal fun onHit(item: PilloryThrow) {
-        if (active) motion.hit(clock, item)
+    internal fun near(point: JobPoint, distance: Double) = at.jobPoint().near(point, distance)
+    internal fun crown() = if (active) at.clone().add(.0, 1.5 * actor.scale, .0) else null
+
+    internal fun onHit(item: PilloryThrow?, player: Player) {
+        if (!active) return
+        motion.hit(clock, item ?: PilloryThrow.TOMATO)
+        returns.challenge(player)
     }
 
     fun tick(tick: Int) {
@@ -148,7 +156,7 @@ internal class OriginSantaScene(
         if (tick % 2 != 0) return
         try {
             if (viewers.isNotEmpty() || tick % 8 == 0) audience()
-            val pose = motion.pose(clock)
+            val pose = returns.frame(motion.pose(clock))
             if (pose != lastPose) {
                 for ((part, display) in handles) {
                     if (part != SantaPart.BASE) display.transformation = pose.transform(part, actor)
@@ -191,7 +199,7 @@ internal class OriginSantaScene(
                     approaching.add(id)
                 }
             }
-            if (eye.distanceSquared(labelAt) < 36.0 && !OriginPilloryModule.usingStage(id)) {
+            if (eye.distanceSquared(labelAt) < 36.0 && !OriginPilloryModule.usingStage(id) && !OriginPortalsModule.snowInput(id)) {
                 projected.add(id)
                 if (!input.current(player)) input.showBoxes(player, id, parcels.controls, settings.reach)
             } else if (projected.remove(id)) input.clear(id)
@@ -208,7 +216,7 @@ internal class OriginSantaScene(
 
     private fun activate(player: Player): Boolean {
         val id = player.uniqueId
-        if (failed || id !in projected || !eligible(player) || OriginPilloryModule.usingStage(id)) return false
+        if (failed || OriginPortalsModule.snowInput(id) || id !in projected || !eligible(player) || OriginPilloryModule.usingStage(id)) return false
         val eye = player.eyeLocation
         val ray = eye.direction
         val distance = parcels.distance(eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z), settings.reach) ?: return false
@@ -236,12 +244,14 @@ internal class OriginSantaScene(
     }
 
     fun leave(id: UUID) {
+        returns.leave(id)
         viewers.remove(id)?.let { labels[it]?.hideFrom(id) }
         approaching.remove(id)
         if (projected.remove(id)) inputs?.clear(id)
     }
 
     override fun close() {
+        returns.close()
         val input = inputs
         inputs = null
         input?.close()

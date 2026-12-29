@@ -1346,15 +1346,15 @@ class OriginPilloryTest : StringSpec({
                     shoot(item)
                     contacts.size shouldBe 1
                     (impacts.last().distance(face) in 0.1..0.5) shouldBe true
-                    verify(exactly = index) { santa.onHit(item) }
+                    verify(exactly = index) { santa.onHit(item, f.viewer) }
                     contacts.removeFirst().invoke()
-                    verify(exactly = index + 1) { santa.onHit(item) }
+                    verify(exactly = index + 1) { santa.onHit(item, f.viewer) }
                 }
             }
             shoot(PilloryThrow.MANURE)
             f.santa = null
             contacts.removeFirst().invoke()
-            verify(exactly = 4) { santa.onHit(any()) }
+            verify(exactly = 4) { santa.onHit(any(), any()) }
             f.santa = santa
             val eye = f.viewer.eyeLocation
             val between = eye.clone().add(eye.direction.multiply(3.0))
@@ -1369,7 +1369,7 @@ class OriginPilloryTest : StringSpec({
             f.swing()
             verify(exactly = 1) { f.visuals.miss(PilloryThrow.MANURE, any(), any()) }
             contacts.size shouldBe 0
-            verify(exactly = 4) { santa.onHit(any()) }
+            verify(exactly = 4) { santa.onHit(any(), any()) }
         }
     }
 

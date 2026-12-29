@@ -133,6 +133,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcClick(event: NPCRightClickEvent) {
+        if (ru.arc.origin.OriginPortalsModule.snowInput(event.clicker.uniqueId)) return
         service?.dozorInteracted(event.npc)
         service?.talk(event.npc, event.clicker.uniqueId)
         service?.interruptActor(
@@ -144,6 +145,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcLeftClick(event: NPCLeftClickEvent) {
+        if (ru.arc.origin.OriginPortalsModule.snowInput(event.clicker.uniqueId)) return
         if (service?.dozorInteracted(event.npc) == true ||
             (event.npc.id == Artisan.EDGAR.id && event.npc.uniqueId == Artisan.EDGAR.uuid)) {
             service?.talk(event.npc, event.clicker.uniqueId)

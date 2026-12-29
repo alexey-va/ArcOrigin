@@ -117,7 +117,7 @@ internal class OriginJobDeskListener(
     fun onLeftClick(event: NPCLeftClickEvent) {
         val master = OriginMaster.entries.firstOrNull { !it.sharedDesk && it.npcId == event.npc.id } ?: return
         val player = event.clicker
-        if (!near(player, master, event.npc) || !available(master, player)) return
+        if (OriginPortalsModule.snowInput(player.uniqueId) || !near(player, master, event.npc) || !available(master, player)) return
         event.isCancelled = true
         trails.remove(player.uniqueId)
         show(player, master)
@@ -125,7 +125,7 @@ internal class OriginJobDeskListener(
 
     private fun onMasterClick(event: NPCRightClickEvent, master: OriginMaster) {
         val player = event.clicker
-        if (!near(player, master, event.npc) || !available(master, player)) return
+        if (OriginPortalsModule.snowInput(player.uniqueId) || !near(player, master, event.npc) || !available(master, player)) return
         trails.remove(player.uniqueId)
         if (master.sharedDesk) {
             // ArcContracts alone grants access on an uncancelled real click. It checks this exact

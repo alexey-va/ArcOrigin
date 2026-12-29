@@ -467,7 +467,7 @@ internal object OriginWorkshopGame : PluginModule, Listener {
     }
 
     private fun handleClick(player: Player): Boolean {
-        if (owner == null || settings?.enabled != true) return false
+        if (owner == null || settings?.enabled != true || OriginPortalsModule.snowInput(player.uniqueId)) return false
         val nowNanos = System.nanoTime()
         accepted.entries.removeIf { nowNanos - it.value > INPUT_DEDUPE_NANOS }
         if (originWorkshopIsDuplicateClick(accepted[player.uniqueId], nowNanos, INPUT_DEDUPE_NANOS)) return true
@@ -998,7 +998,8 @@ internal object OriginWorkshopGame : PluginModule, Listener {
         val station = OriginWorkshopTablesModule.pointAt(bench, start) ?: return
         val nearby = station.world.players.filter { player ->
             !player.isDead && player.location.distanceSquared(station) <= 100.0 &&
-                player.uniqueId !in pendingStatus && !originBusyElsewhere(player.uniqueId)
+                player.uniqueId !in pendingStatus && !OriginPortalsModule.snowInput(player.uniqueId) &&
+                !originBusyElsewhere(player.uniqueId)
         }
         val viewers = nearby.mapTo(mutableSetOf()) { it.uniqueId }
         if (viewers != idleViewers) {

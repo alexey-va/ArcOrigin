@@ -58,6 +58,38 @@ internal data class OriginSantaPose(
         )
     }
 
+    /** Wind up over the right shoulder, snap forward, then rejoin the still-running gesture. */
+    fun throwing(tick: Int, look: OriginSantaPose): OriginSantaPose {
+        if (tick !in 1 until THROW_TICKS) return this
+        val aim = look.bodyYaw + look.headYaw
+        val windYaw = aim * .8f - 18f
+        val windup = OriginSantaPose(windYaw, 6f, aim - windYaw, look.headPitch - 6f, 174f, 42f, 8f)
+        if (tick <= WINDUP_TICK) return mix(windup, tick.toFloat() / WINDUP_TICK)
+
+        // Align the mitten axis with the gaze, including the coat's lean and the baked sleeve angle.
+        val pitch = look.headPitch + 8f
+        val release = OriginSantaPose(aim, -8f, 0f, pitch, 90f + pitch - SLEEVE_TILT, 0f, 4f)
+        if (tick < RELEASE_TICK) {
+            val t = (tick - WINDUP_TICK).toFloat() / (RELEASE_TICK - WINDUP_TICK)
+            // Swing wide of the hat's pompom before bringing the hand in line.
+            return windup.mix(release, t).copy(armOut = windup.armOut * (1f - t * t))
+        }
+        if (tick == RELEASE_TICK) return release
+        val follow = release.copy(bodyPitch = -10f, headPitch = pitch + 2f, armLift = release.armLift - 24f, armOut = 4f)
+        return if (tick < FOLLOW_TICK) release.mix(follow, (tick - RELEASE_TICK).toFloat() / (FOLLOW_TICK - RELEASE_TICK))
+        else follow.mix(this, (tick - FOLLOW_TICK).toFloat() / (THROW_TICKS - FOLLOW_TICK))
+    }
+
+    /** The ball touches the end face of the right mitten. Only the sleeve scales with Santa. */
+    fun snowballCenter(actor: OriginPlazaProp): JobPoint {
+        val arm = transform(SantaPart.RIGHT, actor)
+        val reach = (18.42f - 8.55f) / 16f * actor.scale + SNOWBALL_RADIUS.toFloat()
+        val center = Vector3f(0f, -reach, 0f).rotateX(SLEEVE_TILT.rad())
+            .add(Vector3f(SantaPart.RIGHT.pivot).mul(actor.scale))
+        arm.leftRotation.transform(center).add(arm.translation)
+        return JobPoint(actor.x + center.x, actor.y + center.y, actor.z + center.z)
+    }
+
     private fun mix(to: OriginSantaPose, t: Float): OriginSantaPose {
         val u = t * t * (3f - 2f * t)
         fun blend(a: Float, b: Float) = a + (b - a) * u
@@ -76,6 +108,12 @@ internal data class OriginSantaPose(
         const val GREETING_TICKS = 44
         const val GIFT_TICKS = 59
         const val RECOIL_TICKS = 14
+        private const val WINDUP_TICK = 8
+        const val RELEASE_TICK = 12
+        private const val FOLLOW_TICK = 14
+        const val THROW_TICKS = 22
+        const val SNOWBALL_RADIUS = .12
+        private const val SLEEVE_TILT = 5f // santa.py bakes -5° around X before FIXED reverses Z.
 
         private fun Float.rad() = Math.toRadians(toDouble()).toFloat()
 

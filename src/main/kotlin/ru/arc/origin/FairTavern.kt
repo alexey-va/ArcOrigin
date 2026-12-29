@@ -110,6 +110,7 @@ internal class FairTavern(
     private val innkeeper = moving(1.6) { feet.clone().add(.0, 1.0, .0) }
     private val tray = scene(2) { counter }
     private val keeper = scene(2) { innkeeper }
+    val snowParts get() = keeper.parts
     private val projectiles = OriginJobScene(flights, world, frameTicks = 1, displayRange = PILLORY_VIEW_RANGE)
     // The open brewery yard ends before the kitchen, staff counter and the public street.
     private val room = NpcRouteProfile("tavern", home.blockY,

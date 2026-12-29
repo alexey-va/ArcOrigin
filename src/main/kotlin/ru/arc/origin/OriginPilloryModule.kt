@@ -46,6 +46,7 @@ internal enum class PilloryThrow(val mark: Char) { TOMATO('t'), MANURE('m') }
 internal object OriginPilloryModule : PluginModule {
     override val name = "OriginPillory"
     private var game: OriginPillory? = null
+    val snowStage get() = game
 
     fun flightStatus() = game?.flightStatus() ?: "pillory=inactive"
     fun usingStage(id: UUID) = game?.usingStage(id) == true

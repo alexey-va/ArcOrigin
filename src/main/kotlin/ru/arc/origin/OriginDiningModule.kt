@@ -173,7 +173,7 @@ object OriginDiningModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onBlockInteract(event: PlayerInteractEvent) {
         if (event.hand != EquipmentSlot.HAND || event.action == Action.PHYSICAL) return
-        if (OriginPilloryModule.mugInput(event.player.uniqueId)) return
+        if (OriginPortalsModule.snowInput(event.player.uniqueId) || OriginPilloryModule.mugInput(event.player.uniqueId)) return
         if (service?.interactWorkstation(event.player) == true) {
             event.isCancelled = true
             return
@@ -189,7 +189,7 @@ object OriginDiningModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onWorkPlateAttack(event: PrePlayerAttackEntityEvent) {
-        if (OriginPilloryModule.mugInput(event.player.uniqueId)) return
+        if (OriginPortalsModule.snowInput(event.player.uniqueId) || OriginPilloryModule.mugInput(event.player.uniqueId)) return
         // An Interaction can be targeted even when Paper reports no native attack.
         if (event.willAttack() && event.isCancelled) return
         if (service?.interactWorkPlate(event.player, event.attacked) == true) event.isCancelled = true
@@ -1665,7 +1665,7 @@ private class OriginDiningService : AutoCloseable {
     }
 
     fun interact(player: Player, entity: Entity, source: String): Boolean {
-        if (OriginPilloryModule.mugInput(player.uniqueId)) return false
+        if (OriginPortalsModule.snowInput(player.uniqueId) || OriginPilloryModule.mugInput(player.uniqueId)) return false
         val managedInteraction = entity is Interaction && (entity.uniqueId in mealEntity || entity.uniqueId in guestMealEntity || entity.uniqueId in waiterHitboxEntity)
         if (managedInteraction) {
             info(
@@ -2002,7 +2002,7 @@ private class OriginDiningService : AutoCloseable {
     }
 
     fun interactNpc(player: Player, npcId: Int, source: String = "citizens-event"): Boolean {
-        if (OriginPilloryModule.mugInput(player.uniqueId)) return true
+        if (OriginPortalsModule.snowInput(player.uniqueId) || OriginPilloryModule.mugInput(player.uniqueId)) return true
         if (npcId == Artisan.MATEO.id || npcId == Artisan.REMI.id) life.preempt(npcId)
         return waiterGame.interact(player, npcId) || interactWaiter(player, npcId, source)
     }
@@ -2022,7 +2022,7 @@ private class OriginDiningService : AutoCloseable {
     }
 
     fun interactWorkNpc(player: Player, npcId: Int): Boolean {
-        if (OriginPilloryModule.mugInput(player.uniqueId)) return true
+        if (OriginPortalsModule.snowInput(player.uniqueId) || OriginPilloryModule.mugInput(player.uniqueId)) return true
         val handled = waiterGame.interactWorkNpc(player, npcId)
         if (handled && (npcId == Artisan.MATEO.id || npcId == Artisan.REMI.id)) life.preempt(npcId)
         return handled
@@ -2082,7 +2082,7 @@ private class OriginDiningService : AutoCloseable {
 
     fun interactMountedWaiter(player: Player, entityId: Int) {
         tasks.runLater(0L) {
-            if (!player.isOnline || OriginPilloryModule.mugInput(player.uniqueId)) return@runLater
+            if (!player.isOnline || OriginPortalsModule.snowInput(player.uniqueId) || OriginPilloryModule.mugInput(player.uniqueId)) return@runLater
             val waiterId = OriginDiningLayout.waiterIds.firstOrNull { waiter(it)?.takeIf { npc -> npc.isSpawned }?.entity?.entityId == entityId } ?: return@runLater
             interactWaiter(player, waiterId, "packet-events:mounted")
         }

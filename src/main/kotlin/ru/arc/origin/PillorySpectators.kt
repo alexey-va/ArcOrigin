@@ -72,7 +72,7 @@ internal class PillorySpectators(
         val nearby = mutableSetOf<UUID>()
         for (at in game.settings.piles.values) for (player in game.world.getNearbyPlayers(at, 6.0)) {
             val id = player.uniqueId
-            if (id in nearby || Bukkit.getPlayer(id) !== player || !near(player) || game.seated(player) != null || game.fair?.occupied(id) == true) continue
+            if (id in nearby || OriginPortalsModule.snowInput(id) || Bukkit.getPlayer(id) !== player || !near(player) || game.seated(player) != null || game.fair?.occupied(id) == true) continue
             if (player.eyeLocation.distanceSquared(at) > 36.0) continue
             val input = controls ?: OriginJobControls(plugin, plugin.propDisplays(), ::onPile)
                 .also { controls = it }
@@ -151,7 +151,7 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
-        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
+        if (OriginPortalsModule.snowInput(event.player.uniqueId) || game.fair?.blocksInput(event.player.uniqueId) == true) return
         game.seated(event.player)?.let {
             event.isCancelled = true
             throwBack(event.player, it.kind)
@@ -188,7 +188,7 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
-        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
+        if (OriginPortalsModule.snowInput(event.player.uniqueId) || game.fair?.blocksInput(event.player.uniqueId) == true) return
         val player = event.player
         if (!game.hasTargets || !near(player)) return
         game.seated(player)?.let {
@@ -240,7 +240,7 @@ internal class PillorySpectators(
     // A Creative click on a virtual pile also reaches the solid ground underneath it.
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
-        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
+        if (OriginPortalsModule.snowInput(event.player.uniqueId) || game.fair?.blocksInput(event.player.uniqueId) == true) return
         game.seated(event.player)?.let {
             event.isCancelled = true
             if (event.hand == EquipmentSlot.HAND && (event.action.isLeftClick || event.action.isRightClick) &&
@@ -282,7 +282,7 @@ internal class PillorySpectators(
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (game.fair?.blocksInput(event.player.uniqueId) == true) return
+        if (OriginPortalsModule.snowInput(event.player.uniqueId) || game.fair?.blocksInput(event.player.uniqueId) == true) return
         if (event.hand != EquipmentSlot.HAND || !game.hasTargets || suppressed(event.player) != null) return
         val record = game.seated(event.player)
         if (record == null) interact(event.player) else {
@@ -294,6 +294,7 @@ internal class PillorySpectators(
     internal fun onPile(player: Player) = interact(player, pickupOnly = true)
 
     private fun interact(player: Player, pickupOnly: Boolean = false): Boolean {
+        if (OriginPortalsModule.snowInput(player.uniqueId)) return false
         if (!game.hasTargets || !near(player) || game.seated(player) != null || game.fair?.blocksInput(player.uniqueId) == true) return false
         val now = clock()
         if (!game.settings.hasProps && game.sentences.none { game.shown(it.kind) && it.until > now }) return false
@@ -397,7 +398,7 @@ internal class PillorySpectators(
             nearest = santaHit
             if (santaHit < .8 || cooling(player, null, now)) return miss()
             visuals.throwAtPlayer(item, fromHand, eye.clone().add(ray.clone().multiply(santaHit))) {
-                if (game.santa() === santa) santa.onHit(item)
+                if (game.santa() === santa) santa.onHit(item, player)
             }
             return
         }

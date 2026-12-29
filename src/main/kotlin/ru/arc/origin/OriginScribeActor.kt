@@ -100,10 +100,28 @@ internal class OriginScribeBody(
     private val owner = "origin-scribe-$npcId"
     private val motion = OriginScribeFollow(npcId)
     private var lastPose: ScribePose? = null
+    private var figure = emptyList<JobPart>()
     private var transition: ScribePose? = null
     private var blend = 0
 
     fun feetOf(entity: Entity) = feet.takeIf { native === entity && target?.isValid == true }
+
+    val snowEntity get() = native
+
+    fun replaces(viewer: Player, actor: LivingEntity) =
+        native === actor && viewer in hidden && tracking?.admitted(viewer) != false
+
+    /** The native citizen is hidden with hideEntity or concealed only on the wire. */
+    fun snowFigure(hit: Interaction, viewer: Player? = null): List<JobPart>? {
+        if (target !== hit || !hit.isValid || hidden.isEmpty()) return null
+        val actor = native ?: return null
+        if (actor.isDead || citizen()?.entity !== actor) return null
+        if (viewer != null) {
+            if (viewer.world !== world || !viewer.canSee(hit) || !replaces(viewer, actor)) return null
+            if (tracking != null && (!viewer.seesActor(actor) || !actor.isTrackedBy(viewer))) return null
+        } else if (hidden.none { tracking?.admitted(it) != false }) return null
+        return figure
+    }
 
     private fun citizen(): NPC? {
         if (world.name != GUILD_WORLD || OriginScribeCast.identities[npcId] != uuid) return null
@@ -239,6 +257,7 @@ internal class OriginScribeBody(
             if (worn != null) add(worn)
             addAll(held)
         })
+        figure = parts
         return true
     }
 
@@ -325,6 +344,7 @@ internal class OriginScribeBody(
     }
 
     private fun click(player: Player, hand: CommandTrait.Hand) {
+        if (OriginPortalsModule.snowInput(player.uniqueId)) return
         val hit = target ?: return
         if (!hit.isValid || player !in hidden || !player.isOnline || player.isDead ||
             player.world.uid != world.uid || player.gameMode == GameMode.SPECTATOR || !player.canSee(hit)) return

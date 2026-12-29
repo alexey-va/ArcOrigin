@@ -76,6 +76,11 @@ object OriginSpawnModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onBreak(event: BlockBreakEvent) {
+        if (OriginPortalsModule.snowBreak(event.player, event.block)) {
+            event.isDropItems = false
+            event.isCancelled = true
+            return
+        }
         val protected =
             breakProtection?.handle(
                 OriginBreakIllusionTarget(

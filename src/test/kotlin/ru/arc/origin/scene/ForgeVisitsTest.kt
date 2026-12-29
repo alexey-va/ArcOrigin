@@ -12,6 +12,11 @@ import java.nio.file.Files
 import java.util.UUID
 
 class ForgeVisitsTest : StringSpec({
+    // Plan validation resolves Paper material tags even when the test only inspects the route.
+    fun forgePlan() = MockBukkitTestRuntime.open().use {
+        OriginScenePlan.load(Files.createTempDirectory("forge-visits")).scene("forge")
+    }
+
     "waiting for a delayed screen and two customers blocks only the speakers until the last close" {
         val first = UUID(1, 2)
         val second = UUID(3, 4)
@@ -27,7 +32,7 @@ class ForgeVisitsTest : StringSpec({
     }
 
     "a second conversation stops the return walk and delays it again including Savva at the supply" {
-        val forge = OriginScenePlan.load(Files.createTempDirectory("forge-walk")).scene("forge")
+        val forge = forgePlan()
         val viewer = UUID(1, 2)
         for ((actor, name) in listOf(351 to "ore-inspection", 355 to "blade-practice", 358 to "hammer-rhythm")) {
             val cycle = forge.cycles.single { it.id == name }
@@ -80,7 +85,7 @@ class ForgeVisitsTest : StringSpec({
     }
 
     "each anvil blow has time to lift and recover and both solo workers take short breaks" {
-        val forge = OriginScenePlan.load(Files.createTempDirectory("forge-visits")).scene("forge")
+        val forge = forgePlan()
         val tools = mutableMapOf<Int, String>()
         for (cycle in forge.cycles) {
             tools.clear()

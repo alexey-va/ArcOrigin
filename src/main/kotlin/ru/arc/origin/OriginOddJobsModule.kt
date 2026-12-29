@@ -422,7 +422,7 @@ internal class OriginOddJobsGame(
     fun onTeleport(event: PlayerTeleportEvent) { stop(event.player.uniqueId, "teleport") }
 
     fun interact(player: Player, npcId: Int): Boolean {
-        if (closed) return false
+        if (closed || OriginPortalsModule.snowInput(player.uniqueId)) return false
         val playerId = player.uniqueId
         val current = progress.current(playerId)
         val shift = shifts[playerId]

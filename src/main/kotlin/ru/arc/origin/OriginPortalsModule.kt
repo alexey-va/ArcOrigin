@@ -694,11 +694,24 @@ object OriginPortalsModule : PluginModule, Listener {
     private val winter = OriginWinterAtmosphere()
     private val facades = OriginFacadeLights()
     private val snow = OriginWinterSnow()
+    private var snowballs: OriginSnowGame? = null
+    internal fun snowInput(id: UUID) = snowballs?.input(id) == true
+    internal fun snowBreak(player: Player, block: org.bukkit.block.Block) = snowballs?.protect(player, block) == true
+    internal fun respond(actor: OriginSantaScene, player: Player, from: JobPoint) {
+        snowballs?.flights?.respond(actor, player, from)
+    }
+
+    private fun stopSnowballs() {
+        val game = snowballs
+        snowballs = null
+        game?.close()
+    }
+
     private var modelListener: Listener? = null
     internal val plazaDisplayCount get() = plaza.size
     internal val santa get() = plaza.santa
     private var task: ScheduledTask? = null
-    private var lifecycleTasks = LifecycleTaskScope()
+    private lateinit var lifecycleTasks: LifecycleTaskScope
     private var tick = 0
     private val inside = mutableMapOf<UUID, OriginPortalId>()
 
@@ -718,10 +731,11 @@ object OriginPortalsModule : PluginModule, Listener {
         clearPlaza()
         winter.clear()
         facades.clear()
+        stopSnowballs()
         snow.clear()
         task?.cancel()
         task = null
-        lifecycleTasks.close()
+        if (::lifecycleTasks.isInitialized) lifecycleTasks.close()
         visuals.forEach(OriginPortalVisual::remove)
         visuals = emptyList()
         config = null
@@ -843,13 +857,20 @@ object OriginPortalsModule : PluginModule, Listener {
     private fun startTerrain(world: World?) {
         val active = config?.takeIf { it.enabled }
         facades.start(world, active?.facadeLights.orEmpty(), active?.winterAtmosphere?.time)
+        stopSnowballs()
         snow.start(world, active?.snowCover.orEmpty())
+        if (world?.name == GUILD_WORLD && active != null && (active.snowCover.isNotEmpty() || active.santa != null)) {
+            val plugin = ArcOriginPlugin.instance
+            snowballs = OriginSnowGame(world, plugin.flightDisplays(), snow::ownedDepth) { plaza.santa }
+            snowballs?.bind(plugin)
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onWorldUnload(event: WorldUnloadEvent) {
         if (event.world.name == GUILD_WORLD) {
             facades.clear()
+            stopSnowballs()
             snow.clear()
             winter.clear()
             plaza.clear()
@@ -911,6 +932,13 @@ object OriginPortalsModule : PluginModule, Listener {
             snow.tick()
             winter.tick(tick)
             plaza.tick(tick)
+            try {
+                snowballs?.tick()
+            } catch (failure: RuntimeException) {
+                if (failure is java.util.concurrent.CancellationException) throw failure
+                warn("Origin snowballs disabled until reload: {}", failure.message ?: failure.javaClass.simpleName)
+                stopSnowballs()
+            }
             val viewers = if (hasParticles) originPortalViewers(Bukkit.getOnlinePlayers()) else emptyMap()
             visuals.forEach { it.tick(tick, viewers) }
             tick = if (tick == Int.MAX_VALUE) 0 else tick + 1

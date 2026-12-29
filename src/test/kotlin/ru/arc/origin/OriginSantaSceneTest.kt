@@ -77,7 +77,7 @@ class OriginSantaSceneTest : FreeSpec({
         (OriginSantaPose.REST.hitDistance(actor, eye, aim, 10.0) != null) shouldBe true
         scene.hitDistance(eye, aim, 10.0) shouldBe null
         scene.close()
-        scene.onHit(PilloryThrow.TOMATO)
+        scene.onHit(PilloryThrow.TOMATO, mockk())
         scene.tick(2)
         scene.hitDistance(eye, aim, 10.0) shouldBe null
         scene.size shouldBe 0

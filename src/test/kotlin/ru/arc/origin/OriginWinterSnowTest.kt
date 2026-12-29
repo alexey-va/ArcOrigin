@@ -98,11 +98,15 @@ class OriginWinterSnowTest : FreeSpec({
             snow.tick()
             (block.blockData as Snow).layers shouldBe 8
             (slope.block(chunk).blockData as Snow).layers shouldBe 4
+            snow.ownedDepth(block) shouldBe 8
+            snow.ownedDepth(slope.block(chunk)) shouldBe 4
+            snow.ownedDepth(native.block(chunk)) shouldBe null
             snow.cancelled(block) shouldBe true
             snow.cancelled(grass, Material.DIRT) shouldBe true
             snow.cancelled(native.block(chunk)) shouldBe false
             slope.block(chunk).setBlockData(testLayer(3), false)
             snow.cancelled(slope.block(chunk)) shouldBe false
+            snow.ownedDepth(slope.block(chunk)) shouldBe null
             val recovery = OriginWinterSnow { testLayer(it) }
             recovery.start(world, listOf(bank, slope, native))
             recovery.tick()

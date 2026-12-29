@@ -84,6 +84,8 @@ internal class OriginPillory(
         private set
 
     fun flightStatus() = "ticker=${ticker != null} ${visuals.flightStatus()}"
+    val snowRelic get() = visuals.relic
+    val snowStocksVisible get() = visuals.stocksSkeletonVisible
 
     fun openFair(plugin: ArcOriginPlugin, source: ru.arc.config.Config) {
         try {
@@ -629,6 +631,7 @@ internal class OriginPillory(
     @EventHandler
     fun onInteractEntity(event: PlayerInteractEntityEvent) {
         val admin = event.player
+        if (OriginPortalsModule.snowInput(admin.uniqueId)) return
         if (seated(admin) != null) {
             event.isCancelled = true
             return

@@ -24,6 +24,8 @@ internal class FairGoblin(fair: FairPlay, at: Location) : FairAct(fair, at) {
     private var run: FairGoblinRun? = null
     private val mask = moving(1.0) { run?.feet?.clone()?.add(.0, .65, .0) }
     private val actor = scene(2) { mask }
+    val snowRun get() = run
+    val snowParts get() = actor.parts
     private var skin: (() -> ItemStack)? = null
     private var hit = emptyList<FairTarget>()
 

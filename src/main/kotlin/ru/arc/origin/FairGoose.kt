@@ -41,6 +41,7 @@ internal class FairGoose(fair: FairPlay, at: Location, private val relic: Pillor
         }
     }
     private val bird = scene(2) { body }
+    val snowParts get() = bird.parts
     private val skull = scene(2) { face }
     private var previous = emptyList<JobPart>()
     val headAway get() = relic.headAway
@@ -146,7 +147,7 @@ internal class FairGoose(fair: FairPlay, at: Location, private val relic: Pillor
     private fun palm(player: Player) = originPilloryRelease(player).apply { yaw = player.bodyYaw - 180f }
 
     private fun canCatch(player: Player) = !player.isSneaking && player.location.distanceSquared(at) <= 22 * 22 &&
-        !fair.blocksInput(player.uniqueId) && fair.free(player)
+        !OriginPortalsModule.snowInput(player.uniqueId) && !fair.blocksInput(player.uniqueId) && fair.free(player)
 
     private fun take(player: Player) {
         head = Held(player.uniqueId)

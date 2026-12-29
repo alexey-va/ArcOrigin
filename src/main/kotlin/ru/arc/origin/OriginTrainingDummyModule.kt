@@ -241,7 +241,7 @@ object OriginTrainingDummyModule : PluginModule, Listener {
         if (event.npc.id != settings.trainerNpcId || event.clicker.world.name != settings.world) return
         event.isCancelled = true
         event.setDelayedCancellation(true)
-        startChallenge(event.clicker, settings)
+        if (!OriginPortalsModule.snowInput(event.clicker.uniqueId)) startChallenge(event.clicker, settings)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
@@ -253,7 +253,7 @@ object OriginTrainingDummyModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onPreAttack(event: PrePlayerAttackEntityEvent) {
         val settings = config ?: return
-        if (!event.willAttack() || !isDummy(event.attacked.uniqueId, settings)) return
+        if (!event.willAttack() || !isDummy(event.attacked.uniqueId, settings) || OriginPortalsModule.snowInput(event.player.uniqueId)) return
         attacks[event.player.uniqueId] = OriginTrainingAttack(
             event.player.attackCooldown.toDouble().coerceIn(0.0, 1.0),
             System.currentTimeMillis(),
