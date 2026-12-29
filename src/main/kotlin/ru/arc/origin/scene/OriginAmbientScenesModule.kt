@@ -108,6 +108,8 @@ object OriginAmbientScenesModule : PluginModule, Listener {
 
     internal fun bankCue(actorId: Int) = service?.bankCue(actorId)
 
+    internal fun waitingCue(id: Int) = service?.waitingCue(id)
+
     internal fun bankVisible(id: Int, uuid: UUID, y: Double) = service?.bankVisible(id, uuid, y) == true
 
     internal fun busy(actorId: Int) = service?.busy(actorId) == true
@@ -140,7 +142,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcClick(event: NPCRightClickEvent) {
         if (ru.arc.origin.OriginPortalsModule.snowInput(event.clicker.uniqueId)) return
-        if (service?.pensionClick(event.npc) == true) return
+        if (service?.bankClick(event.npc) == true) return
         service?.dozorInteracted(event.npc)
         service?.talk(event.npc, event.clicker.uniqueId)
         service?.interruptActor(
@@ -153,7 +155,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onNpcLeftClick(event: NPCLeftClickEvent) {
         if (ru.arc.origin.OriginPortalsModule.snowInput(event.clicker.uniqueId)) return
-        if (service?.pensionClick(event.npc) == true) return
+        if (service?.bankClick(event.npc) == true) return
         if (service?.dozorInteracted(event.npc) == true ||
             (event.npc.id == Artisan.EDGAR.id && event.npc.uniqueId == Artisan.EDGAR.uuid)) {
             service?.talk(event.npc, event.clicker.uniqueId)
@@ -243,7 +245,7 @@ private class OriginSceneService(
 ) : AutoCloseable {
     private val tasks = LifecycleTaskScope()
     private val coordinator = OriginSceneCoordinator()
-    private val pension = plan.scenes.firstOrNull { it.id == OriginPensionScene.ID }?.let(::OriginPensionScene)
+    private val bankQueue = plan.scenes.firstOrNull { it.id == OriginBankQueue.ID }?.let(::OriginBankQueue)
     private val replyOwner = UUID.randomUUID()
     private val savva = OriginSavvaSeat(plan)
     private val visits = ForgeVisits()
@@ -274,13 +276,15 @@ private class OriginSceneService(
     }
 
     /** Never cancel the Citizens event. ARC owns the cashier's service, including during a return walk. */
-    fun pensionClick(actor: NPC): Boolean {
-        val bank = pension ?: return false
+    fun bankClick(actor: NPC): Boolean {
+        val bank = bankQueue ?: return false
         if (!bank.owns(actor.id, actor.uniqueId) || !actor.isSpawned || actor.entity.world.name != plan.world) return false
         val now = System.currentTimeMillis()
         if (bank.answering(now)) return true
+        // Preserve the speaker even when this click completes the return synchronously.
+        val text = bank.reply(actor.id, now, plan.speechDurationTicks)
         active.values.firstOrNull { it.scene === bank.scene }?.let { finish(it, "player-click") }
-        val text = bank.reply(actor.id, now, plan.speechDurationTicks) ?: return true
+        if (text == null) return true
         (actor.entity as? LivingEntity)?.swingMainHand()
         showSpeech(replyOwner, actor.id, text, plan.speechDurationTicks.toInt())
         return true
@@ -350,13 +354,15 @@ private class OriginSceneService(
         scene.cycles.map { cycle -> OriginSceneCycleKey(scene.id, cycle.id) }
     }
 
+    fun waitingCue(id: Int) = bankQueue?.waitingCue(id, System.currentTimeMillis())
+
     fun bankVisible(id: Int, uuid: UUID, y: Double) =
-        pension?.let { it.owns(id, uuid) && it.audienceAt(y) } == true
+        bankQueue?.let { it.owns(id, uuid) && it.audienceAt(y) } == true
 
     // Sample the stage clock on the render tick. Consecutive instant actions leave the first
     // visible wait, walk or strike in control, including when someone joins mid-performance.
     fun bankCue(id: Int): BankCue? {
-        val bank = pension ?: return null
+        val bank = bankQueue ?: return null
         val run = active.values.firstOrNull { it.scene === bank.scene && id in it.cycle.actorIds } ?: return null
         if (run.execution.phase != OriginSceneExecutionPhase.RUNNING) return null
         return BankCue(run.cycle.id, run.execution.stepId ?: return null, Bukkit.getCurrentTick() - run.stepStartedTick, bank.stage)
@@ -378,7 +384,8 @@ private class OriginSceneService(
                     running != null -> running.execution.reason ?: "working"
                     Bukkit.getWorld(plan.world) == null -> "world-unavailable"
                     !hasAudience(scene) -> "no-audience"
-                    pension?.scene === scene && pension.answering(now) -> "reply"
+                    bankQueue?.scene === scene && bankQueue.answering(now) -> "reply"
+                    bankQueue?.scene === scene && cycle.id != bankQueue.due -> "in-line"
                     cooldown > 0L -> "cooldown"
                     cycle.actorIds.any(busyActors::contains) -> "actor-leased"
                     playerOccupiesYieldZone(scene, cycle) -> "player-proximity"
@@ -415,7 +422,7 @@ private class OriginSceneService(
             ?: return OriginSceneStartResult.Unknown(sceneId, cycleId)
         val key = OriginSceneCycleKey(sceneId, cycleId)
         if (playerOccupiesYieldZone(scene, cycle)) return OriginSceneStartResult.Busy(key, "player-near-yield-anchor")
-        if (pension?.scene === scene && (!hasAudience(scene) || pension.answering(System.currentTimeMillis()))) {
+        if (bankQueue?.scene === scene && (!hasAudience(scene) || bankQueue.answering(System.currentTimeMillis()))) {
             return OriginSceneStartResult.Busy(key, "window-unavailable")
         }
 
@@ -439,7 +446,7 @@ private class OriginSceneService(
         val world = Bukkit.getWorld(plan.world)
         if (world == null) {
             savva.close()
-            pension?.let(::clearReplies)
+            bankQueue?.let(::clearReplies)
             active.values.toList().forEach { interruptCycle(it, "world-unavailable") }
             return
         }
@@ -471,13 +478,13 @@ private class OriginSceneService(
             }
         for (scene in plan.scenes.shuffled()) {
             if (!hasAudience(scene)) {
-                if (pension?.scene === scene) {
+                if (bankQueue?.scene === scene) {
                     active.values.firstOrNull { it.scene === scene }?.let { finish(it, "no-audience") }
-                    clearReplies(pension)
+                    clearReplies(bankQueue)
                 }
                 continue
             }
-            if (pension?.scene === scene && pension.answering(now)) continue
+            if (bankQueue?.scene === scene && bankQueue.answering(now)) continue
             if (active.values.count { it.scene.id == scene.id } >= scene.maxConcurrentCycles) continue
             if (scene.id == "mount-yard") {
                 val actor = npc(OriginDozorGreetings.NPC_ID)
@@ -492,7 +499,9 @@ private class OriginSceneService(
                 if (active.values.count { it.scene.id == scene.id } >= scene.maxConcurrentCycles) continue
             }
             val cyclesById = scene.cycles.associateBy { it.id }
-            val offered = scene.cycles.filterNot { cycle -> cycle.actorIds.any(talking::contains) }
+            val offered = scene.cycles.filter { cycle ->
+                (bankQueue?.scene !== scene || cycle.id == bankQueue.due) && cycle.actorIds.none(talking::contains)
+            }
             val readyCycleIds = coordinator.readyCycleIds(scene.id, offered.associate { it.id to it.actorIds }, now)
             for (cycleId in readyCycleIds) {
                 val cycle = cyclesById.getValue(cycleId)
@@ -544,6 +553,7 @@ private class OriginSceneService(
             override fun release(reason: String) = release(running, reason)
             override fun reportFailure(stage: String, failure: Exception) = reportFailure(running, stage, failure)
         })
+        if (bankQueue?.scene === scene) bankQueue.begin(cycle.id)
         active[lease.token] = running
         info(
             "ORIGIN_SCENE phase=CYCLE_STARTED scene={} cycle={} actors={} trigger={}",
@@ -567,13 +577,13 @@ private class OriginSceneService(
 
     private fun hasAudience(scene: OriginSceneDefinition): Boolean {
         val rangeSquared = scene.audienceRange * scene.audienceRange
-        if (pension?.scene === scene) {
+        if (bankQueue?.scene === scene) {
             val world = Bukkit.getWorld(plan.world) ?: return false
             val anchor = scene.anchor.inWorld(world)
             return world.isChunkLoaded(anchor.blockX shr 4, anchor.blockZ shr 4) &&
                 world.getNearbyPlayers(anchor, scene.audienceRange).any {
                     !it.isDead && it.gameMode != GameMode.SPECTATOR && !it.hasMetadata("NPC") &&
-                        pension.audienceAt(it.y) && it.location.distanceSquared(anchor) <= rangeSquared
+                        bankQueue.audienceAt(it.y) && it.location.distanceSquared(anchor) <= rangeSquared
                 }
         }
         return Bukkit.getOnlinePlayers().any { player ->
@@ -623,7 +633,7 @@ private class OriginSceneService(
             return
         }
 
-        if (pension?.scene === running.scene) running.stepStartedTick = Bukkit.getCurrentTick()
+        if (bankQueue?.scene === running.scene) running.stepStartedTick = Bukkit.getCurrentTick()
         when (val step = running.cycle.steps[index]) {
             is OriginArtisanStep -> step.play(npc(step.actorId), running.scene, running.cycle, running.resources,
                 running.execution, index, available = {
@@ -634,7 +644,7 @@ private class OriginSceneService(
             }
             is OriginSceneStep.Move -> move(running, index, step)
             is OriginSceneStep.MoveGroup -> moveGroup(running, index, step)
-            is OriginSceneStep.Wait -> later(running, step.ticks) { runStep(running, index + 1) }
+            is OriginSceneStep.Wait -> step.play(running.execution, index) { playSound(running, it) }
             is OriginSceneStep.LookAtAnchor -> {
                 npc(step.actorId)?.takeIf(NPC::isSpawned)?.let { actor ->
                     val target = running.scene.anchors.getValue(step.anchor).inWorld(actor.entity.world)
@@ -680,7 +690,7 @@ private class OriginSceneService(
                 runStep(running, index + 1)
             }
             is OriginSceneStep.Sound -> {
-                playSound(running.scene, stepLocation(running, step.actorId, step.anchor), step.sound, step.volume, step.pitch)
+                playSound(running, step)
                 runStep(running, index + 1)
             }
             is OriginSceneStep.Particle -> {
@@ -1203,12 +1213,16 @@ private class OriginSceneService(
         }
     }
 
+    private fun playSound(running: ActiveOriginSceneCycle, step: OriginSceneStep.Sound) {
+        playSound(running.scene, stepLocation(running, step.actorId, step.anchor), step.sound, step.volume, step.pitch)
+    }
+
     private fun playSound(scene: OriginSceneDefinition, location: Location?, soundName: String, volume: Float, pitch: Float) {
         if (location == null) return
         val sound = SoundUtils.getSound(soundName) ?: return
-        if (pension?.scene === scene) {
+        if (bankQueue?.scene === scene) {
             for (viewer in location.world.getNearbyPlayers(location, scene.audienceRange)) {
-                if (pension.audienceAt(viewer.y)) viewer.playSound(location, sound, volume, pitch)
+                if (bankQueue.audienceAt(viewer.y)) viewer.playSound(location, sound, volume, pitch)
             }
         } else location.world.playSound(location, sound, volume, pitch)
     }
@@ -1289,7 +1303,7 @@ private class OriginSceneService(
         running.resources.cleanupForReturn(restoreFacing = running.cycle.observesOnly && keepMounted).forEach { failure ->
             failures += IllegalStateException("Scene ${failure.resource} ${failure.id} cleanup failed", failure.failure)
         }
-        if (!keepMounted || pension?.scene === running.scene) running.speechActors.forEach { actorId ->
+        if (!keepMounted || bankQueue?.scene === running.scene) running.speechActors.forEach { actorId ->
             try {
                 OriginNpcHolograms.clearTemporaryBubble(actorId, speechOwner(running.lease.token))
                 speech[actorId]?.takeIf { it.owner == running.lease.token }?.let { bubble ->
@@ -1313,7 +1327,7 @@ private class OriginSceneService(
         originSceneReturnActorIds(running.cycle.actorIds, running.mountedPairs, keepMounted).forEach { actorId ->
             val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return@forEach
             val home = running.scene.actors.getValue(actorId).home.inWorld(world)
-            if (pension?.scene === running.scene && actor.entity.location.distanceSquared(home) <= .04) {
+            if (bankQueue?.scene === running.scene && actor.entity.location.distanceSquared(home) <= .04) {
                 smoothNpcRotation(actor, home.yaw, home.pitch)
                 return@forEach
             }
@@ -1416,7 +1430,7 @@ private class OriginSceneService(
         val cooldown = running.cycle.cooldownMillis.random()
         val now = System.currentTimeMillis()
         coordinator.release(running.lease, now, cooldown)
-        if (pension?.scene === running.scene) pension.pause(coordinator, running.cycle.id, now, cooldown)
+        if (bankQueue?.scene === running.scene) bankQueue.pause(coordinator, now, cooldown)
         lastResults[OriginSceneCycleKey(running.scene.id, running.cycle.id)] = reason
         running.cycle.actorIds.mapNotNull(::npc).filter(NPC::isSpawned).forEach { actor ->
             try { actor.entity.removeScoreboardTag(BUSY_TAG) }
@@ -1450,7 +1464,7 @@ private class OriginSceneService(
 
     private fun speechOwner(token: UUID): String = "origin-scene:$token"
 
-    private fun clearReplies(bank: OriginPensionScene) {
+    private fun clearReplies(bank: OriginBankQueue) {
         if (!bank.stopReply()) return
         for (actor in bank.scene.actors.values) {
             if (actor.clickReply == null) continue
@@ -1537,7 +1551,7 @@ private class OriginSceneService(
     private fun npc(id: Int): NPC? {
         val actor = runCatching { CitizensAPI.getNPCRegistry().getById(id) }.getOrNull() ?: return null
         // Check every lookup, including home recovery. A newly reused Citizens ID is never ours.
-        val bank = pension ?: return actor
+        val bank = bankQueue ?: return actor
         if (id !in bank.scene.actors) return actor
         return actor.takeIf { bank.owns(id, it.uniqueId) && (!it.isSpawned || it.entity.world.name == plan.world) }
     }
@@ -1574,7 +1588,7 @@ private class OriginSceneService(
         active.values.toList().forEach { it.execution.close() }
         active.clear()
         coordinator.clear()
-        pension?.let(::clearReplies)
+        bankQueue?.let(::clearReplies)
         speech.toMap().forEach { (actorId, bubble) ->
             try { removeSpeech(actorId, bubble.display) }
             catch (failure: Exception) { warn("ORIGIN_SCENE phase=FAILED stage=speech-close npc=$actorId", failure) }

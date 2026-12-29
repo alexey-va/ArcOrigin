@@ -60,9 +60,11 @@ internal fun scribeHead(pose: ScribePose, skin: (() -> ItemStack)? = null): JobP
 /** The same rigid parts and hand contacts drive both the public scene and the offline preview. */
 internal fun scribeActorFrame(
     npcId: Int, pose: ScribePose, skin: (() -> ItemStack)? = null, seated: DiningGuestRig? = null,
+    bankVisitor: String? = null,
 ): List<JobPart> = buildList {
     val artisan = Artisan.byId(npcId)
     val bank = artisan?.bankActor == true
+    val costume = bankVisitor?.let { BankCostume.forVisitor(npcId, it) }
     val guest = seated?.style
     require(npcId == 399 || npcId == 402 || artisan != null || guest != null)
     val kaspar = npcId == 399
@@ -87,13 +89,18 @@ internal fun scribeActorFrame(
     val white = Material.WHITE_WOOL
     val pale = Material.SMOOTH_SANDSTONE
     val slate = Material.CYAN_TERRACOTTA
-    val coat = guest?.coat ?: artisan?.shirt ?: if (kaspar) red else green
+    val coat = costume?.shirt ?: guest?.coat ?: artisan?.shirt ?: if (kaspar) red else green
     val stripe = guest?.trim ?: artisan?.trim ?: if (kaspar) gold else black
-    val hand = if (guest != null) Material.WHITE_TERRACOTTA else artisan?.glove ?: if (kaspar) pale else Material.BLACK_TERRACOTTA
+    val hand = costume?.glove ?: if (guest != null) Material.WHITE_TERRACOTTA else artisan?.glove ?: if (kaspar) pale else Material.BLACK_TERRACOTTA
+    val trousers = costume?.trousers ?: artisan?.trousers
 
-    cloth("coat", coat, .0, .373, .0, .494, .738, .253)
-    cloth("belt", if (bank) Material.BROWN_TERRACOTTA else black, .0, .048, .013, .507, .076, .300)
-    if (bank) {
+    val skull = scribeHead(pose, skin)
+    val torso = JobPart("coat", body(.0, .373), costume?.vest ?: coat, .494, .738, .253, yaw, pitch = lean, worldLight = true)
+    add(torso)
+    cloth("belt", costume?.belt ?: if (bank) Material.BROWN_TERRACOTTA else black, .0, .048, .013, .507, .076, .300)
+    if (costume != null) {
+        costume.dress(this, skull, torso, pose)
+    } else if (bank) {
         // The skirt follows the hips, leaving the two shins and boots free to step under its hem.
         val hem = if (artisan == Artisan.ZINAIDA) .326 else .238
         add(JobPart("skirt", local(.0, hip - hem / 2 + .01, .0), artisan.trousers,
@@ -183,7 +190,6 @@ internal fun scribeActorFrame(
         cloth("lock", Material.OXIDIZED_COPPER, .187, .397, .176, .081, .688, .077)
     }
 
-    val skull = scribeHead(pose, skin)
     val heading = skull.yaw
     val pitch = skull.pitch
     val head = skull.at
@@ -201,7 +207,7 @@ internal fun scribeActorFrame(
             face("eye-$s", white, s * .129, -.030, .242, .120, .062, .017)
             face("iris-$s", Material.GREEN_CONCRETE, s * .102, -.030, .253, .061, .063, .011)
         }
-    } else {
+    } else if (costume == null) {
         add(skull)
     }
 
@@ -233,9 +239,9 @@ internal fun scribeActorFrame(
             add(JobPart("$name-$key", top - v * .5, mat, w, sqrt(v.dot(v)) + .019, w, stance,
                 pitch = atan2(v.dot(aheadLeg), v.y), worldLight = true))
         }
-        leg("thigh", artisan?.trousers ?: if (kaspar) white else slate, thigh, knee, .239)
+        leg("thigh", trousers ?: if (kaspar) white else slate, thigh, knee, .239)
         if (!covered) {
-            leg("shin", artisan?.trousers ?: if (seated != null) slate else if (kaspar) pale else white, knee, ankle, .231)
+            leg("shin", trousers ?: if (seated != null) slate else if (kaspar) pale else white, knee, ankle, .231)
             add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, foot + .020),
                 if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance, worldLight = true))
         }
@@ -283,9 +289,11 @@ internal fun scribeActorFrame(
                 w, atan2(sine, width.x), pitch = if (key == "hand") pitch + Math.PI / 2 else pitch, basePitch = base, worldLight = true))
         }
         link("sleeve", coat, shoulder, elbow, .225, -.255, 1.09)
-        if (bank && artisan != Artisan.NINA) link("cuff", stripe, elbow, grip, .207, .512, .778)
-        else link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
-        val forearm = if (artisan == Artisan.NINA) hand else guest?.coat ?: artisan?.shirt ?: if (kaspar) pale else green
+        if (costume == null) {
+            if (bank && artisan != Artisan.NINA) link("cuff", stripe, elbow, grip, .207, .512, .778)
+            else link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
+        }
+        val forearm = costume?.forearm ?: if (artisan == Artisan.NINA) hand else guest?.coat ?: artisan?.shirt ?: if (kaspar) pale else green
         link("forearm", forearm, elbow, grip, .195, -.110, .88)
         if (hammer == null && !bank) {
             add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw, worldLight = true))

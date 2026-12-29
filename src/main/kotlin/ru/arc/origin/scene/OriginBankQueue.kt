@@ -1,0 +1,98 @@
+package ru.arc.origin.scene
+
+import ru.arc.origin.Artisan
+import ru.arc.origin.BankCue
+import ru.arc.origin.BankStage
+import ru.arc.origin.BankVisitor
+import java.util.UUID
+import kotlin.math.abs
+
+/** Roles change only at the entrance. The next customer keeps their face, place and reply. */
+internal class OriginBankQueue(val scene: OriginSceneDefinition) {
+    val stage = BankStage(scene)
+    private val scripts = scene.cycles.associateBy { it.id }
+    private val idle = scripts.keys.associateWith { BankCue(it, "idle", 0, stage) }
+    private var front = BankVisitor.PASSBOOK
+    private var served = false
+    private var speaker: Int? = null
+    private var replyUntil = 0L
+
+    // A previous two-play installation is still usable until the new hall file is activated.
+    private val waiting get() = front.next.takeIf { it.cycle in scripts } ?: BankVisitor.PASSBOOK
+    val due get() = (if (served) waiting else front).cycle
+
+    fun begin(cycle: String) {
+        front = requireNotNull(BankVisitor.byCycle(cycle))
+        served = false
+    }
+
+    fun visitor(id: Int, now: Long): BankVisitor? = when (id) {
+        front.actorId -> front.takeIf { !served || speaker == id && answering(now) }
+        waiting.actorId -> waiting
+        else -> null
+    }
+
+    // Retain the witness's prop on the way home and during the break, without a new animation clock.
+    fun waitingCue(id: Int, now: Long) = visitor(id, now)?.let { idle.getValue(it.cycle) }
+
+    fun owns(id: Int, uuid: UUID): Boolean = scene.actors[id]?.uuid == uuid
+
+    fun audienceAt(y: Double): Boolean = abs(y - scene.anchor.y) <= requireNotNull(scene.audienceHeight)
+
+    fun answering(now: Long) = now < replyUntil
+
+    fun stopReply(): Boolean {
+        if (replyUntil == 0L) return false
+        speaker = null
+        replyUntil = 0L
+        return true
+    }
+
+    fun reply(id: Int, now: Long, durationTicks: Long): String? {
+        if (answering(now)) return null
+        val visitor = visitor(id, now) ?: return null
+        val text = scripts.getValue(visitor.cycle).visitorReply ?: scene.actors[id]?.clickReply ?: return null
+        speaker = id
+        replyUntil = now + durationTicks * 50
+        return text
+    }
+
+    /** Release runs after the return walk, including interruptions. Time away never skips a turn. */
+    fun pause(coordinator: OriginSceneCoordinator, now: Long, cooldown: Long) {
+        served = true
+        coordinator.delay(ID, due, now + cooldown)
+    }
+
+    companion object {
+        const val ID = "blokbank"
+
+        fun validate(scene: OriginSceneDefinition) {
+            val identities = Artisan.entries.filter { it.bankActor }.associate { it.id to it.uuid }
+            require(scene.actors.mapValues { it.value.uuid } == identities) {
+                "Blokbank roles must match the pinned cashier and visitor models"
+            }
+            require(scene.anchors.keys.containsAll(listOf("counter", "window", "aside", "queue"))) {
+                "Blokbank gestures need the counter, window, aside and queue anchors"
+            }
+            val cashier = scene.actors.values.singleOrNull { it.clickReply == null }
+            require(cashier != null && cashier.id == Artisan.NINA.id && scene.maxConcurrentCycles == 1 && scene.audienceHeight != null) {
+                "Only the Blokbank cashier must leave clicks to the bank"
+            }
+            val plays = scene.cycles.map { it.id }
+            val legacy = plays == listOf("passbook", "ticket")
+            require(legacy || plays == BankVisitor.entries.map { it.cycle }) {
+                "Blokbank needs the full queue in witness order"
+            }
+            for (cycle in scene.cycles) {
+                val visitor = requireNotNull(BankVisitor.byCycle(cycle.id))
+                require(visitor == BankVisitor.PASSBOOK || visitor == BankVisitor.TICKET || !cycle.visitorReply.isNullOrBlank()) {
+                    "Blokbank guest ${cycle.id} has no click reply"
+                }
+                require(cycle.actorIds == scene.actors.keys && cycle.steps.none {
+                    it is OriginSceneStep.Move && it.actorId == cashier.id ||
+                        it is OriginSceneStep.MoveGroup && cashier.id in it.actorIds
+                }) { "Blokbank must lease the full cast and leave the cashier at the window" }
+            }
+        }
+    }
+}

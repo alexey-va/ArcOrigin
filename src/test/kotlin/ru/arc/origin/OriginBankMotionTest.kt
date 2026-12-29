@@ -5,7 +5,7 @@ import io.kotest.matchers.shouldBe
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import org.joml.Vector3f
-import ru.arc.origin.scene.OriginPensionScene
+import ru.arc.origin.scene.OriginBankQueue
 import ru.arc.origin.scene.OriginScenePlan
 import ru.arc.origin.scene.OriginSceneStep
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -18,7 +18,7 @@ class OriginBankMotionTest : StringSpec({
         val dir = Files.createTempDirectory("bank-rig-")
         try {
             MockBukkitTestRuntime.open().use {
-                val scene = OriginScenePlan.load(dir, mergeDefaults = true).scene(OriginPensionScene.ID)
+                val scene = OriginScenePlan.load(dir, mergeDefaults = true).scene(OriginBankQueue.ID)
                 stage = BankStage(scene)
                 fun step(play: String, key: String) = scene.cycles.single { it.id == play }.let {
                     it.steps[it.stepIds.indexOf(key)]

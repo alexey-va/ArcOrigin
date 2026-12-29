@@ -143,6 +143,11 @@ class OriginScribeActorTest {
             mockkObject(OriginAmbientScenesModule)
             every { OriginAmbientScenesModule.bankVisible(any(), any(), any()) } returns true
             every { OriginAmbientScenesModule.bankCue(any()) } returns null
+            val stage = BankStage(home, home, home, home.offset(dz = 1.0), home)
+            for (guest in listOf(BankVisitor.PASSBOOK, BankVisitor.TICKET)) {
+                every { OriginAmbientScenesModule.waitingCue(guest.actorId) } returns
+                    BankCue(guest.cycle, "idle", 0, stage)
+            }
             for (role in Artisan.entries.filter { it.greetsVisitors || it.bankActor }) villager(true, role)
         } finally {
             unmockkObject(OriginAmbientScenesModule)
@@ -304,6 +309,15 @@ class OriginScribeActorTest {
                             click()
                             tracked = false
                             click()
+                            if (role == Artisan.ZINAIDA || role == Artisan.TAISIYA) {
+                                tracked = true
+                                sneaking = false
+                                every { OriginAmbientScenesModule.waitingCue(role.id) } returns null
+                                cast.tick(world, both)
+                                verify(exactly = 1) { nearby.hideEntity(plugin, hit) }
+                                // Even a stale click packet cannot reach a customer who has left.
+                                click()
+                            }
                             assertEquals(listOf(false, true), clicks)
                             verify(exactly = 1) { commands.dispatch(nearby, CommandTrait.Hand.RIGHT) }
                             cast.greetings = DeskGreetingSettings(enabled = false)

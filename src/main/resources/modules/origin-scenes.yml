@@ -2011,11 +2011,11 @@ scenes:
       467:
         uuid: "41fb5709-91ec-40a0-8ed3-00ae7373d9a2"
         home: "-64.40,78.0625,8.65,0,0"
-        click-reply: "За мной будете.\nЯ за пенсией!"
+        click-reply: "Я отойду. Скажи,\nчто я тут стояла!"
       468:
         uuid: "bd9c4203-6cea-45a6-99f9-7d7f3daebc73"
         home: "-65.38,78.0625,9.40,-35,0"
-        click-reply: "Мы с Зиной вместе!\nА вы за кем?"
+        click-reply: "А тебя я тут\nс утра не видела!"
     anchor-ids: [aisle, bend, queue, window, counter, aside, zina-home, taya-home]
     anchors:
       aisle: "-64.45,78.0625,10.5"
@@ -2042,26 +2042,26 @@ scenes:
         corner-smoothing-lead: 0.12
         path-shortcut-max-deviation: 0.26
         maximum-step-height: 0.125
-    cycle-ids: [passbook, ticket]
+    cycle-ids: [passbook, ticket, miner, fish, bride, courier, farmer, guard, pirate, baker]
     cycles:
       passbook:
         actor-ids: ["466", "467", "468"]
         initial-delay-seconds: 3
-        cooldown-min-seconds: 36
-        cooldown-max-seconds: 54
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
         step-ids: [ask-taya, listen, settle, pension, think, yesterday, heard, book, approach, window,
-                   face-nina, glance, wait-turn, bang, demand, protest, taya-bend, taya-queue, taya-watch, ledger,
+                   face-nina, glance, wait-turn, bang, outcry, demand, protest, taya-bend, taya-queue, taya-watch, ledger,
                    check, turn-page, read, answer, paid, silence, object, to-whom, glare, notice,
-                   recognise, reaction, wrong-book, realise, aside, turn-back, offer, wave, exchange, laugh,
+                   recognise, reaction, retort, wrong-book, realise, aside, turn-back, offer, wave, exchange, laugh,
                    my-book, lower, join-window, follow, leave, leave-aisle, leave-home, receipt, heard-again, goodbye,
                    taya-out, taya-home]
         steps:
           ask-taya: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
           listen: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
           settle: {type: WAIT, ticks: 10}
-          pension: {type: SPEECH, actor-id: 467, text: "Тая, пенсию дали?", duration-ticks: 44}
+          pension: {type: SPEECH, actor-id: 467, text: "Тая, пенсия пришла?", duration-ticks: 44}
           think: {type: WAIT, ticks: 49}
-          yesterday: {type: SPEECH, actor-id: 468, text: "Мне ещё вчера!", duration-ticks: 38}
+          yesterday: {type: SPEECH, actor-id: 468, text: "Вчера! Уже и нету.", duration-ticks: 38}
           heard: {type: WAIT, ticks: 42}
           book: {type: EQUIP, actor-id: 467, material: BOOK}
           approach: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
@@ -2070,7 +2070,8 @@ scenes:
           glance: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
           wait-turn: {type: WAIT, ticks: 8}
           bang: {type: SWING, actor-id: 467, feedback-anchor: counter, repetitions: 2, period-ticks: 9, contact-ticks: 3, sound: BLOCK_WOOD_HIT, sound-volume: 0.33, sound-pitch: 0.82}
-          demand: {type: SPEECH, actor-id: 467, text: "А моя пенсия где?!", duration-ticks: 45}
+          outcry: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.44, pitch: 1.31}
+          demand: {type: SPEECH, actor-id: 467, text: "Нинка! А мою\nкуда дела?!", duration-ticks: 45}
           protest: {type: WAIT, ticks: 16}
           taya-bend: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
           taya-queue: {type: MOVE, actor-id: 468, anchor: queue, route-profile: queue}
@@ -2080,15 +2081,16 @@ scenes:
           turn-page: {type: SWING, actor-id: 466, feedback-anchor: counter, contact-ticks: 3, sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.32}
           read: {type: WAIT, ticks: 31}
           answer: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
-          paid: {type: SPEECH, actor-id: 466, text: "По этой книжке\nвчера и выдали.", duration-ticks: 63}
+          paid: {type: SPEECH, actor-id: 466, text: "По этой книжке\nвчера всё сняли.", duration-ticks: 63}
           silence: {type: WAIT, ticks: 68}
           object: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
-          to-whom: {type: SPEECH, actor-id: 467, text: "Кому?! Я бы помнила!", duration-ticks: 51}
+          to-whom: {type: SPEECH, actor-id: 467, text: "Кто снял?!\nЯ дома лежала!", duration-ticks: 51}
           glare: {type: SWING, actor-id: 467}
           notice: {type: WAIT, ticks: 56}
           recognise: {type: SWING, actor-id: 468}
           reaction: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
-          wrong-book: {type: SPEECH, actor-id: 468, text: "Зин! Это ж моя книжка!", duration-ticks: 54}
+          retort: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.35, pitch: 1.52}
+          wrong-book: {type: SPEECH, actor-id: 468, text: "Зинка, ты чего?!\nКнижка-то моя!", duration-ticks: 55}
           realise: {type: WAIT, ticks: 60}
           aside: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
           turn-back: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
@@ -2096,7 +2098,7 @@ scenes:
           wave: {type: SWING, actor-id: 467, contact-ticks: 3}
           exchange: {type: EQUIP, actor-id: 467, material: AIR}
           laugh: {type: EQUIP, actor-id: 468, material: BOOK}
-          my-book: {type: SPEECH, actor-id: 467, text: "Тогда моя у тебя!", duration-ticks: 46}
+          my-book: {type: SPEECH, actor-id: 467, text: "На! И не ори тут!", duration-ticks: 46}
           lower: {type: WAIT, ticks: 51}
           join-window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
           follow: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
@@ -2104,16 +2106,16 @@ scenes:
           leave-aisle: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
           leave-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
           receipt: {type: SWING, actor-id: 466, feedback-anchor: counter, contact-ticks: 3, sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.25}
-          heard-again: {type: SPEECH, actor-id: 466, text: "Зинаида! Вернитесь!", duration-ticks: 44}
-          goodbye: {type: WAIT, ticks: 50}
+          heard-again: {type: SPEECH, actor-id: 466, text: "Зин! А за своей-то\nкогда придёшь?!", duration-ticks: 58}
+          goodbye: {type: WAIT, ticks: 63}
           taya-out: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
           taya-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
       ticket:
         actor-ids: ["466", "467", "468"]
-        initial-delay-seconds: 32
-        cooldown-min-seconds: 36
-        cooldown-max-seconds: 54
-        step-ids: [first, wait-here, bend, approach, aside, look, excuse, pause, let-pass, watch, slip, window, notice, serve, demand, wait, ask, wait-slip, offer, tap, scan, read, list, wait-list, turn, object, wait-answer, recognise, tell, wait-news, glance, shopping, wait-laugh, leave, exit, join, return]
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [first, wait-here, bend, approach, aside, look, excuse, pause, let-pass, watch, slip, window, notice, serve, outcry, demand, wait, retort, ask, wait-slip, offer, tap, scan, read, list, wait-list, turn, object, wait-answer, recognise, tell, wait-news, glance, shopping, wait-laugh, leave, exit, join, return]
         steps:
           first: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
           wait-here: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
@@ -2121,7 +2123,7 @@ scenes:
           approach: {type: MOVE, actor-id: 468, anchor: aisle, route-profile: queue}
           aside: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
           look: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
-          excuse: {type: SPEECH, actor-id: 468, text: "Зин, я на минуточку!", duration-ticks: 48}
+          excuse: {type: SPEECH, actor-id: 468, text: "Пусти, милок.\nЯ только спрошу.", duration-ticks: 48}
           pause: {type: WAIT, ticks: 52}
           let-pass: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
           watch: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
@@ -2129,26 +2131,329 @@ scenes:
           window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
           notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
           serve: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
-          demand: {type: SPEECH, actor-id: 468, text: "Пенсию давайте!\nЯ с утра тут стою!", duration-ticks: 63}
+          outcry: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_NO, volume: 0.45, pitch: 1.53}
+          demand: {type: SPEECH, actor-id: 468, text: "Я сто третья!\nГде моя пенсия?!", duration-ticks: 63}
           wait: {type: WAIT, ticks: 68}
-          ask: {type: SPEECH, actor-id: 466, text: "А талон у вас есть?", duration-ticks: 45}
+          retort: {type: SOUND, actor-id: 466, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.27, pitch: 1.16}
+          ask: {type: SPEECH, actor-id: 466, text: "Талон-то покажите.", duration-ticks: 45}
           wait-slip: {type: WAIT, ticks: 49}
-          offer: {type: SPEECH, actor-id: 468, text: "Вот он! Глядите!", duration-ticks: 42}
+          offer: {type: SPEECH, actor-id: 468, text: "А это тебе что?!", duration-ticks: 42}
           tap: {type: SWING, actor-id: 468, feedback-anchor: counter, contact-ticks: 3, sound: ITEM_BOOK_PAGE_TURN, sound-volume: 0.35, sound-pitch: 1.28}
           scan: {type: LOOK_AT_POINT, actor-id: 466, anchor: counter}
           read: {type: WAIT, ticks: 44}
-          list: {type: SPEECH, actor-id: 466, text: "Хлеб, укроп, сметана…", duration-ticks: 53}
+          list: {type: SPEECH, actor-id: 466, text: "«Батон, сметана,\nпучок укропа…»", duration-ticks: 53}
           wait-list: {type: WAIT, ticks: 59}
           turn: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
           object: {type: SPEECH, actor-id: 468, text: "Да где ж мой талон?!", duration-ticks: 48}
           wait-answer: {type: WAIT, ticks: 53}
           recognise: {type: SWING, actor-id: 467}
-          tell: {type: SPEECH, actor-id: 467, text: "Так с ним твой дед\nв лавку пошёл!", duration-ticks: 67}
+          tell: {type: SPEECH, actor-id: 467, text: "Так дед ваш с ним\nв булочную ушёл!", duration-ticks: 67}
           wait-news: {type: WAIT, ticks: 72}
           glance: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
-          shopping: {type: SPEECH, actor-id: 468, text: "Лишь бы сдачу принёс…", duration-ticks: 54}
+          shopping: {type: SPEECH, actor-id: 468, text: "Ой, купит же\nсто три батона!", duration-ticks: 54}
           wait-laugh: {type: WAIT, ticks: 61}
           leave: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
           exit: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
           join: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
           return: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+      miner:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Шаг назад.\nТут щепки летят."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [approach, window, turn, notice, attend, watch, settle, voice-1, line-1,
+                   beat-1, line-2, beat-2, line-3, beat-3, voice-4, line-4, beat-4, voice-5,
+                   line-5, beat-5, line-6, beat-6, dismiss, exit, home, next-exit, next-home]
+        steps:
+          approach: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 467, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
+          attend: {type: MOVE, actor-id: 468, anchor: aside, route-profile: queue}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          settle: {type: WAIT, ticks: 10}
+          voice-1: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 0.82}
+          line-1: {type: SPEECH, actor-id: 467, text: "Верните карту!\nБанкомат сожрал!", duration-ticks: 59}
+          beat-1: {type: WAIT, ticks: 62}
+          line-2: {type: SPEECH, actor-id: 466, text: "Кирку со стойки!", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          line-3: {type: SPEECH, actor-id: 467, text: "Да я разок киркой\nеле тюкнул!", duration-ticks: 56}
+          beat-3: {type: WAIT, ticks: 59, contact-ticks: 12, anchor: counter, sound: BLOCK_CHAIN_HIT, volume: 0.51, pitch: 0.69}
+          voice-4: {type: SOUND, actor-id: 466, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.22}
+          line-4: {type: SPEECH, actor-id: 466, text: "Тюкнул?!\nА где банкомат?!", duration-ticks: 50}
+          beat-4: {type: WAIT, ticks: 53}
+          voice-5: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 0.88}
+          line-5: {type: SPEECH, actor-id: 468, text: "Внизу! Мне чуть\nноги не отшиб!", duration-ticks: 57}
+          beat-5: {type: WAIT, ticks: 60}
+          line-6: {type: SPEECH, actor-id: 467, text: "А карту не видел?", duration-ticks: 56}
+          beat-6: {type: WAIT, ticks: 59}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+      fish:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Да от меня так\nне пахнет. Это он."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [attend, approach, window, turn, notice, watch, settle, line-1, beat-1,
+                   voice-2, line-2, beat-2, voice-3, line-3, beat-3, voice-4, line-4, beat-4,
+                   line-5, beat-5, dismiss, exit, home, next-exit, next-home]
+        steps:
+          attend: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
+          approach: {type: MOVE, actor-id: 468, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          settle: {type: WAIT, ticks: 10}
+          line-1: {type: SPEECH, actor-id: 468, text: "С живым лососем\nбез очереди!", duration-ticks: 54}
+          beat-1: {type: WAIT, ticks: 57}
+          voice-2: {type: SOUND, actor-id: 466, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 1.13}
+          line-2: {type: SPEECH, actor-id: 466, text: "Да он дохлый!", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          voice-3: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 0.83}
+          line-3: {type: SPEECH, actor-id: 468, text: "Когда я встал,\nон ещё хвостом бил!", duration-ticks: 63}
+          beat-3: {type: WAIT, ticks: 66, contact-ticks: 14, anchor: window, sound: ENTITY_COD_FLOP, volume: 0.46, pitch: 0.97}
+          voice-4: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.58}
+          line-4: {type: SPEECH, actor-id: 467, text: "А у меня жених\nс утра вон ждёт!", duration-ticks: 59}
+          beat-4: {type: WAIT, ticks: 62}
+          line-5: {type: SPEECH, actor-id: 468, text: "Ты его палочкой ткни.\nНа всякий случай.", duration-ticks: 71}
+          beat-5: {type: WAIT, ticks: 74}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 468, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 467, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+      bride:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Подержи мне фату.\nТолько крепко."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [approach, window, turn, notice, attend, watch, settle, voice-1, line-1,
+                   beat-1, line-2, beat-2, line-3, beat-3, voice-4, line-4, beat-4, line-5,
+                   beat-5, line-6, beat-6, voice-7, line-7, beat-7, dismiss, exit, home,
+                   next-exit, next-home]
+        steps:
+          approach: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 467, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
+          attend: {type: MOVE, actor-id: 468, anchor: aside, route-profile: queue}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          settle: {type: WAIT, ticks: 10}
+          voice-1: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.52}
+          line-1: {type: SPEECH, actor-id: 467, text: "Это ты писала\nмоему жениху?!", duration-ticks: 54}
+          beat-1: {type: WAIT, ticks: 57}
+          line-2: {type: SPEECH, actor-id: 466, text: "А что я написала?", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          line-3: {type: SPEECH, actor-id: 467, text: "«Коля, жду вас\nцелую…» Ах ты дрянь!", duration-ticks: 65}
+          beat-3: {type: WAIT, ticks: 68}
+          voice-4: {type: SOUND, actor-id: 466, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.19}
+          line-4: {type: SPEECH, actor-id: 466, text: "Ты дальше читай!\nИ букет опусти.", duration-ticks: 60}
+          beat-4: {type: WAIT, ticks: 63}
+          line-5: {type: SPEECH, actor-id: 467, text: "«…неделю. Внесите\nплатёж». Ой.", duration-ticks: 57}
+          beat-5: {type: WAIT, ticks: 60}
+          line-6: {type: SPEECH, actor-id: 468, text: "Нине от Коли.\nКоробка конфет.", duration-ticks: 56}
+          beat-6: {type: WAIT, ticks: 59}
+          voice-7: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 1.4}
+          line-7: {type: SPEECH, actor-id: 467, text: "Зря я букет опустила.", duration-ticks: 56}
+          beat-7: {type: WAIT, ticks: 59}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+      courier:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Тебе тоже «срочно»?\nБери, подержи."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [attend, approach, window, turn, notice, watch, settle, voice-1, line-1,
+                   beat-1, line-2, beat-2, line-3, beat-3, voice-4, line-4, beat-4, voice-5,
+                   line-5, beat-5, line-6, beat-6, dismiss, exit, home, next-exit, next-home]
+        steps:
+          attend: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
+          approach: {type: MOVE, actor-id: 468, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          settle: {type: WAIT, ticks: 10}
+          voice-1: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 1.01}
+          line-1: {type: SPEECH, actor-id: 468, text: "Расписывайся!\nТретий раз тащу!", duration-ticks: 57}
+          beat-1: {type: WAIT, ticks: 60, contact-ticks: 10, anchor: counter, sound: BLOCK_BARREL_CLOSE, volume: 0.49, pitch: 0.81}
+          line-2: {type: SPEECH, actor-id: 466, text: "Я ничего не жду!\nЗабери!", duration-ticks: 49}
+          beat-2: {type: WAIT, ticks: 52}
+          line-3: {type: SPEECH, actor-id: 468, text: "«Я у окна!»\nКто мне это орал?!", duration-ticks: 57}
+          beat-3: {type: WAIT, ticks: 60}
+          voice-4: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.39}
+          line-4: {type: SPEECH, actor-id: 467, text: "Я орала, дубина!\nДай сюда!", duration-ticks: 51}
+          beat-4: {type: WAIT, ticks: 54}
+          voice-5: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.05}
+          line-5: {type: SPEECH, actor-id: 468, text: "Час за мной стоишь!\nСказать не могла?!", duration-ticks: 69}
+          beat-5: {type: WAIT, ticks: 72}
+          line-6: {type: SPEECH, actor-id: 467, text: "А кто мне рявкнул\n«В очередь, тётка»?!", duration-ticks: 69}
+          beat-6: {type: WAIT, ticks: 72}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 468, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 467, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+      farmer:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Картошечку ищешь?\nЯ тоже."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [approach, window, turn, notice, attend, watch, settle, line-1, beat-1,
+                   voice-2, line-2, beat-2, voice-3, line-3, beat-3, voice-4, line-4, beat-4,
+                   line-5, beat-5, dismiss, exit, home, next-exit, next-home]
+        steps:
+          approach: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 467, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
+          attend: {type: MOVE, actor-id: 468, anchor: aside, route-profile: queue}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          settle: {type: WAIT, ticks: 10}
+          line-1: {type: SPEECH, actor-id: 467, text: "Хоть эту спрячь!\nВ сейф, под замок!", duration-ticks: 65}
+          beat-1: {type: WAIT, ticks: 68}
+          voice-2: {type: SOUND, actor-id: 466, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 1.18}
+          line-2: {type: SPEECH, actor-id: 466, text: "Картошку?!", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          voice-3: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.37}
+          line-3: {type: SPEECH, actor-id: 467, text: "Ночью целый мешок\nспёрли, сволочи!", duration-ticks: 63}
+          beat-3: {type: WAIT, ticks: 66}
+          voice-4: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 0.72}
+          line-4: {type: SPEECH, actor-id: 468, text: "Да там и полмешка\nне было!", duration-ticks: 51}
+          beat-4: {type: WAIT, ticks: 54}
+          line-5: {type: SPEECH, actor-id: 467, text: "А ты откуда знаешь?\nНин, запри дверь.", duration-ticks: 68}
+          beat-5: {type: WAIT, ticks: 71}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+      guard:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Видишь, я занят.\nПосторожи пока."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [attend, approach, window, turn, notice, watch, settle, voice-1, line-1,
+                   beat-1, line-2, beat-2, line-3, beat-3, voice-4, line-4, beat-4, voice-5,
+                   line-5, beat-5, line-6, beat-6, line-7, beat-7, dismiss, exit, home,
+                   next-exit, next-home]
+        steps:
+          attend: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
+          approach: {type: MOVE, actor-id: 468, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          settle: {type: WAIT, ticks: 10}
+          voice-1: {type: SOUND, actor-id: 468, sound: ENTITY_VINDICATOR_AMBIENT, volume: 0.29, pitch: 0.85}
+          line-1: {type: SPEECH, actor-id: 468, text: "Кто тут решил,\nчто я людей пугаю?!", duration-ticks: 63}
+          beat-1: {type: WAIT, ticks: 66}
+          line-2: {type: SPEECH, actor-id: 466, text: "Да вся очередь.", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          line-3: {type: SPEECH, actor-id: 468, text: "Ну, сейчас и спросим.", duration-ticks: 44}
+          beat-3: {type: WAIT, ticks: 47}
+          voice-4: {type: SOUND, actor-id: 466, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.22}
+          line-4: {type: SPEECH, actor-id: 466, text: "Только меч убе…", duration-ticks: 43}
+          beat-4: {type: WAIT, ticks: 46}
+          voice-5: {type: SOUND, actor-id: 468, sound: ENTITY_VINDICATOR_CELEBRATE, volume: 0.29, pitch: 0.94}
+          line-5: {type: SPEECH, actor-id: 468, text: "Кто меня боится?!\nА ну, руки вверх!", duration-ticks: 65}
+          beat-5: {type: WAIT, ticks: 68}
+          line-6: {type: SPEECH, actor-id: 467, text: "Ты банк, что ли,\nграбишь?", duration-ticks: 50}
+          beat-6: {type: WAIT, ticks: 53}
+          line-7: {type: SPEECH, actor-id: 468, text: "Опрос я провожу!", duration-ticks: 56}
+          beat-7: {type: WAIT, ticks: 59}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 468, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 467, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+      pirate:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Отойди.\nТы на крестике."
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [approach, window, turn, notice, attend, watch, settle, line-1, beat-1,
+                   line-2, beat-2, voice-3, line-3, beat-3, line-4, beat-4, voice-5, line-5,
+                   beat-5, voice-6, line-6, beat-6, line-7, beat-7, dismiss, exit, home,
+                   next-exit, next-home]
+        steps:
+          approach: {type: MOVE, actor-id: 467, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 467, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 467}
+          attend: {type: MOVE, actor-id: 468, anchor: aside, route-profile: queue}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 467}
+          settle: {type: WAIT, ticks: 10}
+          line-1: {type: SPEECH, actor-id: 467, text: "Кто сейф переставил?!", duration-ticks: 44}
+          beat-1: {type: WAIT, ticks: 47}
+          line-2: {type: SPEECH, actor-id: 466, text: "Он десять лет тут…", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          voice-3: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 0.72}
+          line-3: {type: SPEECH, actor-id: 467, text: "Чёрта с два!\nЯ по карте копал!", duration-ticks: 57}
+          beat-3: {type: WAIT, ticks: 60}
+          line-4: {type: SPEECH, actor-id: 466, text: "И где вы вылезли?", duration-ticks: 43}
+          beat-4: {type: WAIT, ticks: 46}
+          voice-5: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_AMBIENT, volume: 0.29, pitch: 0.69}
+          line-5: {type: SPEECH, actor-id: 467, text: "В пекарне!\nПрямо в печи!", duration-ticks: 49}
+          beat-5: {type: WAIT, ticks: 52}
+          voice-6: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 0.99}
+          line-6: {type: SPEECH, actor-id: 468, text: "Так это ты орал?!", duration-ticks: 43}
+          beat-6: {type: WAIT, ticks: 46}
+          line-7: {type: SPEECH, actor-id: 467, text: "А ты ещё\nдров подкинул!", duration-ticks: 56}
+          beat-7: {type: WAIT, ticks: 59}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 467, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 468, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+      baker:
+        actor-ids: ["466", "467", "468"]
+        visitor-reply: "Корочку потрогай.\nНу? Разве жёсткая?"
+        initial-delay-seconds: 3
+        cooldown-min-seconds: 4
+        cooldown-max-seconds: 6
+        step-ids: [attend, approach, window, turn, notice, watch, settle, voice-1, line-1,
+                   beat-1, line-2, beat-2, line-3, beat-3, voice-4, line-4, beat-4, line-5,
+                   beat-5, voice-6, line-6, beat-6, dismiss, exit, home, next-exit, next-home]
+        steps:
+          attend: {type: MOVE, actor-id: 467, anchor: aside, route-profile: queue}
+          approach: {type: MOVE, actor-id: 468, anchor: queue, route-profile: queue}
+          window: {type: MOVE, actor-id: 468, anchor: window, route-profile: queue}
+          turn: {type: LOOK_AT_ACTOR, actor-id: 468, target-actor-id: 466}
+          notice: {type: LOOK_AT_ACTOR, actor-id: 466, target-actor-id: 468}
+          watch: {type: LOOK_AT_ACTOR, actor-id: 467, target-actor-id: 468}
+          settle: {type: WAIT, ticks: 10}
+          voice-1: {type: SOUND, actor-id: 468, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 0.99}
+          line-1: {type: SPEECH, actor-id: 468, text: "Кто мой батон\nкирпичом обозвал?!", duration-ticks: 60}
+          beat-1: {type: WAIT, ticks: 63}
+          line-2: {type: SPEECH, actor-id: 466, text: "Я. А ты им постучи.", duration-ticks: 43}
+          beat-2: {type: WAIT, ticks: 46}
+          line-3: {type: SPEECH, actor-id: 468, text: "Да он свежий!\nСмотри!", duration-ticks: 44}
+          beat-3: {type: WAIT, ticks: 47, contact-ticks: 12, anchor: counter, sound: BLOCK_ANVIL_LAND, volume: 0.37, pitch: 1.51}
+          voice-4: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_YES, volume: 0.29, pitch: 1.34}
+          line-4: {type: SPEECH, actor-id: 467, text: "Мне такой, сынок!", duration-ticks: 43}
+          beat-4: {type: WAIT, ticks: 46}
+          line-5: {type: SPEECH, actor-id: 468, text: "Вот! Вам нарезать?", duration-ticks: 43}
+          beat-5: {type: WAIT, ticks: 46}
+          voice-6: {type: SOUND, actor-id: 467, sound: ENTITY_VILLAGER_NO, volume: 0.38, pitch: 1.29}
+          line-6: {type: SPEECH, actor-id: 467, text: "Ты что?! А гвозди\nя чем забивать буду?", duration-ticks: 69}
+          beat-6: {type: WAIT, ticks: 72}
+          dismiss: {type: WAIT, ticks: 12}
+          exit: {type: MOVE, actor-id: 468, anchor: aisle, route-profile: queue}
+          home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
+          next-exit: {type: MOVE, actor-id: 467, anchor: bend, route-profile: queue}
+          next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}

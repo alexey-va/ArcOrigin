@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import ru.arc.npc.NpcRouteCell
 import ru.arc.npc.findNpcGridPath
 import ru.arc.origin.Artisan
+import ru.arc.origin.BankVisitor
 import ru.arc.origin.OriginScribeCast
 import ru.arc.origin.bankHeading
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -14,11 +15,11 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlin.math.floor
 
-class OriginPensionSceneTest : FreeSpec({
+class OriginBankQueueTest : FreeSpec({
     lateinit var scene: OriginSceneDefinition
 
     beforeSpec {
-        val path = Files.createTempDirectory("origin-pension-")
+        val path = Files.createTempDirectory("origin-bank-queue-")
         try {
             // Exercise the ops override when provided, without ever writing into a running server.
             val source = System.getenv("ORIGIN_SCENES_TEST_FILE")
@@ -27,7 +28,7 @@ class OriginPensionSceneTest : FreeSpec({
                 Files.copy(Path.of(source), path.resolve("modules/origin-scenes.yml"))
             }
             MockBukkitTestRuntime.open().use {
-                scene = OriginScenePlan.load(path, mergeDefaults = source == null).scene(OriginPensionScene.ID)
+                scene = OriginScenePlan.load(path, mergeDefaults = source == null).scene(OriginBankQueue.ID)
             }
         } finally {
             path.toFile().deleteRecursively()
@@ -56,7 +57,8 @@ class OriginPensionSceneTest : FreeSpec({
     }
 
     "each play stages two visitors on carpet, off the player's side, then walks them home" {
-        scene.cycles.map { it.id } shouldBe listOf("passbook", "ticket")
+        scene.cycles.map { it.id } shouldBe BankVisitor.entries.map { it.cycle }
+        scene.cycles.size shouldBe 10
         val cashier = scene.actors.values.single { it.clickReply == null }
         val visitors = scene.actors.keys - cashier.id
         val route = scene.routeProfiles.getValue("queue")
@@ -88,11 +90,20 @@ class OriginPensionSceneTest : FreeSpec({
             }
             val lines = cycle.steps.filterIsInstance<OriginSceneStep.Speech>()
             lines.map { it.actorId }.toSet() shouldBe scene.actors.keys
-            lines.any { "пенси" in it.text.lowercase() } shouldBe true
-            lines.all { it.text.lines().all { line -> line.length <= 25 } } shouldBe true
-            cycle.steps.filterIsInstance<OriginSceneStep.Swing>().any {
-                it.feedbackAnchor == "counter" && it.contactTicks > 0 && it.sound != null
-            } shouldBe true
+            val lead = requireNotNull(BankVisitor.byCycle(cycle.id))
+            moves.first { it.anchor == "window" }.actorId shouldBe lead.actorId
+            lines.all { it.text.lines().size <= 2 && it.text.lines().all { line -> line.length <= 22 } } shouldBe true
+            (lines.count { it.actorId == lead.actorId } >= 3) shouldBe true
+            cycle.steps.filterIsInstance<OriginSceneStep.Sound>().any { it.actorId == lead.actorId } shouldBe true
+            if (lead == BankVisitor.PASSBOOK || lead == BankVisitor.TICKET) {
+                lines.any { "пенси" in it.text.lowercase() } shouldBe true
+                cycle.steps.filterIsInstance<OriginSceneStep.Swing>().any {
+                    it.feedbackAnchor == "counter" && it.contactTicks > 0 && it.sound != null
+                } shouldBe true
+            } else {
+                val beats = cycle.stepIds.filter { it.startsWith("beat-") }
+                beats shouldBe lines.indices.map { "beat-${it + 1}" }
+            }
             var remaining = 0L
             for (step in cycle.steps) when (step) {
                 is OriginSceneStep.Speech -> {
@@ -107,8 +118,8 @@ class OriginPensionSceneTest : FreeSpec({
         }
     }
 
-    "only the two pensioners answer, dropping repeated clicks until the previous line expires" {
-        val bank = OriginPensionScene(scene)
+    "the opening visitors answer but leave their cashier and the other floor alone" {
+        val bank = OriginBankQueue(scene)
         val (first, second) = scene.actors.values.filter { it.clickReply != null }
         val cashier = scene.actors.values.single { it.clickReply == null }
         bank.owns(first.id, requireNotNull(first.uuid)) shouldBe true
@@ -124,16 +135,77 @@ class OriginPensionSceneTest : FreeSpec({
         bank.audienceAt(70.0) shouldBe false
     }
 
-    "one pause covers both plays and the other play has priority even after a long absence" {
-        val bank = OriginPensionScene(scene)
+    "the witness moves up one place without changing identity and each reply follows the right guest" {
+        val bank = OriginBankQueue(scene)
         val coordinator = OriginSceneCoordinator()
-        val casts = scene.cycles.associate { it.id to it.actorIds }
-        for (cycle in scene.cycles) {
-            bank.pause(coordinator, cycle.id, 100, 30000)
-            coordinator.readyCycleIds(scene.id, casts, 30099) shouldBe emptyList()
-            val next = casts.keys.single { it != cycle.id }
-            coordinator.readyCycleIds(scene.id, casts, 30100) shouldBe listOf(next)
-            coordinator.readyCycleIds(scene.id, casts, 9000000) shouldBe listOf(next)
+        val replies = linkedSetOf<String>()
+        val turns = mutableListOf<String>()
+        repeat(2) { pass ->
+            BankVisitor.entries.forEachIndexed { index, lead ->
+                val now = 100_000L * (index + pass * 10)
+                turns += bank.due
+                bank.due shouldBe lead.cycle
+                bank.visitor(lead.actorId, now) shouldBe lead
+                bank.begin(bank.due)
+                bank.visitor(lead.next.actorId, now) shouldBe lead.next
+                bank.reply(Artisan.NINA.id, now, 60) shouldBe null
+                val reply = requireNotNull(bank.reply(lead.actorId, now, 60))
+                replies += reply
+                reply shouldBe (scene.cycles[index].visitorReply ?: scene.actors.getValue(lead.actorId).clickReply)
+                bank.pause(coordinator, now, 4_000)
+                bank.visitor(lead.actorId, now + 2999) shouldBe lead
+                bank.visitor(lead.actorId, now + 3000) shouldBe null
+                bank.waitingCue(lead.actorId, now + 3000) shouldBe null
+                bank.waitingCue(lead.next.actorId, now + 3000)?.cycle shouldBe lead.next.cycle
+                bank.reply(lead.actorId, now + 3000, 60) shouldBe null
+                bank.visitor(lead.next.actorId, now + 3000) shouldBe lead.next
+                bank.due shouldBe lead.next.cycle
+                coordinator.isDue(scene.id, bank.due, now + 3999) shouldBe false
+                coordinator.isDue(scene.id, bank.due, now + 4000) shouldBe true
+                coordinator.isDue(scene.id, bank.due, now + 90_000) shouldBe true
+            }
+        }
+        turns.take(10).distinct().size shouldBe 10
+        turns.take(10) shouldBe turns.drop(10)
+        replies.size shouldBe 10
+    }
+
+    "a manual start uses its own cast and leaves the next guest in line when the audience leaves" {
+        val bank = OriginBankQueue(scene)
+        bank.begin("pirate")
+        bank.visitor(467, 10) shouldBe BankVisitor.PIRATE
+        bank.visitor(468, 10) shouldBe BankVisitor.BAKER
+        val reply = bank.reply(468, 10, 60)
+        reply shouldBe scene.cycles.last().visitorReply
+        bank.pause(OriginSceneCoordinator(), 11, 4000)
+        bank.visitor(467, 12) shouldBe null
+        bank.stopReply() shouldBe true
+        bank.visitor(468, 13) shouldBe BankVisitor.BAKER
+        bank.due shouldBe "baker"
+        bank.begin(bank.due)
+        bank.visitor(467, 5000) shouldBe BankVisitor.PASSBOOK
+    }
+
+    "the two-play config from the previous release can finish its round during a rolling upgrade" {
+        val old = scene.copy(cycles = scene.cycles.take(2))
+        old.validate()
+        val bank = OriginBankQueue(old)
+        bank.begin("ticket")
+        bank.visitor(467, 0) shouldBe BankVisitor.PASSBOOK
+        bank.pause(OriginSceneCoordinator(), 20, 2000)
+        bank.due shouldBe "passbook"
+    }
+
+    "reject a broken cast order, a missing personal reply and an accent past the end of its gesture" {
+        shouldThrow<IllegalArgumentException> { scene.copy(cycles = scene.cycles.reversed()).validate() }
+        val miner = scene.cycles.single { it.id == "miner" }
+        fun replace(script: OriginSceneCycle) = scene.copy(cycles = scene.cycles.map { if (it == miner) script else it })
+        shouldThrow<IllegalArgumentException> { replace(miner.copy(visitorReply = null)).validate() }
+        val step = miner.steps.filterIsInstance<OriginSceneStep.Wait>().single { it.contact != null }
+        step.contactTicks shouldBe 12L
+        val late = step.copy(contactTicks = step.ticks)
+        shouldThrow<IllegalArgumentException> {
+            replace(miner.copy(steps = miner.steps.map { if (it == step) late else it })).validate()
         }
     }
 
@@ -150,6 +222,6 @@ class OriginPensionSceneTest : FreeSpec({
         val steps = cycle.steps.map {
             if (it is OriginSceneStep.Move) it.copy(actorId = cashier.id) else it
         }
-        shouldThrow<IllegalArgumentException> { scene.copy(cycles = listOf(cycle.copy(steps = steps))).validate() }
+        shouldThrow<IllegalArgumentException> { scene.copy(cycles = listOf(cycle.copy(steps = steps)) + scene.cycles.drop(1)).validate() }
     }
 })

@@ -83,8 +83,14 @@ internal sealed interface OriginSceneStep {
         override val actorId: Int? = null
     }
 
-    data class Wait(val ticks: Long) : OriginSceneStep {
-        override val actorId: Int? = null
+    /** Optional impact belongs to this wait and stops with it, even on a manual interruption. */
+    data class Wait(val ticks: Long, val contact: Sound? = null, val contactTicks: Long = 0L) : OriginSceneStep {
+        override val actorId get() = contact?.actorId
+
+        fun play(execution: OriginSceneExecution, index: Int, sound: (Sound) -> Unit) {
+            contact?.let { execution.after(contactTicks) { sound(it) } }
+            execution.after(ticks) { execution.advance(index + 1) }
+        }
     }
 
     data class LookAtAnchor(override val actorId: Int, val anchor: String, val trackHeight: Boolean = false) : OriginSceneStep
@@ -199,6 +205,7 @@ internal data class OriginSceneCycle(
     val steps: List<OriginSceneStep>,
     val stepIds: List<String> = steps.indices.map { "step-$it" },
     val maxDurationTicks: Long = defaultMaxDurationTicks(steps),
+    val visitorReply: String? = null,
 ) {
     // Perched observers borrow only the gaze. Even the abort path must leave their seat alone.
     val observesOnly = steps.all {
@@ -239,6 +246,18 @@ internal data class OriginSceneDefinition(
     val cycles: List<OriginSceneCycle>,
     val audienceHeight: Double? = null,
 ) {
+    private fun validateSound(step: OriginSceneStep.Sound, stepContext: String) {
+        require(step.actorId != null || step.anchor != null) { "$stepContext has no location" }
+        require(step.anchor == null || step.anchor in anchors) { "$stepContext references anchor ${step.anchor}" }
+        require(step.volume.isFinite() && step.volume in 0f..4f) {
+            "$stepContext volume must be finite and within 0..4"
+        }
+        require(step.pitch.isFinite() && step.pitch in 0.5f..2f) {
+            "$stepContext pitch must be finite and within 0.5..2"
+        }
+        require(SoundUtils.getSound(step.sound) != null) { "$stepContext has unknown sound ${step.sound}" }
+    }
+
     fun validate() {
         require(id.isNotBlank()) { "scene id must not be blank" }
         require(audienceRange.isFinite() && audienceRange in 4.0..128.0) {
@@ -256,7 +275,7 @@ internal data class OriginSceneDefinition(
             }
             require(actorId >= 0 && actor.id == actorId) { "scene $id has invalid actor id $actorId" }
         }
-        if (id == OriginPensionScene.ID) OriginPensionScene.validate(this)
+        if (id == OriginBankQueue.ID) OriginBankQueue.validate(this)
         require(anchors.keys.all(String::isNotBlank)) { "scene $id has a blank anchor id" }
         require(propSurfaces.keys.all(String::isNotBlank)) { "scene $id has a blank prop surface id" }
         require(routeProfiles.keys.all(String::isNotBlank)) { "scene $id has a blank route profile id" }
@@ -324,8 +343,12 @@ internal data class OriginSceneDefinition(
                     }
                     is OriginKitchenStep -> step.validate(this)
                     is OriginArtisanStep -> step.validate(this, cycle, index)
-                    is OriginSceneStep.Wait -> require(step.ticks in 1L..1_200L) {
-                        "$stepContext ticks must be within 1..1200"
+                    is OriginSceneStep.Wait -> {
+                        require(step.ticks in 1L..1_200L) { "$stepContext ticks must be within 1..1200" }
+                        if (step.contact != null) {
+                            require(step.contactTicks in 1 until step.ticks) { "$stepContext contact must fall inside the wait" }
+                            validateSound(step.contact, stepContext)
+                        } else require(step.contactTicks == 0L) { "$stepContext contact needs a sound" }
                     }
                     is OriginSceneStep.LookAtAnchor -> require(step.anchor in anchors) {
                         "$stepContext references anchor ${step.anchor}"
@@ -461,17 +484,7 @@ internal data class OriginSceneDefinition(
                     is OriginSceneStep.RemoveDisplay -> require(step.key.isNotBlank()) {
                         "$stepContext prop key must not be blank"
                     }
-                    is OriginSceneStep.Sound -> {
-                        require(step.actorId != null || step.anchor != null) { "$stepContext has no location" }
-                        require(step.anchor == null || step.anchor in anchors) { "$stepContext references anchor ${step.anchor}" }
-                        require(step.volume.isFinite() && step.volume in 0f..4f) {
-                            "$stepContext volume must be finite and within 0..4"
-                        }
-                        require(step.pitch.isFinite() && step.pitch in 0.5f..2f) {
-                            "$stepContext pitch must be finite and within 0.5..2"
-                        }
-                        require(SoundUtils.getSound(step.sound) != null) { "$stepContext has unknown sound ${step.sound}" }
-                    }
+                    is OriginSceneStep.Sound -> validateSound(step, stepContext)
                     is OriginSceneStep.Particle -> {
                         require(step.actorId != null || step.anchor != null) { "$stepContext has no location" }
                         require(step.anchor == null || step.anchor in anchors) { "$stepContext references anchor ${step.anchor}" }
@@ -525,7 +538,7 @@ internal data class OriginScenePlan(
         require(scenes.map(OriginSceneDefinition::id).distinct().size == scenes.size) {
             "scene-ids contains duplicate ids"
         }
-        scenes.firstOrNull { it.id == OriginPensionScene.ID }?.let { bank ->
+        scenes.firstOrNull { it.id == OriginBankQueue.ID }?.let { bank ->
             require(scenes.none { it !== bank && it.actors.keys.any(bank.actors::containsKey) }) {
                 "Blokbank actors must not belong to another scene"
             }
@@ -594,7 +607,7 @@ internal data class OriginScenePlan(
                 id = id,
                 anchor = point(source.string("$root.anchor"), "$root.anchor"),
                 audienceRange = boundedReal(source, "$root.audience-range", 48.0, 4.0..128.0),
-                audienceHeight = if (id == OriginPensionScene.ID)
+                audienceHeight = if (id == OriginBankQueue.ID)
                     boundedReal(source, "$root.audience-height", 2.5, 1.0..4.0) else null,
                 retryMillis = boundedInteger(source, "$root.retry-seconds", 8, 1..120).toLong() * 1_000L,
                 maxConcurrentCycles = boundedInteger(source, "$root.max-concurrent-cycles", 1, 1..8),
@@ -636,8 +649,17 @@ internal data class OriginScenePlan(
                 steps = steps,
                 stepIds = stepIds,
                 maxDurationTicks = maxDurationTicks,
+                visitorReply = source.stringOrNull("$root.visitor-reply")?.takeIf(String::isNotBlank),
             )
         }
+
+        private fun parseSound(source: Config, root: String) = OriginSceneStep.Sound(
+            actorId = optionalActorInteger(source, "$root.actor-id", -1),
+            anchor = source.string("$root.anchor", "").takeIf(String::isNotBlank),
+            sound = source.string("$root.sound"),
+            volume = boundedReal(source, "$root.volume", 0.5, 0.0..4.0).toFloat(),
+            pitch = boundedReal(source, "$root.pitch", 1.0, 0.5..2.0).toFloat(),
+        )
 
         private fun parseStep(source: Config, root: String): OriginSceneStep = when (source.string("$root.type").uppercase(Locale.ROOT)) {
             "ARTISAN" -> OriginArtisanStep.parse(source, root)
@@ -665,7 +687,11 @@ internal data class OriginScenePlan(
                     timeoutTicks = boundedInteger(source, "$root.timeout-ticks", 240, 20..1_200).toLong(),
                 )
             }
-            "WAIT" -> OriginSceneStep.Wait(boundedInteger(source, "$root.ticks", 20, 1..1_200).toLong())
+            "WAIT" -> OriginSceneStep.Wait(
+                boundedInteger(source, "$root.ticks", 20, 1..1_200).toLong(),
+                source.stringOrNull("$root.sound")?.let { parseSound(source, root) },
+                boundedInteger(source, "$root.contact-ticks", 0, 0..1_199).toLong(),
+            )
             "LOOK_AT_ANCHOR" -> OriginSceneStep.LookAtAnchor(source.integer("$root.actor-id"), source.string("$root.anchor"))
             "LOOK_AT_POINT" -> OriginSceneStep.LookAtAnchor(source.integer("$root.actor-id"), source.string("$root.anchor"), trackHeight = true)
             "LOOK_AT_SURFACE" -> OriginSceneStep.LookAtSurface(source.integer("$root.actor-id"), source.string("$root.surface"))
@@ -731,13 +757,7 @@ internal data class OriginScenePlan(
                 followOffset = vector(source.string("$root.follow-offset", "0,0,0"), "$root.follow-offset"),
             )
             "REMOVE_DISPLAY" -> OriginSceneStep.RemoveDisplay(source.string("$root.key"))
-            "SOUND" -> OriginSceneStep.Sound(
-                actorId = optionalActorInteger(source, "$root.actor-id", -1),
-                anchor = source.string("$root.anchor", "").takeIf(String::isNotBlank),
-                sound = source.string("$root.sound"),
-                volume = boundedReal(source, "$root.volume", 0.5, 0.0..4.0).toFloat(),
-                pitch = boundedReal(source, "$root.pitch", 1.0, 0.5..2.0).toFloat(),
-            )
+            "SOUND" -> parseSound(source, root)
             "PARTICLE" -> OriginSceneStep.Particle(
                 actorId = optionalActorInteger(source, "$root.actor-id", -1),
                 anchor = source.string("$root.anchor", "").takeIf(String::isNotBlank),

@@ -19,7 +19,13 @@ internal class BankStage(
         scene.anchors.getValue("counter").point(), scene.anchors.getValue("window").point(),
         scene.anchors.getValue("aside").point(), scene.anchors.getValue("queue").point(),
         scene.actors.getValue(Artisan.NINA.id).home.point(),
-    )
+    ) {
+        minerInQueue = scene.cycles.any { it.id == BankVisitor.MINER.cycle }
+    }
+
+    // The old two-play hall still has Zina behind Taya during a rolling update.
+    var minerInQueue = true
+        private set
 
     private fun JobPoint.stop() = JobPoint(floor(x) + .5, y, floor(z) + .5)
     val window = window.stop()
@@ -36,6 +42,12 @@ internal data class BankCue(val cycle: String, val step: String, val tick: Int, 
 internal fun bankFrame(id: Int, walking: ScribePose, cue: BankCue?, main: Material?): ArtisanFrame {
     val actor = requireNotNull(Artisan.byId(id))
     require(actor.bankActor)
+    if (cue != null) {
+        val lead = BankVisitor.byCycle(cue.cycle)
+        if (lead != null && lead != BankVisitor.PASSBOOK && lead != BankVisitor.TICKET) {
+            return BankDispute(lead, actor, walking, cue).frame()
+        }
+    }
     return BankBeat(actor, walking, cue, main).frame()
 }
 
@@ -267,12 +279,14 @@ private class BankBeat(val actor: Artisan, val walking: ScribePose, val cue: Ban
 
     private fun ticket(stage: BankStage): Unit = with(g) {
         val spectator = actor == Artisan.ZINAIDA
+        val miner = spectator && stage.minerInQueue
         val visitor = actor == Artisan.TAISIYA
+        if (miner) left = bankPickGrip(g)
         if (actor == Artisan.NINA) look = stage.window.offset(dy = 1.582)
         when (step) {
             "pause" -> {
                 if (visitor) {
-                    // Taya leans past Zina's shoulder, then promises to be very quick.
+                    // Taya leans past the next customer, then promises to be very quick.
                     val please = hold(0, 9, 33, 51)
                     val one = hold(9, 17, 24, 34)
                     right = mix(right, point(.420, 1.323 + .198 * one, .452), please)
@@ -280,7 +294,8 @@ private class BankBeat(val actor: Artisan, val walking: ScribePose, val cue: Ban
                     lean += .138 * please
                 } else if (spectator) {
                     val pass = hold(18, 30, 42, 52)
-                    left = mix(left, point(-.694, 1.182, .357), pass)
+                    if (miner) right = mix(right, point(.674, 1.182, .357), pass)
+                    else left = mix(left, point(-.694, 1.182, .357), pass)
                     lean -= .113 * pass
                     yaw += 12 * pass
                 }
@@ -319,7 +334,8 @@ private class BankBeat(val actor: Artisan, val walking: ScribePose, val cue: Ban
                 val know = hold(0, 7, 18, 31)
                 val store = hold(16, 24, 46, 61)
                 right = mix(right, point(.264, 1.446, .286), know)
-                left = mix(left, point(-.753, 1.311, .276), store)
+                if (miner) left = mix(left, point(-.578, 1.114, .212), store)
+                else left = mix(left, point(-.753, 1.311, .276), store)
                 yaw += 14 * store
                 lean += .091 * know + .052 * sin(t * PI / 7) * hold(42, 52, 61, 71)
             } else if (visitor) {
@@ -340,6 +356,7 @@ private class BankBeat(val actor: Artisan, val walking: ScribePose, val cue: Ban
                 lean += (.064 + .046 * sin(t * PI / 6)) * laugh
             }
         }
+        if (miner) parts.add(bankHandProp(BankVisitor.MINER, left, yaw, BANK_PICK_CARRY))
         if ((visitor && main == Material.PAPER) || actor == Artisan.NINA) shoppingList(stage)
     }
 

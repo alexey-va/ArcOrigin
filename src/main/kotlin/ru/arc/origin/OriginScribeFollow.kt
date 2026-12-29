@@ -18,6 +18,8 @@ internal fun bankHeading(previous: Double, target: Double): Double =
 internal class OriginScribeFollow(private val id: Int) {
     private val bank = Artisan.byId(id)?.bankActor == true
     private var performing = false
+    private var waitingCue: BankCue? = null
+    val bankVisitor get() = waitingCue?.cycle
     private var last: JobPoint? = null
     private var yaw = .0
     private var pitch = .0
@@ -102,7 +104,9 @@ internal class OriginScribeFollow(private val id: Int) {
         val tongs = id == 349 && OriginAmbientScenesModule.follows(id, "tongs-hinge")
         val carry = saddle || tongs
         val cue = if (bank) OriginAmbientScenesModule.bankCue(id) else null
-        val refresh = cue != null || performing
+        val waiting = if (bank) OriginAmbientScenesModule.waitingCue(id) else null
+        val refresh = cue != null || performing || waiting !== waitingCue
+        waitingCue = waiting
         performing = cue != null
         if (refresh || scan || dirty || before == null || carry != carrying) equipment(actor)
         val displaced = before == null || !feet.near(before, .001)
@@ -170,7 +174,7 @@ internal class OriginScribeFollow(private val id: Int) {
             return if (greeting != null && moving == .0 && contact == 0) deskStance(id, pose, main?.type) else pose
         }
         if (bank) {
-            val frame = bankFrame(id, walking(), cue, main?.type)
+            val frame = bankFrame(id, walking(), cue ?: waitingCue, main?.type)
             props = frame.parts
             return frame.pose
         }

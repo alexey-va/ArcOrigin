@@ -172,6 +172,29 @@ class OriginSceneExecutionTest : FreeSpec({
         effects.releases shouldBe listOf("complete")
     }
 
+    "the bread rings once on contact or stays silent when the player opens the bank mid-swing" {
+        for (interrupted in listOf(false, true)) {
+            val scheduler = TestTaskScheduler()
+            val effects = RecordingSceneEffects()
+            val sound = OriginSceneStep.Sound(null, "counter", "BLOCK_ANVIL_LAND", .37f, 1.51f)
+            val gesture = OriginSceneStep.Wait(46, sound, 12)
+            val impacts = mutableListOf<OriginSceneStep.Sound>()
+            val run = OriginSceneExecution(listOf("beat-3", "reply"), 100, effects, scheduler)
+            run.start()
+            gesture.play(run, 0) { impacts += it }
+            scheduler.tick(11)
+            impacts.isEmpty() shouldBe true
+            if (interrupted) run.finish("player-click")
+            scheduler.tick(1)
+            impacts shouldBe if (interrupted) emptyList() else listOf(sound)
+            scheduler.tick(34)
+            impacts.size shouldBe if (interrupted) 0 else 1
+            effects.executed shouldBe if (interrupted) listOf(0) else listOf(0, 1)
+            run.close()
+            scheduler.pendingCount() shouldBe 0
+        }
+    }
+
     "a repeating callback is fenced when the execution is interrupted" {
         val scheduler = TestTaskScheduler()
         val effects = RecordingSceneEffects()

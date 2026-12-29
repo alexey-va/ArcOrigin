@@ -89,6 +89,8 @@ internal class OriginScribeBody(
     private val repairClicks = mutableMapOf<UUID, Int>()
     private val artisan = Artisan.byId(npcId)
     private val bank = artisan?.bankActor == true
+    private val guest = bank && artisan != Artisan.NINA
+    private var backstage = false
     private var audience: PacketDisplayAudienceGroup? = null
     fun group() = audience ?: displays.createAudienceGroup { it in hidden && tracking?.admitted(it) != false }.also { audience = it }
     val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
@@ -246,7 +248,24 @@ internal class OriginScribeBody(
                 nextPose
             } else blendScribePose(from, nextPose, blend / 3.0)
         } ?: nextPose
-        val parts = scribeActorFrame(npcId, pose, skin)
+        val visitor = motion.bankVisitor
+        val offstage = guest && visitor == null
+        if (backstage != offstage) {
+            backstage = offstage
+            for (viewer in hidden) {
+                if (offstage) viewer.hideEntity(ArcOriginPlugin.instance, hit)
+                else viewer.showEntity(ArcOriginPlugin.instance, hit)
+            }
+        }
+        if (offstage) {
+            // The native NPC stays concealed. The returning customer has left, along with their hitbox.
+            if (figure.isNotEmpty()) model.show(emptyList())
+            figure = emptyList()
+            feet = pose.feet
+            lastPose = null
+            return true
+        }
+        val parts = scribeActorFrame(npcId, pose, skin, bankVisitor = visitor)
         val skull = parts.first { it.key == "head" }
         val head = skull.at
         val next = pose.feet.offset((head.x - pose.feet.x) * .38, .0, (head.z - pose.feet.z) * .38)
@@ -291,7 +310,7 @@ internal class OriginScribeBody(
         if (viewer !in hidden && tracking?.set(viewer, actor, true) != false) {
             hidden.add(viewer)
             if (tracking == null) viewer.hideEntity(ArcOriginPlugin.instance, actor)
-            target?.let { viewer.showEntity(ArcOriginPlugin.instance, it) }
+            if (!backstage) target?.let { viewer.showEntity(ArcOriginPlugin.instance, it) }
         }
     }
 
@@ -354,7 +373,7 @@ internal class OriginScribeBody(
     private fun click(player: Player, hand: CommandTrait.Hand) {
         if (OriginPortalsModule.snowInput(player.uniqueId)) return
         val hit = target ?: return
-        if (!hit.isValid || player !in hidden || !player.isOnline || player.isDead ||
+        if (backstage || !hit.isValid || player !in hidden || !player.isOnline || player.isDead ||
             player.world.uid != world.uid || player.gameMode == GameMode.SPECTATOR || !player.canSee(hit)) return
         val actor = native ?: return
         val npc = citizen()?.takeIf { it.entity === actor } ?: return
