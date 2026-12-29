@@ -2,6 +2,7 @@ package ru.arc.origin
 
 import org.bukkit.World
 import org.bukkit.entity.Player
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 
 internal fun scribeScale(id: Int) = if (id == Artisan.GUIDE.id) 1.5 else 1.0
@@ -21,13 +22,11 @@ internal fun List<JobPart>.scaledFigure(feet: JobPoint, scale: Double): List<Job
 
 /** One shared second audience for the animated guide. No outline on the invisible Citizens player. */
 internal class OriginGuideOutline(
-    renderer: PaperPacketDisplays, world: World, frame: Int, visible: (Player) -> Boolean,
+    private val renderer: PaperPacketDisplays, world: World, frame: Int, private val visible: (Player) -> Boolean,
 ) : AutoCloseable {
     private val viewers = mutableSetOf<Player>()
-    private val audience = lazy(LazyThreadSafetyMode.NONE) {
-        renderer.createAudienceGroup { it in viewers && visible(it) }
-    }
-    private val model = OriginJobScene(renderer, world, frame, displayRange = 32f / 64f, audienceAt = { audience.value })
+    private var audience: PacketDisplayAudienceGroup? = null
+    private val model = OriginJobScene(renderer, world, frame, displayRange = 32f / 64f, audienceAt = { checkNotNull(audience) })
 
     val displayCount get() = model.parts.size
     operator fun contains(viewer: Player) = viewer in viewers
@@ -36,13 +35,31 @@ internal class OriginGuideOutline(
     fun update(viewer: Player, current: List<JobPart>) {
         if (!viewer.hasPermission("group.newbie") || viewer.hasPermission("group.admin")) {
             remove(viewer)
-        } else if (viewers.add(viewer) && viewers.size == 1 && current.isNotEmpty()) {
-            show(current)
+        } else if (viewers.add(viewer)) {
+            rebind()
+            if (viewers.size == 1) show(current)
         }
     }
 
     fun remove(viewer: Player) {
-        if (viewers.remove(viewer) && viewers.isEmpty()) model.show(emptyList())
+        if (viewers.remove(viewer)) rebind()
+    }
+
+    // The renderer can sample the two figures on different ticks. Replacing the gate
+    // invalidates a partial capture while keeping the same display IDs and pose.
+    private fun rebind() {
+        val previous = audience
+        try {
+            if (viewers.isEmpty()) {
+                audience = null
+                model.show(emptyList())
+            } else {
+                audience = renderer.createAudienceGroup { it in viewers && visible(it) }
+                model.refreshAudience()
+            }
+        } finally {
+            previous?.close()
+        }
     }
 
     fun show(parts: List<JobPart>) {
@@ -51,6 +68,6 @@ internal class OriginGuideOutline(
 
     override fun close() {
         viewers.clear()
-        try { model.close() } finally { if (audience.isInitialized()) audience.value.close() }
+        try { model.close() } finally { audience?.close() }
     }
 }

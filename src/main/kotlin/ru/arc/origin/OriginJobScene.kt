@@ -130,7 +130,7 @@ internal class OriginJobScene(
     private val displayRange: Float = 14f / 64f,
     private val blockBounds: JobBlockBounds? = null,
     private val poseAt: ((String) -> PacketDisplayPoseGroup?)? = null,
-    // A public fixture can lend the same gate to several scenes. Resolve only on mount.
+    // A public fixture can lend the same gate to several scenes.
     private val audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = null,
 ) : AutoCloseable {
     private val displays = mutableMapOf<String, PacketDisplay>()
@@ -172,6 +172,15 @@ internal class OriginJobScene(
     fun setVisibleFor(id: UUID, visible: Boolean) {
         check(viewer == null)
         displays.values.forEach { if (visible) it.showTo(id) else it.hideFrom(id) }
+    }
+
+    fun refreshAudience() {
+        val groupAt = checkNotNull(audienceAt)
+        for (part in parts) {
+            val group = groupAt(part.at)
+            displays[part.key]?.audienceGroup = group
+            if (part.label != null) displays["label-${part.key}"]?.audienceGroup = group
+        }
     }
 
     private fun label(part: JobPart) {
