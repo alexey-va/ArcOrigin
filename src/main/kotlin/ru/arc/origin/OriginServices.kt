@@ -11,6 +11,11 @@ import ru.arc.origin.api.ArcOriginFurniture
 import ru.arc.origin.api.ArcOriginNpcHolograms
 import ru.arc.origin.api.ArcOriginPortalVisuals
 import ru.arc.origin.api.ArcOriginViewerGlow
+import java.util.concurrent.CompletableFuture
+
+internal enum class OriginGlowSource(val key: String) {
+    DINING("origin-dining"), WAITER("origin-waiter"), ODD_JOBS("origin-odd-jobs");
+}
 
 /** Resolves individual host-owned ports; there is deliberately no aggregate host context. */
 internal object OriginServices {
@@ -28,6 +33,14 @@ internal object OriginServices {
 
     val viewerGlow: ArcOriginViewerGlow
         get() = require(ArcOriginViewerGlow::class.java)
+
+    val viewerGlowOrNull: ArcOriginViewerGlow?
+        get() = optional(ArcOriginViewerGlow::class.java)
+
+    fun retireViewerGlow(): CompletableFuture<Void>? {
+        val service = viewerGlowOrNull ?: return null
+        return CompletableFuture.allOf(*OriginGlowSource.entries.map { service.clearEntityGlow(it.key) }.toTypedArray())
+    }
 
     val npcHolograms: ArcOriginNpcHolograms?
         get() = optional(ArcOriginNpcHolograms::class.java)

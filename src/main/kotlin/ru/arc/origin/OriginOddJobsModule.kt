@@ -1312,12 +1312,15 @@ internal class OriginOddJobsGame(
         val entity = npcId?.let(::actor)
         if (glowing[player.uniqueId] !== entity) clearGlow(player.uniqueId)
         // A tracking destroy may clear the provider's selection while this domain target stays the same.
-        if (entity != null) { OriginServices.viewerGlow.setEntityGlowingFor(entity, player, true); glowing[player.uniqueId] = entity }
+        if (entity != null) {
+            OriginServices.viewerGlow.setEntityGlowingFor(entity, player, true, OriginGlowSource.ODD_JOBS.key)
+            glowing[player.uniqueId] = entity
+        }
         return entity
     }
     private fun clearGlow(playerId: UUID) {
         val entity = glowing.remove(playerId) ?: return
-        Bukkit.getPlayer(playerId)?.let { if (entity.isValid) OriginServices.viewerGlow.setEntityGlowingFor(entity, it, false) }
+        Bukkit.getPlayer(playerId)?.let { OriginServices.viewerGlow.setEntityGlowingFor(entity, it, false, OriginGlowSource.ODD_JOBS.key) }
     }
     private fun cleanup(playerId: UUID, requestId: UUID) {
         shifts[playerId]?.glint?.clear()

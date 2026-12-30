@@ -5,18 +5,24 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.Color
 import org.bukkit.Material
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
+import org.bukkit.plugin.ServicePriority
 import org.bukkit.util.Transformation
 import org.joml.Vector3f
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.arc.origin.api.ArcOriginViewerGlow
+import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.util.function.Consumer
 
 class OriginGuidePresentationTest {
     private val feet = JobPoint(9.3, 70.0, -4.2)
@@ -73,16 +79,17 @@ class OriginGuidePresentationTest {
             val viewers = mutableSetOf(first, second, veteran, admin)
             val head = JobPart("head", feet.offset(dy = 1.65), Material.PLAYER_HEAD, 1.0, fixed = true)
             val frame = listOf(head).scaledFigure(feet, scribeScale(447))
-            OriginGuideOutline(renderer, world, 2) { it in viewers }.use { outline ->
-                outline.update(veteran, frame)
-                outline.update(admin, frame)
+            val actor = mockk<LivingEntity> { every { isGlowing } returns false }
+            OriginFigureOutline(renderer, world, 2, guide = true) { it in viewers }.use { outline ->
+                outline.bind(veteran, actor)
+                outline.bind(admin, actor)
                 outline.show(frame)
                 verify(exactly = 0) { renderer.spawnItem(any(), any()) }
-                outline.update(first, frame)
-                outline.update(second, frame)
+                outline.bind(first, actor)
+                outline.bind(second, actor)
                 // Changing membership must invalidate an in-flight capture even if the
                 // other newcomer keeps the outline alive. Steady scans reuse the gate.
-                outline.update(second, frame)
+                outline.update(second)
                 assertEquals(2, groups.size)
                 verify(exactly = 1) { groups[0].close() }
                 verify(exactly = 0) { groups[1].close() }
@@ -103,7 +110,7 @@ class OriginGuidePresentationTest {
                 }
                 assertEquals(Vector3f(1.5f, 1.5f, 1.5f), transforms.single().scale)
                 every { first.hasPermission("group.newbie") } returns false
-                outline.update(first, next)
+                outline.update(first)
                 assertEquals(3, groups.size)
                 verify(exactly = 1) { groups[1].close() }
                 verify(exactly = 0) { groups[2].close() }
@@ -116,6 +123,102 @@ class OriginGuidePresentationTest {
             verify(exactly = 1) { display.remove() }
             assertEquals(3, groups.size)
             for (group in groups) verify(exactly = 1) { display.audienceGroup = group; group.close() }
+        }
+    }
+
+    @Test
+    fun `a failed initial callback leaves the native viewer ready for a clean bind`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("square")
+            val visitor = paper.addPlayer("Buyer")
+            val actor = mockk<LivingEntity> { every { isGlowing } returns false }
+            val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+            val service = mockk<ArcOriginViewerGlow>()
+            var retired = 0
+            every { service.bindFigure(actor, visitor, any()) } answers {
+                thirdArg<Consumer<Boolean>>().accept(true)
+                AutoCloseable { retired++ }
+            }
+            paper.server.servicesManager.register(ArcOriginViewerGlow::class.java, service,
+                paper.createSimplePlugin("Glow"), ServicePriority.Normal)
+            val group = mockk<PacketDisplayAudienceGroup>(relaxed = true)
+            every { renderer.createAudienceGroup(any()) } throws IllegalStateException("renderer busy") andThen group
+            OriginFigureOutline(renderer, world, 2) { true }.use { outline ->
+                assertThrows(IllegalStateException::class.java) { outline.bind(visitor, actor) }
+                assertFalse(visitor in outline)
+                outline.bind(visitor, actor)
+                assertTrue(visitor in outline)
+            }
+            assertEquals(1, retired)
+        }
+    }
+
+    @Test
+    fun `a personal request follows the complete posed figure including its held item and clears on departure`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("square")
+            val first = paper.addPlayer("Buyer")
+            val second = paper.addPlayer("Bystander")
+            val actor = mockk<LivingEntity> { every { isGlowing } returns false }
+            val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+            val requests = mutableMapOf<Player, Consumer<Boolean>>()
+            val service = mockk<ArcOriginViewerGlow>()
+            every { service.bindFigure(actor, any(), any()) } answers {
+                val viewer = secondArg<Player>()
+                val request = thirdArg<Consumer<Boolean>>()
+                requests[viewer] = request
+                request.accept(viewer === first)
+                AutoCloseable { requests.remove(viewer, request) }
+            }
+            paper.server.servicesManager.register(ArcOriginViewerGlow::class.java, service,
+                paper.createSimplePlugin("Glow"), ServicePriority.Normal)
+            val hand = mockk<PacketBlockDisplay>(relaxed = true)
+            val held = mockk<PacketItemDisplay>(relaxed = true)
+            every { renderer.spawnBlock(any(), any()) } returns hand
+            every { renderer.spawnItem(any(), any()) } returns held
+            lateinit var eligible: (Player) -> Boolean
+            every { renderer.createAudienceGroup(any()) } answers {
+                eligible = firstArg()
+                mockk(relaxed = true)
+            }
+            val parts = listOf(
+                JobPart("right-hand", feet, Material.BROWN_WOOL, .2, .2, .2, worldLight = true),
+                JobPart("held-right", feet, Material.APPLE, .4, fixed = true, worldLight = true),
+            )
+            var admitted = false
+            OriginFigureOutline(renderer, world, 2, grouped = true) { admitted }.use { outline ->
+                outline.show(parts)
+                assertEquals(0, outline.displayCount)
+                outline.bind(first, actor)
+                outline.bind(second, actor)
+                assertFalse(eligible(first))
+                admitted = true
+                assertTrue(eligible(first))
+                assertFalse(eligible(second))
+                assertEquals(2, outline.displayCount)
+                outline.show(parts.map { it.copy(at = it.at.offset(dx = .4)) })
+                for (display in listOf(hand, held)) verify(exactly = 1) {
+                    display.isGlowing = true
+                    display.glowColorOverride = Color.fromRGB(OriginJobFocus.NEXT)
+                    display.brightness = null
+                    display.teleport(any())
+                }
+                val stale = requests.getValue(first)
+                requests.getValue(second).accept(true)
+                stale.accept(false)
+                assertFalse(eligible(first))
+                assertTrue(eligible(second))
+                outline.remove(first)
+                stale.accept(true)
+                assertFalse(first in outline)
+                outline.show(emptyList())
+                assertEquals(0, outline.displayCount)
+                outline.show(parts)
+                assertEquals(2, outline.displayCount)
+                requests.getValue(second).accept(false)
+                assertEquals(0, outline.displayCount)
+            }
+            assertTrue(requests.isEmpty())
         }
     }
 }

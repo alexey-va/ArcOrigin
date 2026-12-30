@@ -9,6 +9,12 @@ The runtime and its Java API have independent immutable Maven coordinates. Read 
 
 ARC shades the API once. ArcOrigin consumes it as `compileOnly`; add-ons should do the same and must not embed the API or shared provider implementations. Change `originApiVersion` before publishing a contract change. Runtime releases do not require an API version change.
 
+Animated citizens require ARC to provide `arc-origin-api` 0.1.5. Use the host's
+`ArcOriginViewerGlow` with a stable source for a personal NPC highlight. Keep the
+original Citizens entity as the target even when a Display figure replaces it.
+ArcOrigin binds the visible figure per viewer and releases it after restoring the
+actor. Clear that source on shutdown so other active requests remain intact.
+
 ## Spawn plaza
 
 The portal module reads optional `plaza-decor` settings from ARC's
@@ -123,7 +129,7 @@ With `stocks-skeleton: true`, an empty stage shows a skeleton in the stocks.
 It disappears while any of the three places is occupied. The separate
 `winter-accessories` setting adds a cap to the skeleton and a scarf to Skoren.
 
-ARC must provide `arc-origin-api` 0.1.4. ARC authenticates `/pillory` with
+ARC authenticates `/pillory` with
 `arc.origin.pillory.admin` (op by default). Completion combines visible players
 on Spawn, Survival and Parkour. The player's current backend confirms their
 identity before placement. ProxyARC checks with Spawn before a server switch.

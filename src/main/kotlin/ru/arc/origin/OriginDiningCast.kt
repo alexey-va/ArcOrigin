@@ -133,13 +133,14 @@ private fun watching(viewer: Player, actor: Player, seat: OriginDiningPoint, ran
     viewer.world === actor.world && viewer.location.jobPoint().near(JobPoint(seat.x, seat.y, seat.z), range) &&
         actor.isTrackedBy(viewer) && viewer.canSee(actor)
 
-/** Real target, real glow, no replacement hitbox. Only nearby viewers see the articulated figure. */
+/** Keep the mounted target and its hitbox. Nearby viewers see the outline on the seated figure. */
 private class DiningGuestBody(val actor: Player, private val rig: DiningGuestRig, now: Int) : AutoCloseable {
     private val config = rig.config
     private val viewers = mutableSetOf<Player>()
     private val displays = ArcOriginPlugin.instance.propDisplays()
     private val tracking = OriginScribeTracking(actor.entityId)
-    private val audience by lazy { displays.createAudienceGroup { shownTo(it) } }
+    private val outline = OriginFigureOutline(displays, actor.world, 2, grouped = true, visible = ::shownTo)
+    private val audience by lazy { displays.createAudienceGroup { shownTo(it) && it !in outline } }
     private val model = OriginJobScene(displays, actor.world, 2, displayRange = 32f / 64f,
         poseAt = OriginFigurePoses(displays)::part, audienceAt = { audience })
     private val idle = OriginJobDeck(if (rig.style.tankard) listOf(DiningMotion.SIP, DiningMotion.TOAST, DiningMotion.PONDER)
@@ -173,6 +174,7 @@ private class DiningGuestBody(val actor: Player, private val rig: DiningGuestRig
         val look = rig.eyes.offset(sin(direction), -kotlin.math.tan(Math.toRadians(pitch)) - .035, cos(direction))
         model.show(rig.frame(action?.motion ?: DiningMotion.REST, action?.key(now) ?: 0, look, yaw * .39,
             action?.plate, action?.dish.orEmpty()))
+        outline.show(model.parts)
         resting = action == null
     }
 
@@ -180,13 +182,13 @@ private class DiningGuestBody(val actor: Player, private val rig: DiningGuestRig
         for (viewer in viewers.toList()) {
             if (viewer !in online || !watching(viewer, actor, rig.seat, config.guestRange + 2.0) || !tracking.selected(viewer)) {
                 viewers.remove(viewer)
-                tracking.set(viewer, actor, false)
-            }
+                try { tracking.set(viewer, actor, false) } finally { outline.remove(viewer) }
+            } else outline.update(viewer)
         }
         for (viewer in online) {
-            if (viewer !in viewers && watching(viewer, actor, rig.seat, config.guestRange) && tracking.set(viewer, actor, true)) {
-                viewers.add(viewer)
-            }
+            if (viewer in viewers || !watching(viewer, actor, rig.seat, config.guestRange)) continue
+            outline.bind(viewer, actor)
+            if (tracking.set(viewer, actor, true)) viewers.add(viewer) else outline.remove(viewer)
         }
         return viewers.isNotEmpty()
     }
@@ -206,6 +208,7 @@ private class DiningGuestBody(val actor: Player, private val rig: DiningGuestRig
     fun forget(viewer: Player) {
         viewers.remove(viewer)
         tracking.forget(viewer)
+        outline.remove(viewer)
     }
 
     override fun close() {
@@ -218,6 +221,7 @@ private class DiningGuestBody(val actor: Player, private val rig: DiningGuestRig
         release { audience.close() }
         viewers.forEach { release { tracking.set(it, actor, false) } }
         viewers.clear()
+        release(outline::close)
         release(tracking::close)
     }
 }

@@ -6,6 +6,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.bukkit.plugin.ServicePriority
+import ru.arc.origin.api.ArcOriginViewerGlow
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -16,6 +18,29 @@ import java.util.concurrent.atomic.AtomicBoolean
 import ru.arc.core.BoundedAsyncExecutor
 
 class ArcOriginPluginGenerationTest : FunSpec({
+    test("generation cleanup drains only Origin sources even without prop displays") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val host = paper.createSimplePlugin("GlowHost")
+            val glow = mockk<ArcOriginViewerGlow>()
+            val drain = CompletableFuture<Void>()
+            every { glow.clearEntityGlow(any()) } returns drain.copy()
+            paper.server.servicesManager.register(ArcOriginViewerGlow::class.java, glow, host, ServicePriority.Normal)
+            val plugin = paper.loadSimplePlugin(PacketCleanupArcOriginPlugin::class.java)
+            paper.server.pluginManager.disablePlugin(plugin)
+            verify(exactly = 1) {
+                glow.clearEntityGlow("origin-waiter")
+                glow.clearEntityGlow("origin-dining")
+                glow.clearEntityGlow("origin-odd-jobs")
+            }
+            verify(exactly = 0) { glow.clearEntityGlow("contract-desks") }
+            paper.server.pluginManager.enablePlugin(plugin)
+            plugin.starts shouldBe 1
+            drain.complete(null)
+            paper.server.pluginManager.enablePlugin(plugin)
+            plugin.starts shouldBe 2
+        }
+    }
+
     test("a prior Redis retirement failure still fails terminal cleanup after other leases close") {
         val previous = IllegalStateException("retired Redis release failed")
         var closed = 0

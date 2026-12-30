@@ -94,16 +94,18 @@ internal class OriginScribeBody(
     private var audience: PacketDisplayAudienceGroup? = null
     private val scale = scribeScale(npcId)
     private fun visibleTo(viewer: Player) = viewer in hidden && tracking?.admitted(viewer) != false
-    private val outline = if (artisan == Artisan.GUIDE) OriginGuideOutline(displays, world, frame, ::visibleTo) else null
-    fun group() = audience ?: displays.createAudienceGroup {
-        visibleTo(it) && outline?.contains(it) != true
-    }.also { audience = it }
+    // Work props are shared by both audiences. Only the body switches to its outlined copy.
+    fun group() = audience ?: displays.createAudienceGroup(::visibleTo).also { audience = it }
+    private var plain: PacketDisplayAudienceGroup? = null
     val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
         OriginFigurePoses(displays) else null
+    private val outline = OriginFigureOutline(displays, world, frame, artisan == Artisan.GUIDE, poses != null, ::visibleTo)
     private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f,
-        poseAt = poses?.let { it::part }, audienceAt = { group() })
+        poseAt = poses?.let { it::part }, audienceAt = {
+            plain ?: displays.createAudienceGroup { visibleTo(it) && it !in outline }.also { plain = it }
+        })
     private val wall = if (resident && artisan == Artisan.NINA) OriginBankWallDisplay(displays, world, frame, ::group) else null
-    val displayCount get() = model.parts.size + (outline?.displayCount ?: 0) + (wall?.displayCount ?: 0)
+    val displayCount get() = model.parts.size + outline.displayCount + (wall?.displayCount ?: 0)
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
     private val hat by lazy(LazyThreadSafetyMode.NONE) { artisan?.headwear?.resolve() }
@@ -270,7 +272,10 @@ internal class OriginScribeBody(
         }
         if (offstage) {
             // The native NPC stays concealed. The returning customer has left, along with their hitbox.
-            if (figure.isNotEmpty()) model.show(emptyList())
+            if (figure.isNotEmpty()) {
+                model.show(emptyList())
+                outline.show(emptyList())
+            }
             figure = emptyList()
             feet = pose.feet
             lastPose = null
@@ -295,7 +300,7 @@ internal class OriginScribeBody(
             addAll(held)
         }
         model.show(frame)
-        outline?.show(frame)
+        outline.show(frame)
         figure = parts
         return true
     }
@@ -320,12 +325,13 @@ internal class OriginScribeBody(
     }
 
     private fun hide(viewer: Player, actor: LivingEntity) {
-        if (viewer !in hidden && tracking?.set(viewer, actor, true) != false) {
+        if (viewer in hidden) return
+        outline.bind(viewer, actor)
+        if (tracking?.set(viewer, actor, true) != false) {
             hidden.add(viewer)
-            outline?.update(viewer, model.parts)
             if (tracking == null) viewer.hideEntity(ArcOriginPlugin.instance, actor)
             if (!backstage) target?.let { viewer.showEntity(ArcOriginPlugin.instance, it) }
-        }
+        } else outline.remove(viewer)
     }
 
     private fun reconcile(viewer: Player) {
@@ -333,19 +339,18 @@ internal class OriginScribeBody(
         if (viewer.hasMetadata("NPC")) return
         if (viewer.world.uid != world.uid || !withinStage(viewer) || tracking != null && !viewer.seesActor(actor)) {
             if (hidden.remove(viewer)) {
-                outline?.remove(viewer)
                 target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
-                restore(viewer, actor)
+                try { restore(viewer, actor) } finally { outline.remove(viewer) }
             }
         } else if (viewer !in hidden) {
             if (viewer.seesActor(actor)) hide(viewer, actor) else if (!resident && artisan == null) close()
         } else if (tracking?.selected(viewer) == false) {
             target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
             hidden.remove(viewer)
-            outline?.remove(viewer)
+            outline.remove(viewer)
             if (viewer.seesActor(actor)) hide(viewer, actor)
         } else {
-            outline?.update(viewer, model.parts)
+            outline.update(viewer)
         }
     }
 
@@ -358,7 +363,7 @@ internal class OriginScribeBody(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         hidden.remove(event.player)
-        outline?.remove(event.player)
+        outline.remove(event.player)
         repairClicks.remove(event.player.uniqueId)
         tracking?.forget(event.player)
     }
@@ -451,12 +456,14 @@ internal class OriginScribeBody(
         release { HandlerList.unregisterAll(this) }
         release { hit?.remove() }
         release(model::close)
-        release { outline?.close() }
         release { wall?.close() }
+        release { plain?.close() }
+        plain = null
         release { audience?.close() }
         audience = null
         hidden.forEach { release { restore(it, actor) } }
         hidden.clear()
+        release(outline::close)
         release { tracking?.close() }
         tracking = null
         if (work != null) release {

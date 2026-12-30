@@ -30,11 +30,12 @@ class OriginScribeGestureTest {
     }
 
     @Test
-    fun `concealment keeps every viewer glow and all native state bits except visibility`() {
+    fun `a hidden citizen has no outline and keeps all unrelated flags`() {
+        assertEquals(0x20.toByte(), concealedFlags(0x40))
         for (original in 0..255) {
             val result = concealedFlags(original.toByte()).toInt() and 255
-            assertEquals(original or 0x20, result)
-            assertEquals(original and 0x40, result and 0x40)
+            assertEquals(original and 0x9f, result and 0x9f)
+            assertEquals(0x20, result and 0x60)
             assertEquals(result.toByte(), concealedFlags(result.toByte()))
         }
     }

@@ -505,7 +505,7 @@ class OriginOddJobsGameTest : StringSpec({
                     else -> error("unexpected stable variant")
                 }
                 val employer = f.entity(440)
-                if (variant in setOf(OriginOddJobVariant.YARD_WATER, OriginOddJobVariant.YARD_RATIONS)) verify(exactly = 0) { f.glow.setEntityGlowingFor(employer, f.player, true) }
+                if (variant in setOf(OriginOddJobVariant.YARD_WATER, OriginOddJobVariant.YARD_RATIONS)) verify(exactly = 0) { f.glow.setEntityGlowingFor(employer, f.player, true, "origin-odd-jobs") }
                 val screens = f.screens.size
                 f.game.tick(f.now); f.game.tick(f.now)
                 f.payments.map { it.id }.distinct().size shouldBe f.payments.size
@@ -843,8 +843,8 @@ class OriginOddJobsGameTest : StringSpec({
             io.mockk.clearMocks(f.glow, answers = false)
             f.game.tick(++f.now)
             f.game.tick(++f.now)
-            verify(exactly = 2) { f.glow.setEntityGlowingFor(animal, f.player, true) }
-            verify(exactly = 0) { f.glow.setEntityGlowingFor(animal, f.player, false) }
+            verify(exactly = 2) { f.glow.setEntityGlowingFor(animal, f.player, true, "origin-odd-jobs") }
+            verify(exactly = 0) { f.glow.setEntityGlowingFor(animal, f.player, false, "origin-odd-jobs") }
         }
     }
     "lease loss and reload remove working items and never pay unfinished work" {
@@ -884,7 +884,7 @@ class OriginOddJobsGameTest : StringSpec({
             f.game.currentJob(f.player.uniqueId)!!.stage shouldBe OriginOddJobStage.YARD_LEAD_OUT
             f.target shouldBe Location(f.world, 4.5, 70.05, 4.5)
             val animal = f.entity(job.yard.animalId)
-            verify { f.glow.setEntityGlowingFor(animal, f.player, true) }
+            verify { f.glow.setEntityGlowingFor(animal, f.player, true, "origin-odd-jobs") }
         }
     }
     "attached cross-ties allow brushing and invalid preparation cannot receive strokes" {

@@ -173,12 +173,11 @@ open class ArcOriginPlugin : JavaPlugin() {
         props = null
         projectiles = null
         fittings = null
-        if (displays == null && flights == null && npcs == null) return pendingDisplayClose
         fun close(block: () -> CompletableFuture<Void>?) =
             runCatching(block).getOrElse { CompletableFuture.failedFuture(it) }
         pendingDisplayClose = CompletableFuture.allOf(*listOfNotNull(
             pendingDisplayClose, close { displays?.closeAsync() }, close { flights?.closeAsync() },
-            close { npcs?.closeAsync() },
+            close { npcs?.closeAsync() }, close { OriginServices.retireViewerGlow() },
         ).toTypedArray()).thenApply { Unit }
         queue?.close()
         return pendingDisplayClose

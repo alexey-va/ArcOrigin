@@ -79,6 +79,8 @@ class OriginWaiterGameTest : StringSpec({
 
     "an active shift handles both buttons on the assigned guest and suppresses repeated input" {
         f.begin(remaining = 1)
+        val guest = f.entity(433)
+        verify { f.viewerGlow.setEntityGlowingFor(guest, f.player, true, "origin-waiter") }
         f.moveTo(416)
         val otherVenue = NPCLeftClickEvent(f.npc(416), f.player)
         f.listener.onNpcLeftClick(otherVenue)
@@ -95,6 +97,7 @@ class OriginWaiterGameTest : StringSpec({
         duplicate.isCancelled shouldBe true
         f.actionBars() shouldBe emptyList()
         f.responses shouldBe listOf(433 to f.player.uniqueId)
+        verify { f.viewerGlow.setEntityGlowingFor(guest, f.player, false, "origin-waiter") }
 
         f.now += 10_000
         f.pressPickup(433, "Яичница")

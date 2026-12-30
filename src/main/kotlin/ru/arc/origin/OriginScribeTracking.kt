@@ -27,8 +27,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Contract requests and Edgar's return outline depend on native tracking. Only conceal their mesh.
- * Never set server invisibility, change public equipment, or override somebody else's glowing bit. */
+/** Keep native tracking and clicks. The figure owns the outline while the mesh is concealed. */
 internal class OriginScribeTracking(private val entityId: Int) :
     PacketListenerAbstract(PacketListenerPriority.HIGH), AutoCloseable {
     private class State(val user: User, val hidden: Boolean, val native: Byte) {
@@ -170,4 +169,4 @@ internal class OriginScribeTracking(private val entityId: Int) :
     }
 }
 
-internal fun concealedFlags(native: Byte) = (native.toInt() or 0x20).toByte()
+internal fun concealedFlags(native: Byte) = ((native.toInt() or 0x20) and 0x40.inv()).toByte()

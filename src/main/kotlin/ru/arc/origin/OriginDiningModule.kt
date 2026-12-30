@@ -44,6 +44,7 @@ import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Bisected
 import org.bukkit.block.data.type.Stairs
 import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
@@ -204,6 +205,11 @@ object OriginDiningModule : PluginModule, Listener {
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         service?.quit(event.player)
+    }
+
+    @EventHandler
+    fun onChangedWorld(event: PlayerChangedWorldEvent) {
+        service?.forgetViewer(event.player)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -1194,7 +1200,8 @@ private class OriginDiningService : AutoCloseable {
     private val deliveryQueues = mutableMapOf<Int, ArrayDeque<OriginDiningDelivery>>()
     private val activeDeliveries = mutableMapOf<Int, UUID>()
     private val waiterHeldItems = mutableMapOf<Int, ItemStack?>()
-    private val waiterGlowingFor = mutableMapOf<Int, UUID>()
+    private data class WaiterGlow(val sessionId: UUID, val playerId: UUID, val actor: LivingEntity)
+    private val waiterGlowingFor = mutableMapOf<Int, WaiterGlow>()
     private val waiterHitboxes = mutableMapOf<Int, OriginDiningWaiterHitbox>()
     private val waiterHitboxEntity = mutableMapOf<UUID, OriginDiningWaiterHitbox>()
     private val waiterReturns = mutableMapOf<Int, OriginDiningWaiterReturn>()
@@ -2092,8 +2099,10 @@ private class OriginDiningService : AutoCloseable {
 
     fun pairing(viewer: Player, actor: Player) = life.guests.pairing(viewer, actor, tasks)
 
+    fun forgetViewer(player: Player) = life.guests.forget(player)
+
     fun quit(player: Player) {
-        life.guests.forget(player)
+        forgetViewer(player)
         waiterGame.stop(player.uniqueId, "offline")
         releaseSession(player.uniqueId, "player-quit")
     }
@@ -4008,29 +4017,19 @@ private class OriginDiningService : AutoCloseable {
         OriginServices.viewerGlow.setDisplayGlowingFor(meal.display, owner, true)
     }
 
-    private fun setWaiterGlow(
-        npc: net.citizensnpcs.api.npc.NPC,
-        player: Player?,
-        glowing: Boolean,
-    ) {
-        val entity = npc.entity as? LivingEntity ?: return
-        OriginServices.viewerGlow.setEntityGlowingFor(entity, player?.takeIf(Player::isOnline), glowing)
-    }
-
     private fun showWaiterGlow(
         waiterId: Int,
         session: OriginDiningSession,
         npc: net.citizensnpcs.api.npc.NPC,
         player: Player,
     ) {
+        val actor = npc.entity as? LivingEntity ?: return
         val previous = waiterGlowingFor[waiterId]
-        if (previous == session.id) {
-            setWaiterGlow(npc, player, true)
-            return
-        }
-        if (previous != null && previous != session.id) clearWaiterGlow(waiterId, "reassigned", previous)
-        waiterGlowingFor[waiterId] = session.id
-        setWaiterGlow(npc, player, true)
+        val same = previous?.sessionId == session.id && previous.actor === actor
+        if (previous != null && !same) clearWaiterGlow(waiterId, "reassigned", previous.sessionId)
+        OriginServices.viewerGlow.setEntityGlowingFor(actor, player, true, OriginGlowSource.DINING.key)
+        if (same) return
+        waiterGlowingFor[waiterId] = WaiterGlow(session.id, player.uniqueId, actor)
         info(
             "ORIGIN_DINING phase=WAITER_GLOW_STARTED npc={} session={} player={} actual={}",
             waiterId,
@@ -4045,17 +4044,17 @@ private class OriginDiningService : AutoCloseable {
         reason: String,
         expectedSessionId: UUID? = null,
     ) {
-        val sessionId = waiterGlowingFor[waiterId] ?: return
+        val target = waiterGlowingFor[waiterId] ?: return
+        val sessionId = target.sessionId
         if (expectedSessionId != null && sessionId != expectedSessionId) return
-        if (!waiterGlowingFor.remove(waiterId, sessionId)) return
-        val session = sessions.values.firstOrNull { it.id == sessionId }
-        val player = session?.playerId?.let(Bukkit::getPlayer)
-        waiter(waiterId)?.takeIf { it.isSpawned }?.let { setWaiterGlow(it, player, false) }
+        if (!waiterGlowingFor.remove(waiterId, target)) return
+        val player = Bukkit.getPlayer(target.playerId)
+        if (player != null) OriginServices.viewerGlow.setEntityGlowingFor(target.actor, player, false, OriginGlowSource.DINING.key)
         info(
             "ORIGIN_DINING phase=WAITER_GLOW_CLEARED npc={} session={} player={} reason={}",
             waiterId,
             short(sessionId),
-            player?.name ?: session?.playerId ?: "offline",
+            player?.name ?: target.playerId,
             reason,
         )
     }

@@ -1046,14 +1046,14 @@ internal class OriginWaiterGame(
     private fun setGlow(entity: Entity, player: Player, value: Boolean) {
         when (entity) {
             is Display -> OriginServices.viewerGlow.setDisplayGlowingFor(entity, player, value)
-            is LivingEntity -> OriginServices.viewerGlow.setEntityGlowingFor(entity, player, value)
+            is LivingEntity -> OriginServices.viewerGlow.setEntityGlowingFor(entity, player, value, OriginGlowSource.WAITER.key)
         }
     }
 
     private fun clearGlow(playerId: UUID) {
         val entity = glowing.remove(playerId) ?: return
         val player = Bukkit.getPlayer(playerId) ?: return
-        if (entity.isValid) setGlow(entity, player, false)
+        if (entity is LivingEntity || entity.isValid) setGlow(entity, player, false)
     }
 
     fun stop(playerId: UUID, reason: String) {
