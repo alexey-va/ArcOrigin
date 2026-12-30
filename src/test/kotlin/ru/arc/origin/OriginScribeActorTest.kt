@@ -130,6 +130,9 @@ class OriginScribeActorTest {
     fun `a villager and every moving part exchange visibility together for each approaching viewer`() = villager(false)
 
     @Test
+    fun `Chris keeps the service name while working with papers and on release`() = villager(false, Artisan.CHRIS)
+
+    @Test
     fun `two jobs and idle share the same body and hitbox until both observers leave`() = villager(true)
 
     @Test
@@ -253,6 +256,7 @@ class OriginScribeActorTest {
                         assertFalse(admitted!!(approaching))
                         if (role == Artisan.DORAN) {
                             assertTrue(actor.start())
+                            verify(exactly = 1) { holograms.setNameHiddenTemporarily(role.id, "origin-scribe-${role.id}", true) }
                             every { nearby.canSee(hit) } returns true
                             every { nearby.getAttribute(any()) } returns null
                             every { nearby.eyeLocation } answers {
@@ -274,6 +278,7 @@ class OriginScribeActorTest {
                                 paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.OFF_HAND))
                                 paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
                                 if (mode == GameMode.SURVIVAL) {
+                                    verify(exactly = 1) { holograms.setNameHiddenTemporarily(role.id, "origin-scribe-${role.id}", false) }
                                     verify(exactly = 1) { openDoranRepair(nearby, npc) }
                                     paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
                                     verify(exactly = 1) { openDoranRepair(nearby, npc) }
@@ -292,6 +297,11 @@ class OriginScribeActorTest {
                             return@scene
                         }
                         if (role.greetsVisitors || role.bankActor) {
+                            if (role == Artisan.GRIGORY || role == Artisan.MATEO) {
+                                assertTrue(actor.start())
+                                assertTrue(actor.show(ScribePose(home, 45.0, home.offset(dy = 1.0, dz = .7))))
+                                actor.close()
+                            }
                             var sneaking = false
                             var tracked = true
                             every { source.isTrackedBy(nearby) } answers { tracked }
@@ -421,6 +431,7 @@ class OriginScribeActorTest {
                 assertTrue(actor.show(ScribePose(home, 0.0, home.offset(dz = 1.0))))
                 assertFalse(admitted!!(approaching))
                 actor.close()
+                verify(exactly = 0) { holograms.setNameHiddenTemporarily(role.id, any(), any()) }
                 verify(exactly = 1) {
                     approaching.showEntity(plugin, source)
                     nearby.showEntity(plugin, source)
@@ -522,13 +533,13 @@ class OriginScribeActorTest {
                 assertNull(OriginScribeActor.irisFeet(source))
                 verify(exactly = 1) { hit.remove(); viewer.showEntity(plugin, source); late.showEntity(plugin, source) }
                 verify(exactly = 0) { source.teleport(any<Location>()) }
-                verify(exactly = 0) { holograms.setNameHiddenTemporarily(402, any(), false) }
+                verify(exactly = 0) { holograms.setNameHiddenTemporarily(master.npcId, any(), any()) }
                 every { npc.uniqueId } returns master.uuid
                 assertFalse(desk.near(viewer, master, npc))
                 assertTrue(actor.start())
                 actor.close()
                 verify(exactly = 2) { viewer.hideEntity(plugin, source); viewer.showEntity(plugin, source) }
-                verify(exactly = 1) { holograms.setNameHiddenTemporarily(402, "origin-scribe-402", false) }
+                verify(exactly = 0) { holograms.setNameHiddenTemporarily(master.npcId, any(), any()) }
             } finally {
                 actor.close()
                 desk.close()

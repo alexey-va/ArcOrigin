@@ -80,6 +80,12 @@ internal class OriginScribeActor(
     }
 }
 
+// Permanent service prompts belong to ARC. A working pose must not detach the name from the prompt.
+private val serviceActors = buildMap {
+    OriginMaster.entries.forEach { put(it.npcId, it.uuid) }
+    for (role in listOf(Artisan.EDGAR, Artisan.REMI)) put(role.id, role.uuid)
+}
+
 /** Citizens keeps position, equipment, identity and commands. Only its presentation is replaced. */
 internal class OriginScribeBody(
     private val world: World, private val displays: PaperPacketDisplays, frame: Int, private val npcId: Int,
@@ -116,6 +122,7 @@ internal class OriginScribeBody(
     private lateinit var feet: JobPoint
     private var work: OriginScribeActor? = null
     private val owner = "origin-scribe-$npcId"
+    private val hideNameAtWork = serviceActors[npcId] != uuid
     private val motion = OriginScribeFollow(npcId, ::visibleTo)
     private var lastPose: ScribePose? = null
     private var figure = emptyList<JobPart>()
@@ -200,7 +207,7 @@ internal class OriginScribeBody(
                 work = scene
                 motion.guide?.close()
                 if (resident) transition()
-                OriginNpcHolograms.setNameHiddenTemporarily(npcId, owner, true)
+                if (hideNameAtWork) OriginNpcHolograms.setNameHiddenTemporarily(npcId, owner, true)
             }
             true
         }
@@ -437,7 +444,7 @@ internal class OriginScribeBody(
     }
 
     private fun restoreName() {
-        if (diningRegistry()?.getById(npcId)?.uniqueId == uuid) {
+        if (hideNameAtWork && diningRegistry()?.getById(npcId)?.uniqueId == uuid) {
             OriginNpcHolograms.setNameHiddenTemporarily(npcId, owner, false)
         }
     }
