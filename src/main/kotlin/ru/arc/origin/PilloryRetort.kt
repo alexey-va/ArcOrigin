@@ -55,6 +55,7 @@ internal class OriginSpeechBubble(
     private val audience: PacketDisplayAudienceGroup?,
     coolPaper: Boolean = false,
     private val reclining: Boolean = false,
+    private val magnification: Float = 1f,
 ) : AutoCloseable {
     private val paper = if (coolPaper) 0xE0F2F1 else 0xFFF0C5
     private val ink = TextColor.color(if (coolPaper) 0x172932 else 0x341E17)
@@ -122,14 +123,16 @@ internal class OriginSpeechBubble(
         tail?.textOpacity = value.toByte()
     }
 
-    private fun pose(ticks: Int, scale: Float) {
+    private fun pose(ticks: Int, animationScale: Float) {
+        // Grow both billboards about the tail so the space below the speech stays clear.
+        val scale = animationScale * magnification
         fun PacketTextDisplay.move(offset: Vector3f, stretch: Vector3f) {
             interpolationDelay = -1
             interpolationDuration = ticks
             transformation = Transformation(offset, Quaternionf(), stretch.mul(scale), Quaternionf())
         }
         body?.move(Vector3f(0f, .154f * scale, 0f), Vector3f(size))
-        // Vanilla's five-pixel-wide triangle overlaps the bottom of the paper by 0.016 blocks.
+        // At normal size the five-pixel triangle overlaps the paper by 0.016 blocks.
         tail?.move(Vector3f(tailX * scale, -.021f * scale, -.004f), Vector3f(1.72f, .85f, 1f))
     }
 

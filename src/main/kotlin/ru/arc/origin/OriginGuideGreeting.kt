@@ -96,7 +96,8 @@ internal class OriginGuideGreeting(private val visibleTo: (Player) -> Boolean) :
                 val recipients = renderer.createAudienceGroup { it in readers && visibleTo(it) }
                 group = recipients
                 val anchor = feet.offset(dy = settings.bubbleHeight).inWorld(world)
-                val speech = OriginSpeechBubble(renderer, anchor, recipients)
+                // The world guide is read from the arrival point, about ten blocks away.
+                val speech = OriginSpeechBubble(renderer, anchor, recipients, magnification = 2.1f)
                 bubble = speech
                 speech.say(settings.line, settings.bubbleTicks)
             } else {

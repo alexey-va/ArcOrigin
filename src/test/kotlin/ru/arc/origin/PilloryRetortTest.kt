@@ -68,6 +68,7 @@ class PilloryRetortTest : StringSpec({
             verify { body.lineWidth = 512 }
             verify { renderer.spawnText(anchor, Component.text("▼", TextColor.color(0xFFF0C5))) }
             verify { tail.backgroundColor = Color.fromARGB(0) }
+            verify { tail.transformation = match { it.scale.x == 1.72f && it.scale.y == .85f && it.translation.y == -.021f } }
             verify(exactly = 1) { world.playSound(mouth, any<Sound>(), any<Float>(), any<Float>()) }
             repeat(44) { bubble.tick() }
             verify { tail.transformation = match { it.translation.x == -.10f } }

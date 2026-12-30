@@ -12,12 +12,37 @@ import org.bukkit.Location
 import org.bukkit.entity.Display
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
+import org.bukkit.util.Transformation
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class OriginGuideGreetingTest : StringSpec({
+    "the invitation at the spawn entrance doubles in size with its tail anchored above the world picker" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            with(GuideStage(runtime)) {
+                val newcomer = visitor(11.0, newbie = true)
+                step() shouldBe newcomer
+                repeat(2) { step() }
+                val paper = mutableListOf<Transformation>()
+                val tail = mutableListOf<Transformation>()
+                verify(exactly = 3) { parts.first().transformation = capture(paper) }
+                verify(exactly = 3) { parts.last().transformation = capture(tail) }
+                for ((frame, motion) in listOf(.64f, 1f, .96f).withIndex()) {
+                    val scale = motion * 2.1f
+                    paper[frame].scale.x shouldBe (148f / 140f) * scale
+                    paper[frame].scale.y shouldBe paper[frame].scale.x
+                    paper[frame].translation.y shouldBe .154f * scale
+                    tail[frame].translation.y shouldBe -.021f * scale
+                    tail[frame].scale.x shouldBe 1.72f * scale
+                    tail[frame].scale.y shouldBe .85f * scale
+                }
+                guide.close()
+            }
+        }
+    }
+
     "the first group shares a wave facing the newcomer and the next arrival still gets a private invitation" {
         MockBukkitTestRuntime.open().use { runtime ->
             with(GuideStage(runtime)) {
