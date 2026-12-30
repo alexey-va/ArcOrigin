@@ -9,6 +9,7 @@ import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import ru.arc.npc.NpcRouteBounds
 import ru.arc.npc.NpcRouteProfile
+import ru.arc.origin.BankBubbleLayout
 import ru.arc.origin.BankWallRhythm
 import ru.arc.origin.util.SoundUtils
 import java.nio.file.Path
@@ -249,6 +250,7 @@ internal data class OriginSceneDefinition(
     val audienceHeight: Double? = null,
     val wallRhythm: BankWallRhythm? = null,
     val benchTicks: Int = 14,
+    val bankBubble: BankBubbleLayout? = null,
 ) {
     private fun validateSound(step: OriginSceneStep.Sound, stepContext: String) {
         require(step.actorId != null || step.anchor != null) { "$stepContext has no location" }
@@ -614,6 +616,14 @@ internal data class OriginScenePlan(
                 audienceHeight = if (id == OriginBankQueue.ID)
                     boundedReal(source, "$root.audience-height", 2.5, 1.0..4.0) else null,
                 benchTicks = if (id == OriginBankQueue.ID) boundedInteger(source, "$root.bench-transition-ticks", 14, 8..30) else 14,
+                bankBubble = if (id == OriginBankQueue.ID) {
+                    val defaults = BankBubbleLayout()
+                    BankBubbleLayout(
+                        boundedReal(source, "$root.bubble.head-gap", defaults.headGap, .04.. .30),
+                        boundedReal(source, "$root.bubble.cashier-name-top", defaults.cashierNameTop, 2.2..2.6),
+                        boundedReal(source, "$root.bubble.scale", defaults.scale, .7..1.2),
+                    )
+                } else null,
                 wallRhythm = if (id == OriginBankQueue.ID && "wall-guest" in anchors) {
                     val defaults = BankWallRhythm()
                     BankWallRhythm(

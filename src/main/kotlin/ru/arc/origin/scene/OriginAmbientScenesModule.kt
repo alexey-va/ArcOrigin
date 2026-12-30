@@ -37,6 +37,7 @@ import ru.arc.origin.ArcOriginPlugin
 import ru.arc.origin.Artisan
 import ru.arc.origin.BankCue
 import ru.arc.origin.OriginNpcHolograms
+import ru.arc.origin.OriginSpawnModule
 import ru.arc.origin.jobPoint
 import ru.arc.origin.menu.OriginMenus
 import ru.arc.npc.CitizensNpcRouteController
@@ -107,6 +108,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     fun cycleKeys(): List<OriginSceneCycleKey> = service?.cycleKeys().orEmpty()
 
     internal fun bankCue(actorId: Int) = service?.bankCue(actorId)
+    internal fun bankLine(actorId: Int) = service?.bankLine(actorId)
 
     internal fun bankWallGuest() = service?.bankWallGuest
     internal fun bankStage() = service?.bankStage
@@ -251,6 +253,7 @@ private class OriginSceneService(
     private val bankQueue = plan.scenes.firstOrNull { it.id == OriginBankQueue.ID }?.let(::OriginBankQueue)
     val bankWallGuest get() = bankQueue?.wallGuest
     val bankStage get() = bankQueue?.stage
+    fun bankLine(id: Int) = bankQueue?.line(id)
     private val replyOwner = UUID.randomUUID()
     private val savva = OriginSavvaSeat(plan)
     private val visits = ForgeVisits()
@@ -1328,10 +1331,7 @@ private class OriginSceneService(
         }
         if (!keepMounted || bankQueue?.scene === running.scene) running.speechActors.forEach { actorId ->
             try {
-                OriginNpcHolograms.clearTemporaryBubble(actorId, speechOwner(running.lease.token))
-                speech[actorId]?.takeIf { it.owner == running.lease.token }?.let { bubble ->
-                    removeSpeech(actorId, bubble.display)
-                }
+                clearSpeech(actorId, running.lease.token)
             } catch (failure: Exception) { failures += failure }
         }
         if (failures.isNotEmpty()) throw IllegalStateException("Scene recovery incomplete").apply {
@@ -1501,13 +1501,18 @@ private class OriginSceneService(
 
     private fun speechOwner(token: UUID): String = "origin-scene:$token"
 
+    private fun clearSpeech(actorId: Int, owner: UUID) {
+        bankQueue?.clearLine(actorId, owner)
+        OriginNpcHolograms.clearTemporaryBubble(actorId, speechOwner(owner))
+        speech[actorId]?.takeIf { it.owner == owner }?.let { removeSpeech(actorId, it.display) }
+    }
+
     private fun clearReplies(bank: OriginBankQueue) {
         if (!bank.stopReply()) return
         for (actor in bank.scene.actors.values) {
             if (actor.clickReply == null) continue
             try {
-                OriginNpcHolograms.clearTemporaryBubble(actor.id, speechOwner(replyOwner))
-                speech[actor.id]?.takeIf { it.owner == replyOwner }?.let { removeSpeech(actor.id, it.display) }
+                clearSpeech(actor.id, replyOwner)
             } catch (failure: Exception) {
                 warn("ORIGIN_SCENE phase=FAILED stage=reply-close npc=${actor.id}", failure)
             }
@@ -1520,6 +1525,10 @@ private class OriginSceneService(
     }
 
     private fun showSpeech(owner: UUID, actorId: Int, text: String, ticks: Int) {
+        // The visible bank figure can sit behind its Citizens navigator or bow away from it.
+        // Leave the native bridge available when articulated actors are disabled.
+        if (OriginSpawnModule.scribes != null &&
+            bankQueue?.say(actorId, owner, text, ticks, Bukkit.getCurrentTick()) == true) return
         if (OriginNpcHolograms.showTemporaryBubble(actorId, text.lines(), ticks, speechOwner(owner))) return
         val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return
         speech[actorId]?.let { removeSpeech(actorId, it.display) }

@@ -140,15 +140,17 @@ internal fun snowFigureDistance(
     return nearest
 }
 
+/** Upper edge of a rotated cuboid or a FIXED half-block player head. */
+internal fun JobPart.crownTop(): Double {
+    val up = rotation().conjugate().transform(Vector3f(0f, 1f, 0f))
+    val half = if (block) (abs(up.x) * width + abs(up.y) * height + abs(up.z) * depth) / 2
+        else (abs(up.x) + abs(up.y) + abs(up.z)) * width / 4
+    return at.y + half
+}
+
 internal fun snowCrown(parts: List<JobPart>, world: World): Location? {
     val head = parts.firstOrNull { it.key == "head" || it.key == "crown" || it.key == "mask" } ?: return null
-    fun top(part: JobPart): Double {
-        val up = part.rotation().conjugate().transform(Vector3f(0f, 1f, 0f))
-        val height = if (part.block) (abs(up.x) * part.width + abs(up.y) * part.height + abs(up.z) * part.depth) / 2
-            else (abs(up.x) + abs(up.y) + abs(up.z)) * part.width / 4
-        return part.at.y + height
-    }
-    var y = top(head)
-    for (part in parts) if (part.key == "cap" || part.key == "fold") y = maxOf(y, top(part))
+    var y = head.crownTop()
+    for (part in parts) if (part.key == "cap" || part.key == "fold") y = maxOf(y, part.crownTop())
     return Location(world, head.at.x, y, head.at.z)
 }

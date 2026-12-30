@@ -105,15 +105,18 @@ internal class OriginScribeBody(
     private var plain: PacketDisplayAudienceGroup? = null
     val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
         OriginFigurePoses(displays) else null
-    private val outline = OriginFigureOutline(displays, world, frame, artisan == Artisan.GUIDE, poses != null, ::visibleTo)
+    private val delivery = if (bank) OriginBankDelivery(frame) else null
+    private val outline = OriginFigureOutline(displays, world, frame, artisan == Artisan.GUIDE, poses != null,
+        delivery?.pose, ::visibleTo)
     private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f,
-        poseAt = poses?.let { it::part }, audienceAt = {
+        localPose = delivery?.pose, poseAt = poses?.let { it::part }, audienceAt = {
             plain ?: displays.createAudienceGroup { visibleTo(it) && it !in outline }.also { plain = it }
         })
     private val wall = if (resident && artisan == Artisan.NINA) OriginBankWallDisplay(displays, world, frame, ::group) else null
-    private val benches = if (resident && guest) OriginBankBenchDisplay(npcId, displays, world, frame, ::group) else null
+    private val benches = if (resident && guest) OriginBankBenchDisplay(npcId, displays, world, frame, ::visibleTo) else null
+    private val bankSpeech = if (resident && bank) OriginBankSpeech(npcId, displays, world, ::group) else null
     val displayCount get() = model.parts.size + outline.displayCount + (wall?.displayCount ?: 0) +
-        (benches?.displayCount ?: 0) +
+        (benches?.displayCount ?: 0) + (bankSpeech?.displayCount ?: 0) +
         (motion.guide?.displayCount ?: 0)
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
@@ -256,12 +259,14 @@ internal class OriginScribeBody(
         showWallGuest()
         val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings)
         motion.guide?.show(displays, feet, world, greetings.guide)
-        if (next == null) return@guarded true
-        render(next, carry = true)
+        if (next != null && !render(next, carry = true)) return@guarded false
+        if (next == null) delivery?.settle(Bukkit.getCurrentTick())?.let(::displayFrame)
+        if (!backstage) bankSpeech?.tick(OriginAmbientScenesModule.bankLine(npcId), Bukkit.getCurrentTick())
+        true
     }
 
     private fun showWallGuest() {
-        wall?.show(OriginAmbientScenesModule.bankWallGuest(), Bukkit.getCurrentTick())
+        wall?.show(OriginAmbientScenesModule.bankWallGuest(), Bukkit.getCurrentTick(), hidden)
     }
 
     private fun render(nextPose: ScribePose, carry: Boolean = false): Boolean {
@@ -286,6 +291,8 @@ internal class OriginScribeBody(
         }
         if (offstage) {
             // The seated copy now owns this place. Clear the route figure and its hitbox together.
+            bankSpeech?.close()
+            delivery?.clear()
             if (figure.isNotEmpty()) {
                 model.show(emptyList())
                 outline.show(emptyList())
@@ -295,8 +302,8 @@ internal class OriginScribeBody(
             lastPose = null
             return true
         }
-        val parts = scribeActorFrame(npcId, pose, skin, bankVisitor = visitor).scaledFigure(pose.feet, scale)
-        val skull = parts.first { it.key == "head" }
+        val sourceFigure = scribeActorFrame(npcId, pose, skin, bankVisitor = visitor).scaledFigure(pose.feet, scale)
+        val skull = sourceFigure.first { it.key == "head" }
         val head = skull.at
         val next = pose.feet.offset((head.x - pose.feet.x) * .38, .0, (head.z - pose.feet.z) * .38)
         val at = next.inWorld(world)
@@ -308,15 +315,24 @@ internal class OriginScribeBody(
         lastPose = pose
         val worn = hat?.let { artisan?.headwear?.on(skull, it) }
         val held = if (carry) motion.held(pose).scaledFigure(pose.feet, scale) else emptyList()
+        // Keep authored geometry for snow hits, the reach check and speech. Pack only the visible copy.
+        figure = sourceFigure
+        bankSpeech?.follow(sourceFigure, held, pose.feet)
+        val parts = if (bank) OriginBankModels.actor(npcId, visitor, sourceFigure) else sourceFigure
         val frame = if (worn == null && held.isEmpty()) parts else buildList {
             addAll(parts)
             if (worn != null) add(worn)
-            addAll(held)
+            addAll(if (bank) OriginBankModels.held(held) else held)
         }
+        if (delivery == null || delivery.submit(Bukkit.getCurrentTick(), feet, frame, feet.nearViewer(hidden, 12.0))) {
+            displayFrame(frame)
+        }
+        return true
+    }
+
+    private fun displayFrame(frame: List<JobPart>) {
         model.show(frame)
         outline.show(frame)
-        figure = parts
-        return true
     }
 
     private inline fun guarded(action: () -> Boolean): Boolean {
@@ -347,6 +363,7 @@ internal class OriginScribeBody(
         outline.bind(viewer, actor)
         if (tracking?.set(viewer, actor, true) != false) {
             hidden.add(viewer)
+            benches?.enter(viewer)
             if (tracking == null) viewer.hideEntity(ArcOriginPlugin.instance, actor)
             if (!backstage) target?.let { viewer.showEntity(ArcOriginPlugin.instance, it) }
         } else outline.remove(viewer)
@@ -357,6 +374,7 @@ internal class OriginScribeBody(
         if (viewer.hasMetadata("NPC")) return
         if (viewer.world.uid != world.uid || !withinStage(viewer) || tracking != null && !viewer.seesActor(actor)) {
             if (hidden.remove(viewer)) {
+                benches?.leave(viewer)
                 target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
                 try { restore(viewer, actor) } finally { outline.remove(viewer) }
             }
@@ -365,6 +383,7 @@ internal class OriginScribeBody(
         } else if (tracking?.selected(viewer) == false) {
             target?.let { viewer.hideEntity(ArcOriginPlugin.instance, it) }
             hidden.remove(viewer)
+            benches?.leave(viewer)
             outline.remove(viewer)
             if (viewer.seesActor(actor)) hide(viewer, actor)
         } else {
@@ -381,6 +400,7 @@ internal class OriginScribeBody(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         hidden.remove(event.player)
+        benches?.leave(event.player)
         motion.guide?.forget(event.player)
         outline.remove(event.player)
         repairClicks.remove(event.player.uniqueId)
@@ -477,6 +497,7 @@ internal class OriginScribeBody(
         release { hit?.remove() }
         release(model::close)
         release { motion.guide?.close() }
+        release { bankSpeech?.close() }
         release { wall?.close() }
         release { benches?.close() }
         release { plain?.close() }

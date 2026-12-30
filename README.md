@@ -369,6 +369,29 @@ together even when a client receives two network reads several ticks apart.
 Edgar and Doran share the same groups between the persistent body and the
 temporary hammer. Check Jasper's cap and Edgar's glasses when they turn.
 
+## Bank visitors on the second floor
+
+At Nina's counter, watch one guest rise, argue, hand over a prop and return
+to the bench. Look away during the walk, then turn back. The entire body
+should resume at its current position. Nina must still open the bank once.
+The paper tail follows the speaker's hat or head, with extra space for a
+raised pick or sword. Nina's permanent name stays below her speech.
+
+The closest observer sets the rig's sample interval. Within 12 blocks it is
+two ticks, otherwise four, with interpolation over the same interval.
+Only the costume visuals use this cadence. The click target, skin, voice and
+snow contacts follow the original motion. Rigid details share an item model.
+Knees, hands, props and turning pages retain independent pivots.
+
+To regenerate the meshes from the pose tests, set `ORIGIN_BANK_MODELS` to an
+empty output directory and run
+`./gradlew :test --tests ru.arc.origin.OriginBankModelTest --rerun-tasks`.
+Mirror the generated `assets/arc/{items,models/item}/blokbank` directories
+under `plugins/ItemsAdder/contents/arc/resourcepack/arc` in both classic
+trees. Verify all five client packs contain the generated files before
+activating the plugin. Keep the pack available until the old plugin has
+resumed if rolling back.
+
 ## Controlled NPC movement
 
 Dining, ambient scenes and the furniture workshop share

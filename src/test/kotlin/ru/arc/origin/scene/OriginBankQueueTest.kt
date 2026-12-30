@@ -57,6 +57,27 @@ class OriginBankQueueTest : FreeSpec({
         (1..5).fold(10.0) { yaw, _ -> bankHeading(yaw, 140.0) } shouldBe 140.0
     }
 
+    "only bank speech bypasses the Citizens label and the interrupted play cannot clear a click reply" {
+        val bank = OriginBankQueue(scene)
+        val script = UUID.randomUUID()
+        val reply = UUID.randomUUID()
+        val guest = Artisan.TAISIYA.id
+        bank.say(Artisan.GUIDE.id, script, "Привет!", 60, 10) shouldBe false
+        bank.line(Artisan.GUIDE.id) shouldBe null
+        bank.say(guest, script, "А это тебе что?!", 42, 10) shouldBe true
+        bank.say(guest, reply, "С утра не видела!", 100, 19) shouldBe true
+        bank.clearLine(guest, script)
+        val line = requireNotNull(bank.line(guest))
+        line.text shouldBe "С утра не видела!"
+        line.start shouldBe 19
+        line.layout shouldBe scene.bankBubble
+        bank.clearLine(guest, reply)
+        bank.line(guest) shouldBe null
+        bank.say(guest, reply, "С утра не видела!", 100, 19) shouldBe true
+        bank.begin(BankVisitor.MINER.cycle)
+        bank.line(guest) shouldBe null
+    }
+
     "each dispute cues one spectator off the route without adding a role or changing the next turn" {
         val bank = OriginBankQueue(scene)
         val wall = requireNotNull(bank.wallGuest)

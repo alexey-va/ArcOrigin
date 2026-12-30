@@ -2000,6 +2000,10 @@ scenes:
   blokbank:
     anchor: "-63.45,78.0625,12.5"
     audience-range: 16.0
+    bubble:
+      head-gap: 0.075
+      cashier-name-top: 2.26
+      scale: 0.85
     bench-transition-ticks: 14
     audience-height: 2.5
     retry-seconds: 6

@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import org.bukkit.Location
 import org.bukkit.util.Vector
 import ru.arc.npc.NpcRouteCell
+import ru.arc.origin.BankBubbleLayout
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
 
@@ -85,6 +86,38 @@ class OriginScenePlanTest : FreeSpec({
         val first = Files.readString(file)
         OriginScenePlan.load(root)
         Files.readString(file) shouldBe first
+    }
+
+    "only the bank reads its bubble layout and older halls keep a small clearance" {
+        val yaml = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+            requireNotNull(javaClass.getResourceAsStream("/modules/origin-scenes.yml")).reader())
+        val root = Files.createTempDirectory("bank-bubble-")
+        try {
+            fun read(): OriginScenePlan {
+                // ConfigManager caches by data directory. Each read is a cold, independently authored plan.
+                val data = Files.createTempDirectory(root, "plan-")
+                yaml.save(Files.createDirectories(data.resolve("modules")).resolve("origin-scenes.yml").toFile())
+                return OriginScenePlan.load(data, mergeDefaults = false)
+            }
+            val key = "scenes.blokbank.bubble"
+            yaml.set(key, null)
+            yaml.set("scenes.forge.bubble.scale", -5)
+            val old = read()
+            old.scene("blokbank").bankBubble shouldBe BankBubbleLayout()
+            old.scene("forge").bankBubble shouldBe null
+            yaml.set("$key.head-gap", .06)
+            yaml.set("$key.cashier-name-top", 2.31)
+            yaml.set("$key.scale", .92)
+            read().scene("blokbank").bankBubble shouldBe BankBubbleLayout(.06, 2.31, .92)
+            for ((field, invalid) in mapOf("head-gap" to -.01, "cashier-name-top" to 3.2, "scale" to .0)) {
+                val oldValue = yaml.get("$key.$field")
+                yaml.set("$key.$field", invalid)
+                shouldThrow<IllegalArgumentException> { read() }
+                yaml.set("$key.$field", oldValue)
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 
     "bundled cycles retain authored step ids and derive a watchdog budget" {

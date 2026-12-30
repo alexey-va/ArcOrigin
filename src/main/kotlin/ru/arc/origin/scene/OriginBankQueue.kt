@@ -1,7 +1,9 @@
 package ru.arc.origin.scene
 
 import ru.arc.origin.Artisan
+import ru.arc.origin.BankBubbleLayout
 import ru.arc.origin.BankCue
+import ru.arc.origin.BankSpeechLine
 import ru.arc.origin.BankStage
 import ru.arc.origin.BankVisitor
 import ru.arc.origin.JobPoint
@@ -20,6 +22,20 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
     private var served = false
     private var speaker: Int? = null
     private var replyUntil = 0L
+    private val lines = mutableMapOf<Int, BankSpeechLine>()
+
+    // The scene can start a line between two cast scans. A late-mounted body reads only the remaining time.
+    fun say(id: Int, owner: UUID, text: String, ticks: Int, now: Int): Boolean {
+        if (id !in scene.actors) return false
+        lines[id] = BankSpeechLine(owner, text, ticks, now, scene.bankBubble ?: BankBubbleLayout())
+        return true
+    }
+
+    fun line(id: Int) = lines[id]
+
+    fun clearLine(id: Int, owner: UUID) {
+        if (lines[id]?.owner == owner) lines.remove(id)
+    }
 
     // A previous two-play installation is still usable until the new hall file is activated.
     private val waiting get() = front.next.takeIf { it.cycle in scripts } ?: BankVisitor.PASSBOOK
@@ -35,6 +51,8 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
     }
 
     fun begin(cycle: String) {
+        // A slow tick clock must not carry a previous click reply into the next guest's slot.
+        lines.clear()
         stage.seats?.reset()
         front = requireNotNull(BankVisitor.byCycle(cycle))
         served = false

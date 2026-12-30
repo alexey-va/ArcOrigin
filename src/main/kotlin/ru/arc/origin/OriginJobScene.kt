@@ -121,6 +121,21 @@ internal class JobBlockBounds(val base: JobPoint, radius: Double) {
     val size = (radius * 2).toFloat()
 }
 
+/** A rigid pose moves with the translation in its metadata. Rebase only on long walks.
+ * Every part shares one origin, including fixed ItemDisplays, without changing its hit geometry. */
+internal class JobLocalPose(var duration: Int) {
+    var anchor: JobPoint? = null
+        private set
+
+    fun update(feet: JobPoint, ticks: Int) {
+        val centre = feet.offset(dy = .95)
+        if (anchor?.near(centre, 2.0) != true) anchor = centre
+        duration = ticks
+    }
+
+    fun clear() { anchor = null }
+}
+
 /** The furniture is shared. Each worker's order is a separate, private set of displays. */
 internal class OriginJobScene(
     private val renderer: PaperPacketDisplays,
@@ -129,6 +144,7 @@ internal class OriginJobScene(
     private val viewer: UUID? = null,
     private val displayRange: Float = 14f / 64f,
     private val blockBounds: JobBlockBounds? = null,
+    private val localPose: JobLocalPose? = null,
     private val poseAt: ((String) -> PacketDisplayPoseGroup?)? = null,
     // A public fixture can lend the same gate to several scenes.
     private val audienceAt: ((JobPoint) -> PacketDisplayAudienceGroup)? = null,
@@ -162,7 +178,8 @@ internal class OriginJobScene(
         if (audienceAt != null) audienceGroup = audienceAt(point)
         if (poseAt != null) poseGroup = poseAt(key)
         // These are targets and their supports. Even a stationary player pressing F must see the reset.
-        pauseWhenNotObserved = false
+        // Cosmetic rigs use Core's per-viewer rear cone, retaining the last admitted pose.
+        pauseWhenNotObserved = localPose != null
         isVisibleByDefault = viewer == null
         if (viewer != null) showTo(viewer)
         viewRange = displayRange
@@ -193,7 +210,13 @@ internal class OriginJobScene(
         label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(OriginCharmsBench.INK_SCALE), Quaternionf())
     }
 
+    private var previousAnchor: JobPoint? = null
+    private var previousDuration = frameTicks
+
     fun show(frame: List<JobPart>) {
+        val anchor = localPose?.anchor
+        val rebase = previousAnchor != anchor
+        val duration = localPose?.duration ?: frameTicks
         for (old in parts) {
             val next = frame.firstOrNull { it.key == old.key }
             if (next == null || next.block != old.block) displays.remove(old.key)?.remove()
@@ -201,10 +224,10 @@ internal class OriginJobScene(
         }
         for (part in frame) {
             val before = parts.firstOrNull { it.key == part.key }
-            if (before == part) continue
+            if (!rebase && duration == previousDuration && before == part) continue
             val bounds = if (part.block) blockBounds else null
             val display = displays[part.key] ?: run {
-                val at = (bounds?.base ?: part.at).inWorld(world)
+                val at = (anchor ?: bounds?.base ?: part.at).inWorld(world)
                 val created = if (part.block) renderer.spawnBlock(at, part.material.createBlockData())
                     else renderer.spawnItem(at, part.stack())
                 created.mount(part.key, part.at)
@@ -214,13 +237,16 @@ internal class OriginJobScene(
                 }
                 created
             }
+            if (before == null || before.block != part.block || previousDuration != duration) {
+                display.interpolationDuration = duration
+                display.teleportDuration = duration
+            }
             if (before == null || before.block != part.block || before.worldLight != part.worldLight) {
-                display.interpolationDuration = frameTicks
-                display.teleportDuration = frameTicks
                 display.brightness = part.brightness
             }
             if (before != null && part.block == before.block) {
-                if (bounds == null && before.at != part.at) display.teleport(part.at.inWorld(world))
+                if (rebase && anchor != null) display.teleport(anchor.inWorld(world))
+                else if (anchor == null && bounds == null && before.at != part.at) display.teleport(part.at.inWorld(world))
                 if (before.material != part.material || before.item != part.item) {
                     if (display is PacketItemDisplay) display.itemStack = part.stack()
                     if (display is PacketBlockDisplay) display.blockData = part.material.createBlockData()
@@ -237,7 +263,7 @@ internal class OriginJobScene(
                 display.glowColorOverride = outline(part)
             }
             // With a shared anchor, even pure movement must update the local transform.
-            if (before != null && (bounds == null || before.at == part.at) &&
+            if (!rebase && before != null && ((bounds == null && anchor == null) || before.at == part.at) &&
                 part.width == before.width && part.height == before.height &&
                 part.depth == before.depth && part.itemDepth == before.itemDepth &&
                 part.pitch == before.pitch && part.yaw == before.yaw &&
@@ -252,25 +278,28 @@ internal class OriginJobScene(
             val origin = Vector3f()
             if (part.block) {
                 rotation.transform(origin.set(scale).mul(-.5f))
-                val anchor = bounds?.base
-                if (anchor != null) {
-                    val offset = part.at - anchor
-                    origin.add(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
-                }
             } else if (display is PacketItemDisplay && (before == null || before.block ||
                     before.fixed != part.fixed || before.ground != part.ground)) {
                 display.itemDisplayTransform = if (part.ground) ItemDisplay.ItemDisplayTransform.GROUND
                     else ItemDisplay.ItemDisplayTransform.FIXED
                 display.billboard = if (part.fixed || part.ground) Display.Billboard.FIXED else Display.Billboard.CENTER
             }
+            val base = anchor ?: bounds?.base
+            if (base != null) {
+                val offset = part.at - base
+                origin.add(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
+            }
             display.transformation = Transformation(origin, rotation, scale, Quaternionf())
         }
+        previousAnchor = anchor
+        previousDuration = duration
         parts = frame
     }
 
     override fun close() {
         displays.values.forEach(PacketDisplay::remove)
         displays.clear()
+        previousAnchor = null
         focused = null
         parts = emptyList()
     }

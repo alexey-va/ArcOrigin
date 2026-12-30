@@ -56,6 +56,8 @@ internal class OriginSpeechBubble(
     coolPaper: Boolean = false,
     private val reclining: Boolean = false,
     private val magnification: Float = 1f,
+    private val moveTicks: Int = 0,
+    private var tailX: Float = -.10f,
 ) : AutoCloseable {
     private val paper = if (coolPaper) 0xE0F2F1 else 0xFFF0C5
     private val ink = TextColor.color(if (coolPaper) 0x172932 else 0x341E17)
@@ -63,7 +65,6 @@ internal class OriginSpeechBubble(
     private var tail: PacketTextDisplay? = null
     val visible get() = body != null
     private var size = 1f
-    private var tailX = -.10f
     private var age = 0
     private var lifetime = PILLORY_REPLY_TICKS
 
@@ -92,6 +93,7 @@ internal class OriginSpeechBubble(
     private fun label(text: Component) = renderer.spawnText(anchor, text).apply {
         audienceGroup = audience
         billboard = Display.Billboard.CENTER
+        if (moveTicks > 0) teleportDuration = moveTicks
         lineWidth = 512
         viewRange = if (audience == null) PILLORY_VIEW_RANGE else PLAZA_PART_RANGE
         brightness = Display.Brightness(15, 15)
