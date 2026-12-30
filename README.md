@@ -100,25 +100,34 @@ together in the forge section of `modules/origin-scenes.yml`.
 
 ### Snowballs and snowmen
 
-In `rc_origin_spawn`, click an owned drift with either mouse button to pick
-up snow. Aim elsewhere to throw, or click the snow again. The fourth scoop
-sets down a rolling ball. Walk into it to push it. Each block rolled adds
-0.06 to its diameter, from 0.70 to 1.60 blocks. After five blocks click the
-ball to stack a snowman facing you. A larger ball gives a taller figure.
+In `rc_origin_spawn`, click a managed drift with either mouse button to pick
+up snow. Aim elsewhere to throw, or scoop again. The fourth scoop puts a
+ball on the ground. Walk into it to push it, even over a ledge. Each block
+rolled adds 0.06 to its diameter, from 0.70 to 1.60 blocks. In the air it
+keeps moving and falls under gravity without growing.
+
+After five blocks, click the ball to set down the base. Roll a second ball
+at least one block, bring it within two blocks of the base and click either
+ball to stack them. Start decorating or roll a third ball before adding any
+details. The last ball is the head. Every ball keeps its own diameter, so
+the head can be larger than the base. The face turns towards the builder.
 
 Bring one carrot, two stone blocks and two sticks. Hold the material and
 click a highlighted spot for each piece. Anyone can help. Add red wool on
-top for a hat and at the neck for a scarf, one block each. Named or custom
-items are preserved. Creative consumes nothing. Hitting a finished snowman
-with a snowball adds 0.045 to the diameter up to 1.90 if the figure fits.
+top for a hat and at the neck for a scarf, one block each. Ordinary play
+uses only plain items. Creative consumes nothing and also accepts an empty
+hand on the markers, with optional clothing available after the face and
+arms. A snowball hit grows a finished figure in proportion, adding 0.045 to
+the widest ball up to 1.90 blocks if the larger figure fits.
 
 `OriginSnowGame` routes gestures and flights. `OriginSnowSculptures` owns the
 public models and private targets, `OriginSnowGround` checks the street and
 `OriginSnowFigure` scales the attached parts. Snow is never mined. Rolling
 balls disappear on departure or after two idle minutes, bare stacks after
 five minutes and decorated figures after 30 minutes without a new piece or
-growth. A reload or restart clears the scenes. Up to three builds per player
-and 24 across Spawn are active at once. Check with
+growth. A reload or restart clears the scenes. There can be three anchored
+builds per player and 24 across Spawn. Each player can roll one ball at a
+time, including a new ball to finish an existing stack at capacity. Check with
 `./gradlew :test --tests 'ru.arc.origin.OriginSnow*Test' --tests ru.arc.origin.OriginWinterSnowTest`.
 
 ## Build and verification

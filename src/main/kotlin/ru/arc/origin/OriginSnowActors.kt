@@ -111,7 +111,9 @@ private fun BoundingBox.contact(start: Vector, direction: Vector, reach: Double)
 }
 
 /** Use the axes of the last displayed pose. A FIXED player head is a half-block cube, not a flat item. */
-internal fun snowFigureDistance(parts: List<JobPart>, start: Vector, direction: Vector, reach: Double): Double? {
+internal fun snowFigureDistance(
+    parts: List<JobPart>, start: Vector, direction: Vector, reach: Double, padding: Double = BALL,
+): Double? {
     var nearest: Double? = null
     for (part in parts) {
         if (!part.block && !(part.fixed && part.material == Material.PLAYER_HEAD)) continue
@@ -128,9 +130,9 @@ internal fun snowFigureDistance(parts: List<JobPart>, start: Vector, direction: 
         val inverse = part.rotation().conjugate()
         val local = inverse.transform(Vector3f(dx.toFloat(), dy.toFloat(), dz.toFloat()))
         val ray = inverse.transform(direction.toVector3f())
-        val x = (if (part.block) part.width / 2 else part.width / 4) + BALL
-        val y = if (part.block) part.height / 2 + BALL else x
-        val z = if (part.block) part.depth / 2 + BALL else x
+        val x = (if (part.block) part.width / 2 else part.width / 4) + padding
+        val y = if (part.block) part.height / 2 + padding else x
+        val z = if (part.block) part.depth / 2 + padding else x
         val box = BoundingBox(-x, -y, -z, x, y, z)
         nearest = box.contact(Vector.fromJOML(local), Vector.fromJOML(ray), limit) ?: continue
     }
