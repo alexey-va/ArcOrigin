@@ -12,6 +12,7 @@ import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.sign
 import kotlin.math.sqrt
 
 internal data class SnowFall(val velocity: JobPoint)
@@ -79,14 +80,9 @@ internal class SnowGroundProbe(
 ) {
     private val radius = diameter / 2 - EPSILON
     private val highestStep = from.y + if (rolling) STEP else 0.0
-    // At take-off look one radius farther along the push. A wall beyond this tick's endpoint can
-    // still prevent the rear from ever clearing the old platform. Airborne ticks need only their path.
-    private val ahead = if (checkLip) {
-        val dx = to.x - from.x
-        val dz = to.z - from.z
-        val stride = maxOf(abs(dx), abs(dz))
-        if (stride > EPSILON) to.offset(dx = dx * radius / stride, dz = dz * radius / stride) else to
-    } else to
+    // Include the outward turn at an edge in the guarded snapshot. In flight only sweep this tick.
+    private val ahead = if (checkLip) to.offset(dx = sign(to.x - from.x) * radius,
+        dz = sign(to.z - from.z) * radius) else to
     private val sweep = BoundingBox(
         minOf(from.x, ahead.x) - radius, from.y - MAX_DROP - EPSILON, minOf(from.z, ahead.z) - radius,
         maxOf(from.x, ahead.x) + radius, highestStep + height, maxOf(from.z, ahead.z) + radius,
@@ -138,7 +134,10 @@ internal class SnowGroundProbe(
             if (box.maxY > highestStep + EPSILON && box.crosses(to)) ceiling = minOf(ceiling, box.minY)
             else if (box.touches(to)) {
                 // A rounded ball that just landed against the rear edge must not climb back up it.
-                if (rolling && box.maxY > from.y + EPSILON && box.contact(to) <= from.y + EPSILON) continue
+                if (rolling && box.maxY > from.y + EPSILON && box.contact(to) <= from.y + EPSILON) {
+                    floorY = maxOf(floorY, box.contact(to))
+                    continue
+                }
                 floorY = maxOf(floorY, box.maxY)
             }
         }
@@ -165,29 +164,59 @@ internal class SnowGroundProbe(
             }
         }
         val speed = minOf(MAX_DROP, .08 - (fall?.velocity?.y ?: .0))
-        val base = if (fall == null) {
+        val departure = if (fall == null) departure(dx, dz, distance) else null
+        val base = if (departure != null) {
             val launch = descend(to, speed) ?: return null
             // Refuse the push while still safely grounded if the opening is too narrow.
-            val stop = advance(ahead, speed) ?: return null
-            if (stop.x != ahead.x || stop.z != ahead.z) {
+            val span = radius / maxOf(abs(departure.x), abs(departure.z))
+            val look = to.offset(dx = departure.x * span, dz = departure.z * span)
+            val stop = advance(look, speed) ?: return null
+            if (stop.x != look.x || stop.z != look.z) {
                 val lower = support(stop, from.y)
-                if (surfaces.any { it.under(from) && it.contact(stop) > lower + EPSILON }) return null
+                if (surfaces.any { abs(it.maxY - from.y) <= EPSILON && !it.approaching(stop) &&
+                        it.contact(stop) > lower + EPSILON }) return null
             }
             launch
         } else advance(to, speed) ?: return null
         val moved = hypot(base.x - from.x, base.z - from.z)
         val travel = if (fall == null) distance * supportedFraction(dx, dz) else .0
         val spin = 2 * moved / diameter
-        if (abs(base.y - support(base, from.y)) <= EPSILON)
+        if (resting(base))
             return SnowStep(base, null, travel, spin, yaw.takeIf { moved > EPSILON })
         if (moved < EPSILON && base.y >= from.y - EPSILON) return null
-        val forward = when {
-            moved + EPSILON < distance -> .0
-            fall == null -> distance.coerceIn(.18, .32) / distance
-            else -> .97
+        val velocity = when {
+            moved + EPSILON < distance -> JobPoint(.0, -speed, .0)
+            departure != null -> departure.copy(y = -speed)
+            else -> JobPoint(dx * .97, -speed, dz * .97)
         }
-        val velocity = JobPoint((base.x - from.x) * forward, -speed, (base.z - from.z) * forward)
         return SnowStep(base, SnowFall(velocity), travel, spin, yaw.takeIf { moved > EPSILON })
+    }
+
+    private fun departure(dx: Double, dz: Double, distance: Double): JobPoint {
+        // A grazing push can run out of momentum before clearing a long curb. Once the centre
+        // passes it, turn downhill, keeping the launch speed and the sign of the player's push.
+        var x = dx
+        var z = dz
+        for (box in surfaces) {
+            if (abs(box.maxY - from.y) > EPSILON || box.under(to)) continue
+            if (from.x >= box.minX && from.x < box.maxX && to.z >= box.minZ && to.z < box.maxZ)
+                x = sign(dx) * maxOf(abs(dx), abs(dz))
+            if (from.z >= box.minZ && from.z < box.maxZ && to.x >= box.minX && to.x < box.maxX)
+                z = sign(dz) * maxOf(abs(dx), abs(dz))
+        }
+        return JobPoint(x, .0, z) * (distance.coerceIn(.18, .32) / hypot(x, z))
+    }
+
+    private fun resting(base: JobPoint): Boolean {
+        val floor = support(base, from.y)
+        if (abs(base.y - floor) <= EPSILON) return true
+        if (base.y - floor > STEP + EPSILON) return false
+        // The front can meet the next drift before the centre reaches the paving. Give control
+        // back on contact with a climbable edge. A receding lip must still roll out from behind.
+        return surfaces.any { box ->
+            box.maxY <= floor + STEP + EPSILON && abs(box.contact(base) - base.y) <= EPSILON &&
+                box.approaching(base)
+        }
     }
 
     /** Count the part before the centre crossed the edge, never airborne drift or vertical distance. */
@@ -214,6 +243,23 @@ internal class SnowGroundProbe(
         return if (chord > .0) maxY - radius + sqrt(chord) else Double.NEGATIVE_INFINITY
     }
 
+    // At a diagonal exit the swept square still overlaps the slab after the sphere cleared
+    // its corner. Only ignore it if the entire remaining step stays on the far side of the tangent.
+    private fun BoundingBox.behind(target: JobPoint): Boolean {
+        val dx = from.x - from.x.coerceIn(minX, maxX)
+        val dz = from.z - from.z.coerceIn(minZ, maxZ)
+        return dx * dx + dz * dz >= radius * radius &&
+            dx * (target.x - from.x) + dz * (target.z - from.z) >= .0
+    }
+
+    // Use the normal at the end of the move. Crossing a seam between two slabs with the
+    // same top can shorten the distance to the second slab while leaving the common ledge.
+    private fun BoundingBox.approaching(target: JobPoint): Boolean {
+        val dx = target.x - target.x.coerceIn(minX, maxX)
+        val dz = target.z - target.z.coerceIn(minZ, maxZ)
+        return dx * (target.x - from.x) + dz * (target.z - from.z) < .0
+    }
+
     /** Brake at the last clear fraction of this step. Reuse the snapshot, never re-read the world. */
     private fun advance(target: JobPoint, speed: Double): JobPoint? {
         descend(target, speed)?.let { return it }
@@ -238,8 +284,13 @@ internal class SnowGroundProbe(
         for (box in surfaces) {
             if (box.minY >= from.y + height - EPSILON) continue
             // Walls and thin obstacles block the entire horizontal sweep, including a diagonal corner.
-            if (box.maxY > from.y + radius + EPSILON && box.crosses(target)) return null
-            if (box.touches(target)) y = maxOf(y, box.contact(target))
+            if (box.maxY > from.y + radius + EPSILON && box.crosses(target) && !box.behind(target)) return null
+            if (!box.touches(target)) continue
+            val contact = box.contact(target)
+            // Brake before entering a tall step from the side, while a vertical landing still fits.
+            if (box.maxY > from.y + EPSILON && box.approaching(target) &&
+                box.maxY > support(target, from.y) + STEP + EPSILON) return null
+            y = maxOf(y, contact)
         }
         if (y > from.y + EPSILON) return null
         if (obstacles.any { it.maxY >= y - EPSILON && it.minY < from.y + height - EPSILON && it.crosses(target) })

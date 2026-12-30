@@ -61,10 +61,12 @@ internal class OriginSnowSculptures(
     // Keep room for future decorations while allowing a loose ball to reach its own bare base.
     private fun separate(at: JobPoint, stack: SnowStack, except: SnowBuild? = null, joining: SnowBuild? = null): Boolean {
         val reach = stack.radius
+        fun overlaps(base: JobPoint, other: SnowStack) = at.y < base.y + other.heightWithHat &&
+            base.y < at.y + stack.heightWithHat && hypot(at.x - base.x, at.z - base.z) < reach + other.radius + .05
         return builds.none { other ->
-            if (other === except || other === joining || at.y >= other.base.y + other.stack.heightWithHat ||
-                other.base.y >= at.y + stack.heightWithHat) return@none false
-            hypot(at.x - other.base.x, at.z - other.base.z) < reach + other.stack.radius + .05
+            // Keep the take-off spot free until the landing is confirmed.
+            other !== except && other !== joining && (overlaps(other.base, other.stack) ||
+                other.takeoff?.let { overlaps(it.base, it.stack) } == true)
         }
     }
 
@@ -108,30 +110,52 @@ internal class OriginSnowSculptures(
         return true
     }
 
+    private fun advance(ball: SnowBuild, player: Player, push: JobPoint?, fall: SnowFall?, grow: Boolean = true): Boolean {
+        val length = if (push == null || !grow) .0 else hypot(push.x, push.z)
+        val size = minOf(SNOW_ROLLED, ball.diameter + .06 * length)
+        val step = ground.step(player, ball.base, push, size, fall) ?: return false
+        val next = if (!grow || step.travel == .0 || ball.diameter == SNOW_ROLLED) ball.stack
+            else SnowStack(listOf(minOf(SNOW_ROLLED, ball.diameter + .06 * step.travel)))
+        if (!separate(step.base, next, ball)) return false
+        ball.advance(step, next)
+        return true
+    }
+
+    private fun push(ball: SnowBuild, player: Player, motion: JobPoint): Boolean {
+        // A snug passage may have room for the ball but not another layer of snow.
+        fun along(direction: JobPoint) = advance(ball, player, direction, null) ||
+            (ball.diameter < SNOW_ROLLED && advance(ball, player, direction, null, grow = false))
+        if (along(motion)) return true
+        if (abs(motion.x) < .01 || abs(motion.z) < .01) return false
+        // Keep only the unblocked component of a glancing push, never its full length.
+        val x = motion.copy(z = .0)
+        val z = motion.copy(x = .0)
+        return if (abs(motion.x) >= abs(motion.z)) along(x) || along(z) else along(z) || along(x)
+    }
+
     private fun move(ball: SnowBuild, player: Player) {
+        if (ball.repairScene) ball.draw()
         val feet = player.location.jobPoint()
         val before = ball.previous
         ball.previous = feet
-        val push = if (ball.fall == null && before != null) snowPush(ball.base, ball.diameter, before, feet) else null
-        if (push == null && ball.fall == null) return
-        val length = if (push == null) .0 else hypot(push.x, push.z)
-        val size = minOf(SNOW_ROLLED, ball.diameter + .06 * length)
-        val step = ground.step(player, ball.base, push, size, ball.fall)
-        val next = if (step == null || step.travel == .0 || ball.diameter == SNOW_ROLLED) ball.stack
-            else SnowStack(listOf(minOf(SNOW_ROLLED, ball.diameter + .06 * step.travel)))
-        if (step == null || !separate(step.base, next, ball)) {
-            // A fall may end in water, an unseen chunk or another sculpture. Never leave a ball hanging.
-            if (ball.fall != null) remove(ball)
+        val fall = ball.fall
+        val motion = if (fall == null) snowPush(ball.base, ball.diameter, before ?: return, feet) ?: return else null
+        val wasReady = ball.ready
+        ball.expires = clock + SNOW_BALL_LIFE
+        // A blocked sideways drift can still have clear ground directly below it.
+        val moved = if (fall == null) push(ball, player, checkNotNull(motion))
+        else advance(ball, player, null, fall) ||
+            ((fall.velocity.x != .0 || fall.velocity.z != .0) &&
+                advance(ball, player, null, SnowFall(JobPoint(.0, fall.velocity.y, .0))))
+        if (!moved) {
+            if (fall != null) {
+                ball.cancelFall()
+                ball.draw()
+            }
+            ball.blockedUntil = clock + 30
             return
         }
-        val landed = ball.fall != null && step.fall == null
-        val wasReady = ball.ready
-        ball.base = step.base
-        ball.fall = step.fall
-        ball.stack = next
-        ball.spin += step.spin
-        step.yaw?.let { ball.yaw = it }
-        ball.expires = clock + SNOW_BALL_LIFE
+        val landed = fall != null && ball.fall == null
         ball.draw()
         if (!wasReady && ball.ready) player.playSound(ball.base.inWorld(world), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .5f, 1.35f)
         if (landed) world.playSound(ball.base.inWorld(world), Sound.BLOCK_SNOW_FALL, .65f, .8f)
@@ -403,7 +427,12 @@ internal class OriginSnowSculptures(
                 else -> 0
             }
             markReady(guide, player, tier)
-            hint = if (tier == 0) rollingHint(player, shape) else null
+            hint = when {
+                base == null && clock < shape.blockedUntil ->
+                    snowHint("Толкни ком с другой стороны", "Push the snowball from another side", player)
+                tier == 0 -> rollingHint(player, shape)
+                else -> null
+            }
             val top = base ?: shape
             guide.glint.guide(player, top.base.offset(dy = top.stack.height).inWorld(world))
         } else if (shape.stack.sizes.size == 1) {
@@ -473,8 +502,13 @@ internal class OriginSnowSculptures(
                     move(shape, player)
                 } catch (failure: RuntimeException) {
                     if (failure is CancellationException) throw failure
-                    remove(shape)
-                    warn("Origin discarded a rolling snowball: {}", failure.javaClass.simpleName)
+                    shape.cancelFall()
+                    shape.previous = null
+                    shape.repairScene = true
+                    if (clock >= warnAfter) {
+                        warnAfter = clock + 1_200
+                        warn("Origin stopped a rolling snowball: {}", failure.javaClass.simpleName)
+                    }
                 }
             } else shape.previous = null
         }

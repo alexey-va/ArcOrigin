@@ -143,6 +143,96 @@ class OriginSnowGroundTest : FreeSpec({
         step.fall shouldBe null
     }
 
+    "the rear corner of a single bottom slab cannot turn into a wall after a diagonal descent" {
+        for (origin in listOf(-20.0, .0)) for (sign in listOf(-1.0, 1.0)) {
+            val corner = origin + sign
+            val low = minOf(origin, corner)
+            val tile = BoundingBox(low, 70.0, low, low + 1.0, 70.5, low + 1.0)
+            val paving = BoundingBox(origin - 6, 69.0, origin - 6, origin + 6, 70.0, origin + 6)
+            for (size in listOf(.73, .82303658, 1.0, 1.6)) for (stride in listOf(.13, .145, .16)) {
+                var at = JobPoint(corner - sign * .05, 70.5, corner - sign * .05)
+                var fall: SnowFall? = null
+                var diameter = size
+                for (tick in 0..15) {
+                    val dx = fall?.velocity?.x ?: (sign * stride)
+                    val probe = roll(at, at.offset(dx = dx, dz = dx), diameter)
+                    probe.solid(paving)
+                    probe.solid(tile)
+                    val step = checkNotNull(probe.step(fall)) { "Stopped at $at with $fall" }
+                    check(step.base.y <= at.y && step.base.y >= 70.0)
+                    check((step.base.x - at.x) * sign > .0)
+                    diameter = minOf(SNOW_ROLLED, diameter + step.travel * .06)
+                    at = step.base
+                    fall = step.fall
+                    if (fall == null) break
+                }
+                at.y shouldBe 70.0
+                fall shouldBe null
+            }
+        }
+    }
+
+    "crossing the seam between two slabs does not end a diagonal fall on the rear edge" {
+        var at = JobPoint(.95, 70.5, .90)
+        var fall: SnowFall? = null
+        for (tick in 0..15) {
+            val v = fall?.velocity ?: JobPoint(.10, .0, .20)
+            val probe = roll(at, at.offset(dx = v.x, dz = v.z), 1.20)
+            probe.solid(floor)
+            for (z in 0..4) probe.solid(BoundingBox(.0, 70.0, z.toDouble(), 1.0, 70.5, z + 1.0))
+            val step = checkNotNull(probe.step(fall))
+            if (tick > 0) step.travel shouldBe .0
+            at = step.base
+            fall = step.fall
+            if (fall == null) break
+        }
+        at.y shouldBe 70.0
+        check(at.x > 1.59)
+    }
+
+    "a grazing push clears a long curb quickly without added speed or free growth" {
+        for (x in listOf(.00001, .012, .04)) for (z in listOf(-.20, .20)) {
+            var at = JobPoint(-x / 2, 70.5, .95)
+            var fall: SnowFall? = null
+            for (tick in 0..12) {
+                val v = fall?.velocity ?: JobPoint(x, .0, z)
+                val probe = roll(at, at.offset(dx = v.x, dz = v.z), 1.55)
+                probe.solid(BoundingBox(-3.0, 69.0, -6.0, 3.0, 70.0, 6.0))
+                for (i in -5..5) probe.solid(BoundingBox(-1.0, 70.0, i.toDouble(), .0, 70.5, i + 1.0))
+                val step = checkNotNull(probe.step(fall))
+                if (tick > 0) step.travel shouldBe .0
+                if (tick == 0) {
+                    val velocity = checkNotNull(step.fall).velocity
+                    check(abs(velocity.x * velocity.x + velocity.z * velocity.z - x * x - z * z) < .000001)
+                    check(velocity.z * z > .0)
+                }
+                at = step.base
+                fall = step.fall
+                if (fall == null) break
+            }
+            at.y shouldBe 70.0
+            check(at.x > .7 && abs(at.z - .95) < 2.0)
+        }
+    }
+
+    "the next drift can catch the front before the centre touches the lower path" {
+        for (size in listOf(.70, .95, 1.1, 1.6)) for (layers in 1..4) {
+            val drift = BoundingBox(2.0, 69.5, -2.0, 5.0, 69.5 + layers / 8.0, 2.0)
+            val frames = downhill(size, start.copy(x = .95), .20, listOf(path(69.5), drift))
+            val at = frames.last().base
+            check(at.y in 69.5..drift.maxY && at.x > 1.0)
+            frames.drop(1).sumOf { it.travel } shouldBe .0
+            val nextPush = roll(at, at.offset(dx = .20), size).apply {
+                solid(edge)
+                solid(path(69.5))
+                solid(drift)
+            }
+            val step = checkNotNull(nextPush.step(null))
+            check(step.travel > .0 && step.base.x > at.x)
+            step.fall shouldBe null
+        }
+    }
+
     "a rolling ball brakes against a wall at the end of a one-block gap and then lands in it" {
         val wall = BoundingBox(2.0, 70.0, -2.0, 3.0, 71.0, 2.0)
         val lower = path(69.0)

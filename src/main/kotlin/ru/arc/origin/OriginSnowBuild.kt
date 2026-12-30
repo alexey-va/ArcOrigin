@@ -41,6 +41,8 @@ internal fun snowPush(base: JobPoint, diameter: Double, before: JobPoint, feet: 
     return JobPoint(x, .0, z) * (minOf(push, .50) / distance)
 }
 
+internal data class SnowTakeoff(val base: JobPoint, val stack: SnowStack, val yaw: Double, val spin: Double)
+
 /** A loose ball, an anchored base and a dressed stack all preserve the actual rolled diameters. */
 internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJobScene, now: Long) {
     var stack = SnowStack(listOf(SNOW_START))
@@ -49,6 +51,11 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
     var spin = .0
     var previous: JobPoint? = null
     var fall: SnowFall? = null
+        private set
+    var takeoff: SnowTakeoff? = null
+        private set
+    var blockedUntil = 0L
+    var repairScene = false
     var expires = now + SNOW_BALL_LIFE
     var rolling = true
     val ready get() = fall == null && diameter >= SNOW_READY - 1e-8
@@ -59,8 +66,36 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
     val center get() = base.offset(dy = stack.height / 2)
     fun socket(piece: SnowPiece) = OriginSnowFigure.socket(base, stack, yaw, piece)
 
-    fun draw() = scene.show(if (rolling) OriginSnowFigure.ball(base, diameter, yaw, spin)
-        else OriginSnowFigure.body(base, stack, yaw, pieces))
+    fun draw() {
+        // A renderer exception can leave half of the displays at a new pose while the
+        // scene still caches the old frame. A normal draw of that frame would be a no-op.
+        if (repairScene) scene.close()
+        scene.show(if (rolling) OriginSnowFigure.ball(base, diameter, yaw, spin)
+            else OriginSnowFigure.body(base, stack, yaw, pieces))
+        repairScene = false
+    }
+
+    fun advance(step: SnowStep, next: SnowStack) {
+        if (step.fall == null) takeoff = null
+        else if (fall == null) takeoff = SnowTakeoff(base, stack, yaw, spin)
+        base = step.base
+        fall = step.fall
+        stack = next
+        spin += step.spin
+        step.yaw?.let { yaw = it }
+        blockedUntil = 0
+    }
+
+    // Rejected flights cost no progress and cannot farm the same last fraction of a push.
+    fun cancelFall() {
+        val back = takeoff ?: return
+        base = back.base
+        stack = back.stack
+        yaw = back.yaw
+        spin = back.spin
+        takeoff = null
+        fall = null
+    }
 
     fun ballBox(tier: Int = 0): OriginWorkshopAabb {
         val r = stack.sizes[tier] * .5
@@ -89,10 +124,15 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
     fun aimed(from: JobPoint, ray: Vector, material: Material?, reach: Double): SnowPiece? {
         if (!canDress) return null
         val eye = from.vector()
+        // Immediately after placing the carrot the camera may still be inside its click box.
+        // The player can turn to either arm from there without backing out of the model.
+        val atNose = SnowPiece.NOSE in pieces && !complete && (material == null || material == Material.STICK) &&
+            OriginSnowFigure.marker(base, stack, yaw, SnowPiece.NOSE).targetBounds(material == null).contains(eye)
         var closest: SnowPiece? = null
         var firstHit = Double.POSITIVE_INFINITY
         var miss = Double.POSITIVE_INFINITY
         for (piece in SnowPiece.entries) {
+            if (atNose && piece == SnowPiece.NOSE) continue
             // Occupied sockets still occlude the same click, even when the last free-hand
             // detail unlocked the hat and scarf on the previous tick.
             if (!accepts(piece, material) && !(material == null && piece in pieces)) continue
@@ -121,7 +161,10 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
         if (pieces.isNotEmpty()) {
             // A carrot tip, eye glint or twig extends beyond its former marker. A repeat
             // there must not pass through the installed part to a different free socket.
-            val installed = scene.parts.filter { it.material != Material.SNOW_BLOCK }
+            val armHit = atNose && target.material == Material.STICK && firstHit.isFinite()
+            val installed = scene.parts.filter {
+                it.material != Material.SNOW_BLOCK && !(armHit && it.key.startsWith("carrot"))
+            }
             val limit = if (firstHit.isFinite()) firstHit else (socket(target) - from).vector().dot(ray)
             if (snowFigureDistance(installed, eye, ray, limit, padding = .0) != null) return null
         }

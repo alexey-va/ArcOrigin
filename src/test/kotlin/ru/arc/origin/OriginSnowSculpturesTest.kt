@@ -40,6 +40,9 @@ private class SnowStreet : WorldMock() {
     private val floor = mockk<VoxelShape> {
         every { boundingBoxes } returns listOf(BoundingBox(.0, .0, .0, 1.0, 1.0, 1.0))
     }
+    private val slab = mockk<VoxelShape> {
+        every { boundingBoxes } returns listOf(BoundingBox(.0, .0, .0, 1.0, .5, 1.0))
+    }
     private val air = mockk<VoxelShape> { every { boundingBoxes } returns emptyList() }
 
     private val terrain = mutableMapOf<Coordinate, BlockMock>()
@@ -47,7 +50,11 @@ private class SnowStreet : WorldMock() {
         val point = Location(this, at.x.toDouble(), at.y.toDouble(), at.z.toDouble())
         object : BlockMock(if (at.y < 70) Material.STONE else Material.AIR, point) {
             override fun getLocation(): Location = super.getLocation().clone()
-            override fun getCollisionShape() = if (type.isAir) air else floor
+            override fun getCollisionShape() = when {
+                type.isAir -> air
+                type == Material.STONE_SLAB -> slab
+                else -> floor
+            }
         }
     }
 
@@ -71,6 +78,215 @@ class OriginSnowSculpturesTest : StringSpec({
         check(snowPush(base, .7, before, before.offset(dz = .2))!!.near(JobPoint(.0, .0, .2), .00001))
     }
 
+    for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+        "$mode keeps the same ball when rolling off a slab towards one layer of snow" {
+            failOnUnsupportedMockBukkitOperation {
+                MockBukkitTestRuntime.open().use { paper ->
+                    val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                    val player = object : PlayerMock(paper.server, "Builder") {
+                        override fun isChunkSent(chunkKey: Long) = true
+                    }.also(paper.server::addPlayer)
+                    player.gameMode = mode
+                    world.getBlockAt(5, 70, 6).type = Material.STONE_SLAB
+                    world.getBlockAt(7, 70, 6).setBlockData(mockk<Snow> {
+                        every { material } returns Material.SNOW
+                        every { layers } returns 1
+                        every { clone() } answers { this@mockk }
+                    }, false)
+                    player.teleport(Location(world, 5.15, 70.5, 6.5))
+                    OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
+                        fun tick() = game.tick(null) { true }
+                        game.begin(player, JobPoint(5.95, 70.5, 6.5)) shouldBe true
+                        val ball = requireNotNull(game.rolling(player.uniqueId))
+                        player.teleport(player.location.add(.20, .0, .0))
+                        tick()
+                        check(ball.fall != null)
+                        val size = ball.diameter
+                        repeat(12) { tick() }
+                        game.rolling(player.uniqueId) shouldBe ball
+                        ball.fall shouldBe null
+                        ball.diameter shouldBe size
+                        check(ball.base.x in 6.35..7.5 && ball.base.y in 70.0..70.125)
+                        ball.scene.parts.size shouldBe 11
+                        val landed = ball.base
+                        player.teleport(landed.offset(dx = -.87).inWorld(world))
+                        tick()
+                        player.teleport(player.location.add(.20, .0, .0))
+                        tick()
+                        check(ball.base.x > landed.x && ball.diameter > size)
+                    }
+                }
+            }
+        }
+    }
+
+    "an interrupted flight reserves the last foothold and can be pushed again without losing or farming snow" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                var sent = true
+                var failed = false
+                val player = object : PlayerMock(paper.server, "Builder") {
+                    override fun isChunkSent(chunkKey: Long): Boolean {
+                        check(!failed) { "Interrupted terrain query" }
+                        return sent
+                    }
+                }.also(paper.server::addPlayer)
+                val other = object : PlayerMock(paper.server, "Neighbour") {
+                    override fun isChunkSent(chunkKey: Long) = true
+                }.also(paper.server::addPlayer)
+                val start = JobPoint(5.95, 70.5, 6.5)
+                world.getBlockAt(5, 70, 6).type = Material.STONE_SLAB
+                player.teleport(start.offset(dx = -.85).inWorld(world))
+                other.teleport(start.offset(dx = -2.0).inWorld(world))
+                OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
+                    fun tick() = game.tick(null) { it === player }
+                    game.begin(player, start) shouldBe true
+                    val ball = requireNotNull(game.rolling(player.uniqueId))
+                    ball.stack = SnowStack(listOf(1.18))
+                    ball.draw()
+                    val parts = ball.scene.parts
+                    val hit = start.offset(dx = .20)
+                    for (interrupt in listOf("unsent", "exception", "occupied")) {
+                        player.teleport(start.offset(dx = -.85).inWorld(world))
+                        tick()
+                        player.teleport(start.offset(dx = -.65).inWorld(world))
+                        tick()
+                        check(ball.fall != null)
+                        when (interrupt) {
+                            "unsent" -> sent = false
+                            "exception" -> failed = true
+                            "occupied" -> {
+                                game.begin(other, start.offset(dx = -.85)) shouldBe false
+                                // The next step overlaps the neighbour. Straight down would hit the rear lip.
+                                game.begin(other, hit.offset(dx = 1.10, dy = -.5)) shouldBe true
+                            }
+                        }
+                        tick()
+                        failed = false
+                        sent = true
+                        tick()
+                        game.rolling(player.uniqueId) shouldBe ball
+                        ball.fall shouldBe null
+                        ball.base shouldBe start
+                        ball.diameter shouldBe 1.18
+                        ball.scene.parts shouldBe parts
+                        game.leave(other.uniqueId)
+                    }
+                    // Switch sides without crossing the ball, then push the same ball along the slab.
+                    player.teleport(start.offset(dz = -1.10).inWorld(world))
+                    tick()
+                    val before = ball.base
+                    player.teleport(player.location.add(.0, .0, .17))
+                    tick()
+                    check(ball.base.z > before.z && ball.diameter > 1.18)
+                    game.leave(player.uniqueId)
+                    game.rolling(player.uniqueId) shouldBe null
+                }
+            }
+        }
+    }
+
+    "a ball clear of the slab brakes and drops in front of a neighbour instead of rewinding" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                fun builder(name: String) = object : PlayerMock(paper.server, name) {
+                    override fun isChunkSent(chunkKey: Long) = true
+                }.also(paper.server::addPlayer)
+                val player = builder("Builder")
+                val other = builder("Neighbour")
+                world.getBlockAt(5, 70, 6).type = Material.STONE_SLAB
+                player.teleport(Location(world, 5.15, 70.5, 6.5))
+                other.teleport(Location(world, 8.0, 70.0, 6.5))
+                OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
+                    game.begin(other, JobPoint(7.25, 70.0, 6.5)) shouldBe true
+                    game.begin(player, JobPoint(5.95, 70.5, 6.5)) shouldBe true
+                    val ball = requireNotNull(game.rolling(player.uniqueId))
+                    player.teleport(player.location.add(.45, .0, .0))
+                    game.tick(null) { it === player }
+                    val launch = ball.base
+                    check(ball.fall != null && launch.x in 6.399..6.401)
+                    repeat(10) { game.tick(null) { it === player } }
+                    game.rolling(player.uniqueId) shouldBe ball
+                    ball.base shouldBe launch.copy(y = 70.0)
+                    ball.takeoff shouldBe null
+                    ball.fall shouldBe null
+                    game.rolling(other.uniqueId)?.base shouldBe JobPoint(7.25, 70.0, 6.5)
+                }
+            }
+        }
+    }
+
+    "a display failure halfway through takeoff restores the whole cached frame on the next tick" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                val player = object : PlayerMock(paper.server, "Builder") {
+                    override fun isChunkSent(chunkKey: Long) = true
+                }.also(paper.server::addPlayer)
+                world.getBlockAt(5, 70, 6).type = Material.STONE_SLAB
+                player.teleport(Location(world, 5.15, 70.5, 6.5))
+                val renderer = mockk<PaperPacketDisplays>(relaxed = true)
+                val displays = mutableListOf<PacketBlockDisplay>()
+                every { renderer.spawnBlock(any(), any()) } answers {
+                    mockk<PacketBlockDisplay>(relaxed = true).also { displays += it }
+                }
+                OriginSnowSculptures(world, renderer).use { game ->
+                    val start = JobPoint(5.95, 70.5, 6.5)
+                    game.begin(player, start) shouldBe true
+                    val ball = requireNotNull(game.rolling(player.uniqueId))
+                    val frame = ball.scene.parts
+                    every { displays[5].teleport(any()) } throws IllegalStateException("Partial frame")
+                    player.teleport(player.location.add(.20, .0, .0))
+                    repeat(2) { game.tick(null) { true } }
+                    game.rolling(player.uniqueId) shouldBe ball
+                    ball.base shouldBe start
+                    ball.fall shouldBe null
+                    ball.repairScene shouldBe false
+                    ball.scene.parts shouldBe frame
+                    displays.size shouldBe 2 * frame.size
+                    displays.take(frame.size).forEach { old -> verify(exactly = 1) { old.remove() } }
+                }
+            }
+        }
+    }
+
+    "a glancing push slides along a snug wall and a head-on push cannot grow through it" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                val player = object : PlayerMock(paper.server, "Builder") {
+                    override fun isChunkSent(chunkKey: Long) = true
+                }.also(paper.server::addPlayer)
+                for (x in 3..10) world.getBlockAt(x, 70, 7).type = Material.STONE
+                val start = JobPoint(6.5, 70.0, 6.457)
+                player.teleport(start.offset(dx = -.97, dz = -.082).inWorld(world))
+                OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
+                    game.begin(player, start) shouldBe true
+                    val ball = requireNotNull(game.rolling(player.uniqueId))
+                    ball.stack = SnowStack(listOf(1.0786))
+                    repeat(5) {
+                        player.teleport(player.location.add(.20, .0, .0))
+                        game.tick(null) { true }
+                        ball.base.z shouldBe start.z
+                    }
+                    check(ball.base.x > start.x + .95)
+                    ball.diameter shouldBe 1.0786
+                    val at = ball.base
+                    game.tick(null) { false }
+                    player.teleport(at.offset(dz = -.95).inWorld(world))
+                    game.tick(null) { true }
+                    player.teleport(player.location.add(.0, .0, .20))
+                    game.tick(null) { true }
+                    ball.base shouldBe at
+                    ball.diameter shouldBe 1.0786
+                    game.rolling(player.uniqueId) shouldBe ball
+                }
+            }
+        }
+    }
+
     "nearby face and arm markers win over the body angle and the invisible hat or scarf" {
         val shape = SnowBuild(java.util.UUID.randomUUID(), JobPoint(.0, 70.0, .0), mockk(relaxed = true), 0)
         shape.rolling = false
@@ -92,6 +308,24 @@ class OriginSnowSculpturesTest : StringSpec({
         val ray = (shape.socket(SnowPiece.NOSE) - eye).vector().normalize()
         shape.aimed(eye, ray, Material.CARROT, 4.5) shouldBe null
         shape.aimed(eye, ray, Material.CARROT, 5.0) shouldBe SnowPiece.NOSE
+    }
+
+    "standing inside the nose interaction still lets a builder point directly at either arm" {
+        val shape = SnowBuild(java.util.UUID.randomUUID(), JobPoint(15.5, 70.125, 14.2737), mockk(relaxed = true), 0)
+        shape.rolling = false
+        shape.stack = SnowStack(listOf(1.0464241784346664, 1.1698602559509803))
+        shape.yaw = Math.PI
+        shape.pieces += SnowPiece.NOSE
+        every { shape.scene.parts } answers { OriginSnowFigure.body(shape.base, shape.stack, shape.yaw, shape.pieces) }
+        val eye = JobPoint(15.5, 71.62, 13.6158)
+        for (arm in listOf(SnowPiece.LEFT_ARM, SnowPiece.RIGHT_ARM)) {
+            val ray = (shape.socket(arm) - eye).vector().normalize()
+            shape.aimed(eye, ray, null, 5.0) shouldBe arm
+            shape.aimed(eye, ray, Material.STICK, 4.5) shouldBe arm
+            shape.aimed(eye, ray, Material.CARROT, 4.5) shouldBe null
+            shape.pieces += arm
+            shape.aimed(eye, ray, null, 5.0) shouldBe null
+        }
     }
 
     "a repeat on the near eye cannot buy a second eye through it or dress the neck after a nose" {

@@ -104,7 +104,13 @@ In `rc_origin_spawn`, click a managed drift with either mouse button to pick
 up snow. Aim elsewhere to throw, or scoop again. The fourth scoop puts a
 ball on the ground. Walk into it to push it, even over a ledge. Each block
 rolled adds 0.06 to its diameter, from 0.70 to 1.60 blocks. In the air it
-keeps moving and falls under gravity without growing.
+keeps moving and falls under gravity without growing. A ball can roll off
+the corner of a slab or settle against the next drift. If another ball
+blocks its path it can still drop straight down. If there is no safe landing,
+it returns to its last foothold with the progress from before the push.
+Walk into it from another side to keep rolling. An angled push slides it
+along a wall. It can keep rolling at its current size in a tight passage
+and picks up snow again once there is room.
 
 After five blocks, click the ball to set down the base. Roll a second ball
 at least one block, bring it within two blocks of the base and click either
