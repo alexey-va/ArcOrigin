@@ -78,6 +78,109 @@ class OriginSnowSculpturesTest : StringSpec({
     beforeSpec { Tasks.install(TestTaskScheduler()) }
     afterSpec { Tasks.reset() }
 
+    "an air click on a visible drift can start packing, with one scoop per gesture even when the off hand fires" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                val player = object : PlayerMock(paper.server, "Builder") {
+                    override fun getBodyYaw() = location.yaw
+                    override fun getPitch() = location.pitch
+                    override fun getHeight() = 1.8
+                    override fun getMainHand() = MainHand.RIGHT
+                    override fun isChunkSent(chunkKey: Long) = true
+                }.also(paper.server::addPlayer)
+                val snow = world.getBlockAt(6, 70, 4)
+                snow.type = Material.SNOW
+                val top = JobPoint(6.5, 70.125, 4.5)
+                val rendered = mutableListOf<PacketBlockDisplay>()
+                val display = mockk<PaperPacketDisplays>(relaxed = true)
+                every { display.spawnBlock(any(), any()) } answers {
+                    mockk<PacketBlockDisplay>(relaxed = true).also { rendered += it }
+                }
+                for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                    player.gameMode = mode
+                    player.aimAt(top, Location(world, 6.5, 70.0, 2.5))
+                    OriginSnowGame(world, display, { if (it == snow) 1 else null }) { null }.use { game ->
+                        fun click(hand: EquipmentSlot, target: Boolean = false) {
+                            game.onBlock(PlayerInteractEvent(player,
+                                if (target) Action.RIGHT_CLICK_BLOCK else Action.RIGHT_CLICK_AIR,
+                                null, if (target) snow else null, BlockFace.UP, hand))
+                        }
+                        world.aimedSnow = RayTraceResult(top.vector(), snow, BlockFace.UP)
+                        world.obstruction = RayTraceResult(Vector(6.5, 71.0, 3.5), world.getBlockAt(6, 71, 3), BlockFace.NORTH)
+                        click(EquipmentSlot.HAND)
+                        game.input(player.uniqueId) shouldBe false
+                        world.obstruction = null
+                        player.isInvisible = true
+                        click(EquipmentSlot.HAND, target = true)
+                        game.input(player.uniqueId) shouldBe false
+                        rendered.isEmpty() shouldBe true
+                        val denied = generateSequence { player.nextActionBar() }.last()
+                        val reason = PlainTextComponentSerializer.plainText().serialize(denied)
+                        check("невидимость" in reason || "invisibility" in reason)
+                        player.isInvisible = false
+                        click(EquipmentSlot.HAND)
+                        click(EquipmentSlot.OFF_HAND, target = true)
+                        game.input(player.uniqueId) shouldBe true
+                        rendered.size shouldBe OriginSnowEffect.ball().size * 2
+                        repeat(4) { game.tick() }
+                        game.onSlot(org.bukkit.event.player.PlayerItemHeldEvent(player, 0, 1))
+                        game.input(player.uniqueId) shouldBe false
+                        click(EquipmentSlot.OFF_HAND, target = true)
+                        game.input(player.uniqueId) shouldBe true
+                        rendered.size shouldBe OriginSnowEffect.ball().size * 4
+                        rendered.clear()
+                    }
+                }
+            }
+        }
+    }
+
+    "three loose balls survive nearby and distant starts, and the aimed one is picked up first" {
+        failOnUnsupportedMockBukkitOperation {
+            MockBukkitTestRuntime.open().use { paper ->
+                val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                val player = object : PlayerMock(paper.server, "Builder") {
+                    override fun isChunkSent(chunkKey: Long) = true
+                }.also(paper.server::addPlayer)
+                val id = player.uniqueId
+                OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
+                    val balls = listOf(2.5, 5.5, 12.5).map { x ->
+                        val at = JobPoint(x, 70.0, 6.5)
+                        player.teleport(at.offset(dz = -2.0).inWorld(world))
+                        game.begin(player, at) shouldBe true
+                        checkNotNull(game.rolling(id)).apply {
+                            stack = SnowStack(listOf(1.05))
+                            draw()
+                        }
+                    }
+                    game.begin(player, JobPoint(9.5, 70.0, 6.5)) shouldBe false
+                    for (ball in balls) {
+                        player.aimAt(ball.center, ball.base.offset(dz = -2.0).inWorld(world))
+                        game.click(player, true) shouldBe true
+                        game.carried(id) shouldBe ball
+                        player.isSneaking = true
+                        world.aimFloor(player, ball.base)
+                        game.click(player, false) shouldBe true
+                        player.isSneaking = false
+                        ball.rolling shouldBe true
+                    }
+                    // Leaving mid-carry closes the other balls too, including one still falling.
+                    val held = balls.first()
+                    player.aimAt(held.center, held.base.offset(dz = -2.0).inWorld(world))
+                    game.click(player, true) shouldBe true
+                    game.carried(id) shouldBe held
+                    val falling = balls.last()
+                    falling.advance(SnowStep(falling.base.offset(dy = 1.0), SnowFall(JobPoint(.0, -.2, .0)),
+                        .0, .0, null), falling.stack)
+                    game.tick(null) { false }
+                    game.active shouldBe false
+                    balls.forEach { it.scene.parts.size shouldBe 0 }
+                }
+            }
+        }
+    }
+
     "a second press targets one of three independent builds and a rejected fourth base keeps the ball overhead" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
@@ -661,9 +764,10 @@ class OriginSnowSculpturesTest : StringSpec({
                             ball.ready shouldBe true
                             check(ball.spin > 0)
                         }
+                        val carryHand = if (action.isRightClick) EquipmentSlot.OFF_HAND else EquipmentSlot.HAND
                         fun lift(ball: SnowBuild) {
                             aim(ball.center, ball.base.z - 2.65)
-                            click(rightClick = true)
+                            click(hand = carryHand, rightClick = true)
                             tick()
                             game.sculptures.rolling(id) shouldBe null
                             game.sculptures.carried(id) shouldBe ball
@@ -679,7 +783,7 @@ class OriginSnowSculpturesTest : StringSpec({
                         shell.forEach { display -> verify(exactly = 1) { display.attachTo(player) } }
                         verify(exactly = 1) { label.remove() }
                         world.aimFloor(player, floor)
-                        click(rightClick = true)
+                        click(hand = carryHand, rightClick = true)
                         world.aimedSnow = null
                         tick()
                         game.sculptures.carried(id) shouldBe null
@@ -728,7 +832,7 @@ class OriginSnowSculpturesTest : StringSpec({
                         build.canDress shouldBe false
                         build.canAddBall shouldBe true
                         val third = another(5)
-                        click(rightClick = true)
+                        click(hand = carryHand, rightClick = true)
                         tick()
                         game.sculptures.carried(id) shouldBe null
                         build.stack.sizes shouldBe listOf(size, next.diameter, third.diameter)

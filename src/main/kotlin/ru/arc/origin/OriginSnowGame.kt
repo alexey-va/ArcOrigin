@@ -36,7 +36,7 @@ internal class OriginSnowGame(
         val scale get() = 1.0 + (scoops - 1) * .35
     }
     private val space = PaperSpatialSpace()
-    internal val sculptures = OriginSnowSculptures(world, scenery)
+    internal val sculptures = OriginSnowSculptures(world, scenery, displays)
     private val carry = PilloryCarry(displays)
     private val scores = OriginSnowScores(displays)
     val flights = OriginSnowFlights(world, displays, scores, sculptures, santa)
@@ -72,7 +72,16 @@ internal class OriginSnowGame(
         val id = player.uniqueId
         if (block.world !== world || player.world !== world) return false
         val depth = drift(block) ?: return false
-        if (!free(player)) return false
+        if (!free(player)) {
+            if (player.gameMode == GameMode.SPECTATOR || player.isDead || player.isSleeping) return false
+            val hint = when {
+                !canGreetPublicly(player) -> snowHint("Чтобы лепить, выключи невидимость", "Turn off invisibility to play in the snow", player)
+                player.isInsideVehicle -> snowHint("Чтобы лепить, сначала спешься", "Dismount to play in the snow", player)
+                else -> snowHint("Сначала закончи текущее занятие", "Finish your current activity first", player)
+            }
+            player.sendActionBar(hint)
+            return false
+        }
         if (id in recent) return true
         val top = block.location.add(.5, depth / 8.0, .5)
         if (player.eyeLocation.distanceSquared(top) > 6.5 * 6.5) return false
@@ -104,7 +113,7 @@ internal class OriginSnowGame(
     private fun aimedDrift(player: Player): Block? {
         val eye = player.eyeLocation
         val ray = eye.direction
-        val distance = if (player.gameMode == GameMode.CREATIVE) 5.0 else 4.5
+        val distance = player.snowReach()
         val end = eye.toVector().add(ray.clone().multiply(distance))
         if (!space.known(world, BoundingBox.of(eye.toVector(), end).expand(.001), player)) return null
         val hit = world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, false) ?: return null
@@ -112,16 +121,20 @@ internal class OriginSnowGame(
         return block.takeIf { flights.target(player, eye, ray, hit.hitPosition.distance(eye.toVector())) == null }
     }
 
-    private fun click(player: Player, block: Block?, rightClick: Boolean): Boolean {
+    private fun click(player: Player, block: Block?, rightClick: Boolean, mainHand: Boolean = true): Boolean {
         val id = player.uniqueId
         if (id in recent) return true
+        if (player.world !== world) return false
         val held = hands[id]
         if (held == null) {
-            if (sculptures.active && free(player) && sculptures.click(player, rightClick)) {
+            if (sculptures.active && free(player) && sculptures.click(player, rightClick, mainHand)) {
                 recent[id] = tick + 4
                 return true
             }
-            return block != null && gather(player, block)
+            // Thin snow can yield just a swing or an air click, even before a hand exists.
+            // Only recover an unobstructed drift. A real block click keeps its own target.
+            val snow = block ?: if (player.pitch > 0) aimedDrift(player) else null
+            return snow != null && gather(player, snow)
         }
         if (held.player !== player) return false
         if (!free(player)) {
@@ -139,11 +152,11 @@ internal class OriginSnowGame(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
         if (!event.action.isLeftClick && !event.action.isRightClick) return
-        if (event.hand != EquipmentSlot.HAND) {
-            if (input(event.player.uniqueId)) event.isCancelled = true
-            return
-        }
-        if (click(event.player, event.clickedBlock, event.action.isRightClick)) event.isCancelled = true
+        val hand = event.hand ?: return
+        if (hand == EquipmentSlot.OFF_HAND && !event.action.isRightClick) return
+        // One press can reach us through both hands. They share the same debounce and aim.
+        if (click(event.player, event.clickedBlock, event.action.isRightClick, hand == EquipmentSlot.HAND))
+            event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -156,7 +169,7 @@ internal class OriginSnowGame(
     fun onUse(event: PlayerInteractEntityEvent) {
         if (input(event.player.uniqueId) || controls?.owns(event.player, event.rightClicked) == true) {
             event.isCancelled = true
-            if (event.hand == EquipmentSlot.HAND) click(event.player, null, true)
+            click(event.player, null, true, event.hand == EquipmentSlot.HAND)
         }
     }
 

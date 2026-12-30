@@ -50,12 +50,13 @@ private class SnowGuide(val build: SnowBuild, val scene: OriginJobScene) {
 /** Public shapes and private work points share one world, but no inventory or native world blocks. */
 internal class OriginSnowSculptures(
     private val world: World, private val displays: PaperPacketDisplays,
+    private val moving: PaperPacketDisplays = displays,
 ) : AutoCloseable {
     private val ground = OriginSnowGround(world)
     private val space = PaperSpatialSpace()
-    private val builds = mutableListOf<SnowBuild>()
+    private val builds = linkedSetOf<SnowBuild>()
     val active get() = builds.isNotEmpty()
-    fun rolling(id: UUID) = builds.firstOrNull { it.rolling && it.owner == id }
+    fun rolling(id: UUID) = builds.lastOrNull { it.rolling && it.owner == id }
     fun carried(id: UUID) = builds.firstOrNull { it.carried && it.owner == id }
     private val guides = mutableMapOf<UUID, SnowGuide>()
     private var clock = 0L
@@ -77,36 +78,36 @@ internal class OriginSnowSculptures(
         }
     }
 
-    // At capacity each unfinished project can still have a ball on its way to the stack.
-    // One loose ball per owner bounds this extra work even when all 24 bases are occupied.
+    // At capacity each builder with an unfinished stack can still bring it one ball at a time.
     private fun full(owner: UUID) = builds.count { it.owner == owner && it.placed } >= 3 ||
         builds.count { it.placed } >= 24
 
     fun begin(player: Player, at: JobPoint): Boolean {
         val id = player.uniqueId
         if (carried(id) != null) return false
-        val previous = rolling(id)
-        if (previous != null && previous.base.near(at, 6.0)) {
-            player.sendActionBar(snowHint("Рядом уже есть твой ком", "Your snowball is nearby", player))
+        val loose = builds.count { it.owner == id && it.rolling }
+        if (loose >= 3) {
+            player.sendActionBar(snowHint("Сначала поставь один из трёх комьев", "Place one of your three snowballs first", player))
             return false
         }
-        if (builds.none { it.owner == id && it.canAddBall }) {
-            if (builds.count { it.owner == id && it.placed } >= 3) {
-                player.sendActionBar(snowHint("У тебя уже три снеговика", "You already have three snowmen", player))
-                return false
-            }
-            if (previous == null && builds.size >= 24) {
-                player.sendActionBar(snowHint("На площади уже много снеговиков", "The square is full of snowmen", player))
-                return false
-            }
+        val adding = builds.any { it.owner == id && it.canAddBall }
+        if (!adding && builds.count { it.owner == id && it.placed } >= 3) {
+            player.sendActionBar(snowHint("У тебя уже три снеговика", "You already have three snowmen", player))
+            return false
+        }
+        if (builds.size >= 24 && (!adding || loose > 0)) {
+            player.sendActionBar(snowHint("На площади уже много снеговиков", "The square is full of snowmen", player))
+            return false
         }
         if (!ground.fits(player, at, SNOW_START, SNOW_START) ||
-            !separate(at, SnowStack(listOf(SNOW_START)), previous)) {
+            !separate(at, SnowStack(listOf(SNOW_START)))) {
             player.sendActionBar(snowHint("Выбери свободный сугроб", "Choose a clear patch of snow", player))
             return false
         }
-        if (previous != null) remove(previous)
-        val ball = SnowBuild(id, at, OriginJobScene(displays, world, 1, displayRange = 1f), clock)
+        // Moving parts share the flight budget. Parked bases join the square's static displays.
+        fun planted() = OriginJobScene(displays, world, 1, displayRange = 1f)
+        val ball = SnowBuild(id, at, OriginJobScene(moving, world, 2, displayRange = 1f), clock,
+            placedScene = if (moving === displays) null else ::planted)
         ball.previous = player.location.jobPoint()
         builds += ball
         show(ball)
@@ -290,7 +291,7 @@ internal class OriginSnowSculptures(
         invalidate(ball)
         projectCarry(player)
         player.playSound(player.location, Sound.BLOCK_SNOW_BREAK, .65f, 1.2f)
-        player.sendActionBar(snowRightHint("На землю или на другой ком", "Place on the ground or another ball", player))
+        player.sendActionBar(snowRightHint("На землю или на основание", "Place on the ground or a base", player))
     }
 
     private fun projectCarry(player: Player) {
@@ -338,7 +339,10 @@ internal class OriginSnowSculptures(
                 return
             }
             if (onto.owner != player.uniqueId || !onto.canAddBall) {
-                player.sendActionBar(snowHint("Выбери свой первый или второй ком", "Aim at your first or second ball", player))
+                val hint = if (onto.owner == player.uniqueId && onto.rolling)
+                    snowHint("Сначала поставь нижний ком на землю", "Place the bottom ball on the ground first", player)
+                else snowHint("Выбери своё основание из одного или двух комьев", "Aim at your own one- or two-ball base", player)
+                player.sendActionBar(hint)
                 return
             }
             at = onto.base
@@ -399,7 +403,7 @@ internal class OriginSnowSculptures(
         return ground.placement(player, JobPoint(pos.x, top, pos.z), diameter)
     }
 
-    fun click(player: Player, rightClick: Boolean): Boolean {
+    fun click(player: Player, rightClick: Boolean, mainHand: Boolean = true): Boolean {
         val carried = carried(player.uniqueId)
         if (carried != null) {
             if (rightClick) place(player, carried)
@@ -412,6 +416,8 @@ internal class OriginSnowSculptures(
             if (shape.ready && rightClick) take(player, shape) else nudge(player, shape)
             return true
         }
+        // A second-hand packet may move a ball but never spend an item from the main hand.
+        if (!mainHand) return false
         val piece = aim.piece ?: return false
         val item = player.inventory.itemInMainHand
         if (piece in shape.pieces || !shape.accepts(piece, material(player))) return false
@@ -574,6 +580,8 @@ internal class OriginSnowSculptures(
         clock++
         if (builds.isEmpty()) return
         for (shape in builds.toList()) {
+            // Losing the carrier can remove its other loose balls mid-tick, including airborne ones.
+            if (shape !in builds) continue
             if (shape.carried) {
                 val player = Bukkit.getPlayer(shape.owner)
                 if (player == null || !available(player)) leave(shape.owner)
@@ -626,7 +634,7 @@ internal class OriginSnowSculptures(
 
     fun leave(id: UUID) {
         hide(id)
-        rolling(id)?.let(::remove)
+        builds.filter { it.owner == id && it.rolling }.forEach(::remove)
         carried(id)?.let {
             controls?.clear(id)
             remove(it)

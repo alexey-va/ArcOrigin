@@ -224,14 +224,15 @@ internal class OriginJobScene(
                     created.displayWidth = bounds.size
                     created.displayHeight = bounds.size
                 }
-                created.teleportDuration = frameTicks
-                created.interpolationDuration = frameTicks
                 created
             }
             if (mounted) display.detach()
-            if (remount) {
-                display.interpolationDuration = if (carrier == null) frameTicks else 0
-                display.teleportDuration = if (carrier == null) frameTicks else 0
+            // Both transitions cross coordinate systems. Snap the handoff, then interpolate
+            // from the first changed world pose. Repeating the release frame must not re-arm it.
+            val duration = if (remount) 0 else frameTicks
+            if (before == null || remount || display.interpolationDuration != duration) {
+                display.interpolationDuration = duration
+                display.teleportDuration = duration
             }
             if (before == null || before.block != part.block || before.worldLight != part.worldLight) {
                 display.brightness = part.brightness

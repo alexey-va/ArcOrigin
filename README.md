@@ -134,11 +134,13 @@ the widest ball up to 9.50 blocks if the larger figure fits.
 `OriginSnowGame` routes gestures and flights. `OriginSnowSculptures` owns the
 public models and private targets, `OriginSnowGround` checks the street and
 `OriginSnowFigure` scales the attached parts. Snow is never mined. Leaving
-clears the loose or carried ball. Idle rolling balls expire after two minutes, bare stacks after
+clears all loose and carried balls. Idle rolling balls expire after two minutes, bare stacks after
 five minutes and decorated figures after 30 minutes without a new piece or
 growth. A reload or restart clears the scenes. There can be three anchored
-builds per player and 24 across Spawn. Each player can roll one ball at a
-time, including a new ball to finish an existing stack at capacity. Check with
+builds per player and 24 across Spawn. Each player can roll up to three
+balls side by side. At capacity, builders can still bring one ball at a time
+to finish an existing stack. Moving balls share the flight display budget.
+Only a successful placement transfers a base to the static scenery. Check with
 `./gradlew :test --tests 'ru.arc.origin.OriginSnow*Test' --tests ru.arc.origin.OriginWinterSnowTest`.
 
 ## Build and verification

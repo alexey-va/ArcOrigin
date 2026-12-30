@@ -6,6 +6,7 @@ import org.bukkit.entity.Player
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -52,7 +53,12 @@ internal class SnowNudge(private val direction: JobPoint) {
 }
 
 /** A loose ball, an anchored base and a dressed stack all preserve the actual rolled diameters. */
-internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJobScene, now: Long) {
+internal class SnowBuild(
+    val owner: UUID, var base: JobPoint, scene: OriginJobScene, now: Long,
+    private var placedScene: (() -> OriginJobScene)? = null,
+) {
+    var scene = scene
+        private set
     var stack = SnowStack(listOf(SNOW_START))
     val diameter get() = stack.sizes.first()
     var yaw = .0
@@ -79,11 +85,37 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
     fun socket(piece: SnowPiece) = OriginSnowFigure.socket(base, stack, yaw, piece)
 
     fun draw() {
+        if (carried) return // The native passenger stays in place until the ground or stack accepts it.
+        val frame = if (rolling) OriginSnowFigure.ball(base, diameter, yaw, spin)
+            else OriginSnowFigure.body(base, stack, yaw, pieces)
+        // Keep the fast display IDs throughout rolling and carrying. Only a fixed base changes owners.
+        val replacement = if (placed) placedScene?.invoke() else null
+        if (replacement != null) {
+            try {
+                replacement.show(frame)
+                scene.close()
+            } catch (failure: RuntimeException) {
+                replacement.close()
+                if (failure is CancellationException) throw failure
+                // Placement was accepted. Land the carried model now, then retry the static copy.
+                try {
+                    scene.show(frame)
+                } catch (fallback: RuntimeException) {
+                    scene.close()
+                    if (fallback is CancellationException) throw fallback
+                    failure.addSuppressed(fallback)
+                }
+                throw failure
+            }
+            scene = replacement
+            placedScene = null
+            repairScene = false
+            return
+        }
         // A renderer exception can leave half of the displays at a new pose while the
         // scene still caches the old frame. A normal draw of that frame would be a no-op.
         if (repairScene) scene.close()
-        scene.show(if (rolling) OriginSnowFigure.ball(base, diameter, yaw, spin)
-            else OriginSnowFigure.body(base, stack, yaw, pieces))
+        scene.show(frame)
         repairScene = false
     }
 
