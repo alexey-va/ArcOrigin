@@ -2,9 +2,9 @@ package ru.arc.origin
 
 import org.bukkit.Material
 
-/** Two Citizens identities take turns at the window. Their own skins stay with the original visitors. */
+/** The queue borrows two Citizens identities. The silent spectator has no place or click in the queue. */
 internal enum class BankCostume(
-    val role: BankVisitor,
+    val role: BankVisitor?,
     val shirt: Material, val forearm: Material, val trousers: Material, val belt: Material,
     private val skin: Material, private val hair: Material, private val iris: Material,
     val glove: Material = skin, val vest: Material = shirt,
@@ -33,11 +33,14 @@ internal enum class BankCostume(
         Material.TERRACOTTA, Material.BLACK_TERRACOTTA, Material.GREEN_CONCRETE),
     BAKER(BankVisitor.BAKER,
         Material.SMOOTH_SANDSTONE, Material.WHITE_TERRACOTTA, Material.BROWN_WOOL, Material.RED_TERRACOTTA,
-        Material.WHITE_TERRACOTTA, Material.BROWN_WOOL, Material.BROWN_TERRACOTTA);
+        Material.WHITE_TERRACOTTA, Material.BROWN_WOOL, Material.BROWN_TERRACOTTA),
+    SPECTATOR(null,
+        Material.SMOOTH_SANDSTONE, Material.WHITE_TERRACOTTA, Material.GRAY_WOOL, Material.BROWN_TERRACOTTA,
+        Material.WHITE_TERRACOTTA, Material.BROWN_TERRACOTTA, Material.BLACK_TERRACOTTA, vest = Material.CYAN_WOOL);
 
     companion object {
-        private val byCycle = entries.associateBy { it.role.cycle }
-        fun forVisitor(npcId: Int, visitor: String) = byCycle[visitor]?.takeIf { it.role.actorId == npcId }
+        private val byCycle = entries.associateBy { it.role?.cycle }
+        fun forVisitor(npcId: Int, visitor: String) = byCycle[visitor]?.takeIf { it.role?.actorId == npcId }
     }
 
     /** Eyes, hair and hat pivot at the neck. Clothing turns with the torso, independently of the gaze. */
@@ -63,7 +66,7 @@ internal enum class BankCostume(
         val iron = Material.IRON_BLOCK
         val eyeHeight = when (this) {
             BRIDE, FARMER -> .105
-            FISH, GUARD -> .055
+            FISH, GUARD, SPECTATOR -> .055
             else -> .075
         }
         parts.add(JobPart("head", skull.at, skin, .482, .474, .482, skull.yaw, pitch = skull.pitch, worldLight = true))
@@ -154,6 +157,18 @@ internal enum class BankCostume(
                 }
                 cloth("apron", white, .0, -.131, .131, .417, .824, .043)
                 cloth("scarf", red, .0, .241, .0, .523, .104, .335)
+            }
+            SPECTATOR -> {
+                // Receding hairline leaves the forehead bare. The sideburns read in profile at the wall.
+                face("parting", hair, .0, .211, -.042, .504, .086, .425)
+                for (s in intArrayOf(-1, 1)) {
+                    face("temple-$s", Material.LIGHT_GRAY_WOOL, s * .243, .033, .096, .025, .180, .090)
+                }
+                face("mouth", Material.BROWN_TERRACOTTA, .0, -.161, .241, .139, .031, .018)
+                cloth("collar", shirt, .0, .292, .0, .501, .079, .279)
+                cloth("shirtfront", shirt, .0, .163, .130, .161, .400, .037)
+                cloth("tie", Material.RED_TERRACOTTA, .0, .127, .155, .077, .356, .038)
+                cloth("knot", red, .0, .254, .162, .119, .091, .043)
             }
         }
     }

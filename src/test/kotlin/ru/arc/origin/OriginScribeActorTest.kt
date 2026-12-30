@@ -143,6 +143,8 @@ class OriginScribeActorTest {
             mockkObject(OriginAmbientScenesModule)
             every { OriginAmbientScenesModule.bankVisible(any(), any(), any()) } returns true
             every { OriginAmbientScenesModule.bankCue(any()) } returns null
+            every { OriginAmbientScenesModule.bankWallGuest() } returns
+                OriginBankWallGuest(home, home.offset(dx = .64), home.offset(dx = -2.0, dz = 1.0))
             val stage = BankStage(home, home, home, home.offset(dz = 1.0), home)
             for (guest in listOf(BankVisitor.PASSBOOK, BankVisitor.TICKET)) {
                 every { OriginAmbientScenesModule.waitingCue(guest.actorId) } returns
@@ -238,6 +240,10 @@ class OriginScribeActorTest {
                         cast.tick(world, both)
                         val original = checkNotNull(OriginScribeCast.active[role.id])
                         val group = original.group()
+                        if (role == Artisan.NINA) {
+                            assertEquals(2, draws, "The same mount paints the cashier and the silent spectator")
+                            verify(exactly = 1) { world.spawn(any(), Interaction::class.java, any<Consumer<in Interaction>>()) }
+                        }
                         if (role == Artisan.GUIDE) {
                             verify { hit.interactionWidth = 1.095f }
                             verify(atLeast = 2) { hit.interactionHeight = match { it in 2.74f..2.89f } }

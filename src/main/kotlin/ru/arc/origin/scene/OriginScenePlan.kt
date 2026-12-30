@@ -9,6 +9,7 @@ import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import ru.arc.npc.NpcRouteBounds
 import ru.arc.npc.NpcRouteProfile
+import ru.arc.origin.BankWallRhythm
 import ru.arc.origin.util.SoundUtils
 import java.nio.file.Path
 import java.util.Locale
@@ -206,6 +207,7 @@ internal data class OriginSceneCycle(
     val stepIds: List<String> = steps.indices.map { "step-$it" },
     val maxDurationTicks: Long = defaultMaxDurationTicks(steps),
     val visitorReply: String? = null,
+    val wallReactionStep: String? = null,
 ) {
     // Perched observers borrow only the gaze. Even the abort path must leave their seat alone.
     val observesOnly = steps.all {
@@ -245,6 +247,7 @@ internal data class OriginSceneDefinition(
     val routeProfiles: Map<String, NpcRouteProfile>,
     val cycles: List<OriginSceneCycle>,
     val audienceHeight: Double? = null,
+    val wallRhythm: BankWallRhythm? = null,
 ) {
     private fun validateSound(step: OriginSceneStep.Sound, stepContext: String) {
         require(step.actorId != null || step.anchor != null) { "$stepContext has no location" }
@@ -609,6 +612,15 @@ internal data class OriginScenePlan(
                 audienceRange = boundedReal(source, "$root.audience-range", 48.0, 4.0..128.0),
                 audienceHeight = if (id == OriginBankQueue.ID)
                     boundedReal(source, "$root.audience-height", 2.5, 1.0..4.0) else null,
+                wallRhythm = if (id == OriginBankQueue.ID && "wall-guest" in anchors) {
+                    val defaults = BankWallRhythm()
+                    BankWallRhythm(
+                        boundedInteger(source, "$root.wall-reaction.first-ticks", defaults.first, 38..80),
+                        boundedInteger(source, "$root.wall-reaction.second-ticks", defaults.second, 50..116),
+                        boundedInteger(source, "$root.wall-reaction.third-ticks", defaults.third, 62..152),
+                        boundedInteger(source, "$root.wall-reaction.hold-ticks", defaults.hold, 12..60),
+                    )
+                } else null,
                 retryMillis = boundedInteger(source, "$root.retry-seconds", 8, 1..120).toLong() * 1_000L,
                 maxConcurrentCycles = boundedInteger(source, "$root.max-concurrent-cycles", 1, 1..8),
                 actors = actors,
@@ -650,6 +662,7 @@ internal data class OriginScenePlan(
                 stepIds = stepIds,
                 maxDurationTicks = maxDurationTicks,
                 visitorReply = source.stringOrNull("$root.visitor-reply")?.takeIf(String::isNotBlank),
+                wallReactionStep = source.stringOrNull("$root.wall-reaction-step")?.takeIf(String::isNotBlank),
             )
         }
 

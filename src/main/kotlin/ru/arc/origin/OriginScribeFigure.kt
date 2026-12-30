@@ -61,12 +61,20 @@ internal fun scribeHead(pose: ScribePose, skin: (() -> ItemStack)? = null): JobP
 internal fun scribeActorFrame(
     npcId: Int, pose: ScribePose, skin: (() -> ItemStack)? = null, seated: DiningGuestRig? = null,
     bankVisitor: String? = null,
+): List<JobPart> = scribeFigure(npcId, pose, skin, seated, bankVisitor?.let { BankCostume.forVisitor(npcId, it) })
+
+/** The spectator turns above the hips while both boots remain planted towards the wall. */
+internal fun scribeWallFrame(pose: ScribePose, stance: Double) =
+    scribeFigure(null, pose, null, null, BankCostume.SPECTATOR, stance)
+
+private fun scribeFigure(
+    npcId: Int?, pose: ScribePose, skin: (() -> ItemStack)?, seated: DiningGuestRig?,
+    costume: BankCostume?, fixedStance: Double? = null,
 ): List<JobPart> = buildList {
-    val artisan = Artisan.byId(npcId)
+    val artisan = npcId?.let(Artisan::byId)
     val bank = artisan?.bankActor == true
-    val costume = bankVisitor?.let { BankCostume.forVisitor(npcId, it) }
     val guest = seated?.style
-    require(npcId == 399 || npcId == 402 || artisan != null || guest != null)
+    require(npcId == 399 || npcId == 402 || artisan != null || guest != null || costume == BankCostume.SPECTATOR)
     val kaspar = npcId == 399
     val yaw = -Math.toRadians(pose.yaw)
     val forward = JobPoint(sin(yaw), .0, cos(yaw))
@@ -213,12 +221,12 @@ internal fun scribeActorFrame(
 
     // A smith twists above the belt. The feet stay lined up with the work, even at full wind-up.
     val smith = pose.smith
-    val stance = seated?.heading ?: smith?.heading ?: yaw
-    val aheadLeg = if (smith == null && seated == null) forward else JobPoint(sin(stance), .0, cos(stance))
+    val stance = fixedStance ?: seated?.heading ?: smith?.heading ?: yaw
+    val aheadLeg = if (stance == yaw) forward else JobPoint(sin(stance), .0, cos(stance))
     fun legAt(side: Double, y: Double, z: Double, planted: Double = 1.0): JobPoint {
         // The free-side boot bears the weight all the way through a series of blows.
         val lead = if (pose.braced && side < .0) .225 else .0
-        if (smith == null && seated == null) return local(side, y, z + lead * planted)
+        if (smith == null && seated == null && fixedStance == null) return local(side, y, z + lead * planted)
         val depth = z + (lead - (smith?.advance ?: .0)) * planted
         return pose.feet.offset(-cos(stance) * side + aheadLeg.x * depth, y, sin(stance) * side + aheadLeg.z * depth)
     }
@@ -245,7 +253,7 @@ internal fun scribeActorFrame(
             add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, foot + .020),
                 if (kaspar) Material.WHITE_TERRACOTTA else Material.BROWN_TERRACOTTA, .241, boot, .278, stance, worldLight = true))
         }
-        if (artisan == null && !kaspar && guest == null) {
+        if (artisan == null && !kaspar && guest == null && costume == null) {
             add(JobPart("$name-trim", legAt(side * .123, sole + .172, .196 * step + .020),
                 white, .244, .042, .285, yaw, worldLight = true))
             cloth("$name-strap", slate, side * .127, .464, .137, .050, .472, .022)
@@ -294,7 +302,8 @@ internal fun scribeActorFrame(
             else link("cuff", stripe, shoulder, elbow, .237, .813, 1.077)
         }
         val forearm = costume?.forearm ?: if (artisan == Artisan.NINA) hand else guest?.coat ?: artisan?.shirt ?: if (kaspar) pale else green
-        link("forearm", forearm, elbow, grip, .195, -.110, .88)
+        // A bare wrist must stay behind the flat palm, even at maximum elbow flexion.
+        link("forearm", forearm, elbow, grip, if (costume == BankCostume.SPECTATOR) .157 else .195, -.110, .88)
         if (hammer == null && !bank) {
             add(JobPart("$name-hand", grip, hand, .189, .180, .191, yaw, worldLight = true))
         } else {

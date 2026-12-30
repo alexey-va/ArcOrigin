@@ -2017,7 +2017,16 @@ scenes:
         home: "-65.38,78.0625,9.40,-35,0"
         click-reply: "А тебя я тут\nс утра не видела!"
     anchor-ids: [aisle, bend, queue, window, counter, aside, zina-home, taya-home]
+    # The two anchors share the carpet height. The second lies on the face of the vault.
+    work-anchor-ids: [wall-guest, wall-contact]
+    wall-reaction:
+      first-ticks: 38
+      second-ticks: 52
+      third-ticks: 68
+      hold-ticks: 26
     anchors:
+      wall-guest: "-60.64,78.0625,12.50"
+      wall-contact: "-60.0,78.0625,12.50"
       aisle: "-64.45,78.0625,10.5"
       bend: "-64.45,78.0625,9.40"
       queue: "-64.5,78.0625,11.50"
@@ -2046,6 +2055,7 @@ scenes:
     cycles:
       passbook:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: notice
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
         cooldown-max-seconds: 6
@@ -2112,6 +2122,7 @@ scenes:
           taya-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
       ticket:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: wait-answer
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
         cooldown-max-seconds: 6
@@ -2158,6 +2169,7 @@ scenes:
           return: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
       miner:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-3
         visitor-reply: "Шаг назад.\nТут щепки летят."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2195,6 +2207,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
       fish:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-3
         visitor-reply: "Да от меня так\nне пахнет. Это он."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2230,6 +2243,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
       bride:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-3
         visitor-reply: "Подержи мне фату.\nТолько крепко."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2270,6 +2284,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
       courier:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-3
         visitor-reply: "Тебе тоже «срочно»?\nБери, подержи."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2307,6 +2322,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
       farmer:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-3
         visitor-reply: "Картошечку ищешь?\nЯ тоже."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2342,6 +2358,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
       guard:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-5
         visitor-reply: "Видишь, я занят.\nПосторожи пока."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2382,6 +2399,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 467, anchor: zina-home, route-profile: queue}
       pirate:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-5
         visitor-reply: "Отойди.\nТы на крестике."
         initial-delay-seconds: 3
         cooldown-min-seconds: 4
@@ -2422,6 +2440,7 @@ scenes:
           next-home: {type: MOVE, actor-id: 468, anchor: taya-home, route-profile: queue}
       baker:
         actor-ids: ["466", "467", "468"]
+        wall-reaction-step: beat-3
         visitor-reply: "Корочку потрогай.\nНу? Разве жёсткая?"
         initial-delay-seconds: 3
         cooldown-min-seconds: 4

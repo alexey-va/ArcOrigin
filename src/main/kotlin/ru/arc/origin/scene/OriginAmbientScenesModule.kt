@@ -108,6 +108,8 @@ object OriginAmbientScenesModule : PluginModule, Listener {
 
     internal fun bankCue(actorId: Int) = service?.bankCue(actorId)
 
+    internal fun bankWallGuest() = service?.bankWallGuest
+
     internal fun waitingCue(id: Int) = service?.waitingCue(id)
 
     internal fun bankVisible(id: Int, uuid: UUID, y: Double) = service?.bankVisible(id, uuid, y) == true
@@ -246,6 +248,7 @@ private class OriginSceneService(
     private val tasks = LifecycleTaskScope()
     private val coordinator = OriginSceneCoordinator()
     private val bankQueue = plan.scenes.firstOrNull { it.id == OriginBankQueue.ID }?.let(::OriginBankQueue)
+    val bankWallGuest get() = bankQueue?.wallGuest
     private val replyOwner = UUID.randomUUID()
     private val savva = OriginSavvaSeat(plan)
     private val visits = ForgeVisits()
@@ -633,7 +636,10 @@ private class OriginSceneService(
             return
         }
 
-        if (bankQueue?.scene === running.scene) running.stepStartedTick = Bukkit.getCurrentTick()
+        if (bankQueue?.scene === running.scene) {
+            running.stepStartedTick = Bukkit.getCurrentTick()
+            bankQueue.onStep(running.cycle, index, running.stepStartedTick)
+        }
         when (val step = running.cycle.steps[index]) {
             is OriginArtisanStep -> step.play(npc(step.actorId), running.scene, running.cycle, running.resources,
                 running.execution, index, available = {

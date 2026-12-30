@@ -56,6 +56,41 @@ class OriginBankQueueTest : FreeSpec({
         (1..5).fold(10.0) { yaw, _ -> bankHeading(yaw, 140.0) } shouldBe 140.0
     }
 
+    "each dispute cues one spectator off the route without adding a role or changing the next turn" {
+        val bank = OriginBankQueue(scene)
+        val wall = requireNotNull(bank.wallGuest)
+        val guest = scene.anchors.getValue("wall-guest")
+        val contact = scene.anchors.getValue("wall-contact")
+        guest shouldBe OriginScenePoint(-60.64, 78.0625, 12.5)
+        contact shouldBe OriginScenePoint(-60.0, guest.y, guest.z)
+        scene.routeProfiles.getValue("queue").allows(guest.cell()) shouldBe false
+        val timing = requireNotNull(scene.wallRhythm)
+        for ((i, cycle) in scene.cycles.withIndex()) {
+            bank.begin(cycle.id)
+            val marker = cycle.stepIds.indexOf(requireNotNull(cycle.wallReactionStep))
+            check(cycle.steps[marker] is OriginSceneStep.Wait)
+            val now = i * 1000
+            val rest = wall.sample(now)
+            for (step in 0 until marker) bank.onStep(cycle, step, now)
+            check(wall.sample(now + timing.first) === rest)
+            bank.onStep(cycle, marker, now + 100)
+            bank.onStep(cycle, marker + 1, now + 114)
+            wall.sample(now + 100 + timing.first) shouldBe wall.frame(timing.first)
+            check(wall.sample(now + 100 + timing.duration) === rest)
+            bank.due shouldBe cycle.id
+        }
+    }
+
+    "a rolling upgrade may omit the entire wall vignette but a partial stage cannot replace the hall" {
+        val old = scene.copy(anchors = scene.anchors - setOf("wall-guest", "wall-contact"), wallRhythm = null,
+            cycles = scene.cycles.map { it.copy(wallReactionStep = null) })
+        old.validate()
+        OriginBankQueue(old).wallGuest shouldBe null
+        shouldThrow<IllegalArgumentException> { scene.copy(anchors = scene.anchors - "wall-contact").validate() }
+        val unknown = scene.cycles.first().copy(wallReactionStep = "missing")
+        shouldThrow<IllegalArgumentException> { scene.copy(cycles = listOf(unknown) + scene.cycles.drop(1)).validate() }
+    }
+
     "each play stages two visitors on carpet, off the player's side, then walks them home" {
         scene.cycles.map { it.id } shouldBe BankVisitor.entries.map { it.cycle }
         scene.cycles.size shouldBe 10

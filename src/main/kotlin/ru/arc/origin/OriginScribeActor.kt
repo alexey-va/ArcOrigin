@@ -102,7 +102,8 @@ internal class OriginScribeBody(
         OriginFigurePoses(displays) else null
     private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f,
         poseAt = poses?.let { it::part }, audienceAt = { group() })
-    val displayCount get() = model.parts.size + (outline?.displayCount ?: 0)
+    private val wall = if (resident && artisan == Artisan.NINA) OriginBankWallDisplay(displays, world, frame, ::group) else null
+    val displayCount get() = model.parts.size + (outline?.displayCount ?: 0) + (wall?.displayCount ?: 0)
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
     private val hat by lazy(LazyThreadSafetyMode.NONE) { artisan?.headwear?.resolve() }
@@ -179,7 +180,7 @@ internal class OriginScribeBody(
         if (resident && (bank || artisan?.greetsVisitors == true)) {
             // The profile, clothing and real hand items must appear in the very first display frame.
             val pose = motion.sample(actor, false, false, hidden) ?: return@guarded false
-            return@guarded render(pose, carry = true)
+            return@guarded render(pose, carry = true).also { if (it) showWallGuest() }
         }
         val eye = actor.eyeLocation
         render(ScribePose(home, actor.location.yaw.toDouble(), eye.add(eye.direction).jobPoint()))
@@ -239,8 +240,13 @@ internal class OriginScribeBody(
         if (work != null) return@guarded true
         val actor = native ?: return@guarded false
         if (actor !== citizen()?.entity) return@guarded false
+        showWallGuest()
         val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings) ?: return@guarded true
         render(next, carry = true)
+    }
+
+    private fun showWallGuest() {
+        wall?.show(OriginAmbientScenesModule.bankWallGuest(), Bukkit.getCurrentTick())
     }
 
     private fun render(nextPose: ScribePose, carry: Boolean = false): Boolean {
@@ -446,6 +452,7 @@ internal class OriginScribeBody(
         release { hit?.remove() }
         release(model::close)
         release { outline?.close() }
+        release { wall?.close() }
         release { audience?.close() }
         audience = null
         hidden.forEach { release { restore(it, actor) } }
