@@ -54,8 +54,10 @@ skips covered ground and larger discrepancies without altering the map's
 height data. A chunk journal records the exact depth installed in empty air
 and any snowy grass sides changed by the module. Only unchanged drifts and
 the grass beneath them are protected from fading. Older journals are read
-as one layer. The controller queues at most four chunks and
-256 cells per tick and releases unchanged layers at shutdown or saving unload.
+as one layer. The controller processes at most four chunks and 256 cells per
+tick and releases unchanged layers at shutdown or saving unload. It prepares
+each chunk on its first load. After an unload, a clean chunk waits until Paper
+sends it to a player before the controller installs snow again.
 Use a journal-aware build when disabling winter after an unclean shutdown.
 
 Façade lighting has its own switch, `plaza-decor.facade-lighting.enabled`.

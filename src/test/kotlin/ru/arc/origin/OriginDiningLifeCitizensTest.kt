@@ -59,6 +59,7 @@ class OriginDiningLifeCitizensTest : StringSpec({
             every { Bukkit.getWorld(OriginDiningLayout.WORLD) } returns world
             every { world.players } returns listOf(viewer)
             every { viewer.isDead } returns false
+            every { viewer.hasMetadata("NPC") } returns false
             every { Bukkit.getPluginManager() } returns plugins
             every { plugins.isPluginEnabled("Citizens") } returns false
             every { CitizensAPI.hasImplementation() } returns false
@@ -76,7 +77,17 @@ class OriginDiningLifeCitizensTest : StringSpec({
                 observe()
                 verify(exactly = 0) { CitizensAPI.getNPCRegistry() }
                 every { CitizensAPI.hasImplementation() } returns true
+                every { viewer.hasMetadata("NPC") } returns true
+                life.tick()
+                life.hasViewers shouldBe false
+                verify(exactly = 0) { registry.getById(439) }
+                every { viewer.hasMetadata("NPC") } returns false
                 observe()
+                life.hasViewers shouldBe true
+                every { viewer.hasMetadata("NPC") } returns true
+                life.tick()
+                life.hasViewers shouldBe false
+                every { viewer.hasMetadata("NPC") } returns false
                 every { world.players } returns emptyList()
                 life.tick()
                 every { world.players } returns listOf(viewer)

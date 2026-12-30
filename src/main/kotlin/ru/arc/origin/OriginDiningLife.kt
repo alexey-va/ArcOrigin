@@ -70,7 +70,7 @@ internal class OriginDiningLife(
         if (closed) return
         ticks += 20
         drinks.tick(ticks)
-        viewers = Bukkit.getWorld(OriginDiningLayout.WORLD)?.players.orEmpty().filter { !it.isDead }
+        viewers = Bukkit.getWorld(OriginDiningLayout.WORLD)?.players.orEmpty().filter { !it.isDead && !it.hasMetadata("NPC") }
         cycles.values.toList().forEach { running ->
             if (running.actors.any { diningActor(it) == null } || running.actors.none { id -> diningActor(id)?.entity?.location?.let(::hasAudience) == true }) {
                 running.execution.interrupt("audience-or-actor-gone", OriginSceneRecoveryPolicy.KEEP_CURRENT_POSITION)

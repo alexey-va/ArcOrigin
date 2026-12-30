@@ -824,7 +824,10 @@ object OriginPortalsModule : PluginModule, Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun onPlayerChunkLoad(event: PlayerChunkLoadEvent) = winter.loaded(event.player, event.chunk)
+    fun onPlayerChunkLoad(event: PlayerChunkLoadEvent) {
+        snow.onPlayerChunkLoad(event)
+        winter.loaded(event.player, event.chunk)
+    }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerChunkUnload(event: PlayerChunkUnloadEvent) = winter.unloaded(event.player, event.chunk)

@@ -1,5 +1,6 @@
 package ru.arc.origin
 
+import io.papermc.paper.event.packet.PlayerChunkLoadEvent
 import org.bukkit.Chunk
 import org.bukkit.HeightMap
 import org.bukkit.Material
@@ -33,6 +34,7 @@ internal class OriginWinterSnow(
     private var world: World? = null
     private var layout = emptyMap<Pair<Int, Int>, Set<Cell>>()
     private val pending = linkedMapOf<Pair<Int, Int>, Chunk>()
+    private val waitingForViewer = mutableSetOf<Pair<Int, Int>>()
     private val owned = mutableSetOf<Cell>()
     private val warned = mutableSetOf<Pair<Int, Int>>()
     private var starting = false
@@ -51,23 +53,39 @@ internal class OriginWinterSnow(
     fun loaded(chunk: Chunk) {
         if (world !== chunk.world) return
         val column = chunk.x to chunk.z
-        // A crash can leave a journal even when the new season is disabled.
-        if (column in layout) pending[column] = chunk
-        else if (chunk.persistentDataContainer.has(KEY)) reconcile(chunk, emptySet())
+        // Warm each column once. Chunks on the edge of Spawn can then cycle without any viewers.
+        if (column in layout) {
+            if (column !in waitingForViewer || chunk.persistentDataContainer.has(KEY)) pending[column] = chunk
+        } else if (chunk.persistentDataContainer.has(KEY)) {
+            // A crash can leave a journal even when the new season is disabled.
+            reconcile(chunk, emptySet())
+        }
+    }
+
+    fun onPlayerChunkLoad(event: PlayerChunkLoadEvent) {
+        if (waitingForViewer.isEmpty()) return
+        val chunk = event.chunk
+        if (world !== chunk.world) return
+        val column = chunk.x to chunk.z
+        if (column in waitingForViewer) pending[column] = chunk
     }
 
     fun unloading(chunk: Chunk, save: Boolean) {
         if (world !== chunk.world) return
         val column = chunk.x to chunk.z
-        pending.remove(column)
+        val queued = pending.remove(column) != null
+        if (!queued && column in waitingForViewer) return
         if (save && chunk.isLoaded && chunk.persistentDataContainer.has(KEY)) reconcile(chunk, emptySet())
-        layout[column]?.let { owned.removeAll(it) }
+        val cells = layout[column] ?: return
+        if (!queued) waitingForViewer += column
+        owned.removeAll(cells)
     }
 
     fun clear() {
         val target = world ?: return
         world = null
         pending.clear()
+        waitingForViewer.clear()
         starting = false
         for (chunk in target.loadedChunks) {
             if (chunk.persistentDataContainer.has(KEY)) reconcile(chunk, emptySet())
@@ -87,6 +105,7 @@ internal class OriginWinterSnow(
             if (cells.size > budget) break
             pending.remove(column)
             if (!chunk.isLoaded) continue
+            waitingForViewer.remove(column)
             if (starting) requested += cells.size
             reconcile(chunk, cells)
             budget -= cells.size

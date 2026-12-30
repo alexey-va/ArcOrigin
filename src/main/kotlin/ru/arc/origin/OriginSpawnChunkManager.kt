@@ -53,26 +53,22 @@ internal class OriginSpawnChunkManager(
     private var worldName: String = ""
     private var maxInFlight = 8
     private var stopped = false
+    private var pumping = false
 
     fun apply(config: OriginSpawnConfig) {
         stopped = false
         worldName = config.worldName
         maxInFlight = config.chunkRegion.maxInFlight
-        desired = if (config.enabled) OriginChunkPlanner.plan(config.chunkRegion).toSet() else emptySet()
+        val plan = if (config.enabled) OriginChunkPlanner.plan(config.chunkRegion) else emptyList()
+        desired = plan.toSet()
         val desiredWorldId = world()?.uid
 
         queue.clear()
-        if (desired.isNotEmpty()) {
-            OriginChunkPlanner.plan(config.chunkRegion)
-                .filter { key ->
-                    key in desired &&
-                        leases.keys.none { it.worldId == desiredWorldId && it.chunk == key } &&
-                        key !in inFlight
-                }
-                .forEach(queue::addLast)
+        for (key in plan) {
+            if (key in inFlight) continue
+            if (desiredWorldId == null || OriginChunkLeaseKey(desiredWorldId, key) !in leases) queue.addLast(key)
         }
         pump()
-        releaseObsoleteWhenSettled()
 
         if (config.enabled) {
             info(
@@ -96,19 +92,33 @@ internal class OriginSpawnChunkManager(
     }
 
     private fun pump() {
-        if (stopped || desired.isEmpty()) return
-        val world = world()
-        if (world == null) {
-            warn("Origin spawn chunk region is enabled, but world '{}' is unavailable", worldName)
-            queue.clear()
-            return
+        // Paper completes already loaded chunks inline. Only the outer loop drains the queue
+        // and settles the plan, even when the entire region is resident during a reload.
+        if (stopped || pumping) return
+        pumping = true
+        try {
+            val world = world()
+            if (world == null && queue.isNotEmpty()) {
+                warn("Origin spawn chunk region is enabled, but world '{}' is unavailable", worldName)
+                queue.clear()
+            }
+            if (world != null) {
+                val id = world.uid
+                while (inFlight.size < maxInFlight && queue.isNotEmpty()) {
+                    val key = queue.removeFirst()
+                    if (key !in desired || OriginChunkLeaseKey(id, key) in leases || !inFlight.add(key)) continue
+                    load(world, key)
+                }
+            }
+        } finally {
+            pumping = false
         }
-        while (inFlight.size < maxInFlight && queue.isNotEmpty()) {
-            val key = queue.removeFirst()
-            val alreadyLeased = leases.keys.any { it.worldId == world.uid && it.chunk == key }
-            if (key !in desired || alreadyLeased || !inFlight.add(key)) continue
-            load(world, key)
-        }
+        if (stopped || queue.isNotEmpty() || inFlight.isNotEmpty()) return
+        releaseObsolete()
+        if (desired.isEmpty()) return
+        info("Origin spawn chunks resident: world={}, pinned={}", worldName, leases.size)
+        val missing = desired.size - leases.size
+        if (missing > 0) warn("Origin spawn chunk plan finished with {} missing ticket(s)", missing)
     }
 
     private fun load(world: World, key: OriginChunkKey) {
@@ -125,12 +135,6 @@ internal class OriginSpawnChunkManager(
                 queue.addLast(key)
             }
             pump()
-            releaseObsoleteWhenSettled()
-            if (!stopped && queue.isEmpty() && inFlight.isEmpty()) {
-                info("Origin spawn chunks resident: world={}, pinned={}", worldName, leases.size)
-                val missing = desired.size - leases.size
-                if (missing > 0) warn("Origin spawn chunk plan finished with {} missing ticket(s)", missing)
-            }
         }
     }
 
@@ -153,8 +157,7 @@ internal class OriginSpawnChunkManager(
         }
     }
 
-    private fun releaseObsoleteWhenSettled() {
-        if (queue.isNotEmpty() || inFlight.isNotEmpty()) return
+    private fun releaseObsolete() {
         val desiredWorldId = world()?.uid
         leases.keys
             .filter { it.worldId != desiredWorldId || it.chunk !in desired }

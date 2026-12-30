@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.papermc.paper.event.packet.PlayerChunkLoadEvent
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -188,12 +189,100 @@ class OriginWinterSnowTest : FreeSpec({
             blocks[7].type shouldBe Material.BRICKS
             chunk.persistentDataContainer.has(key) shouldBe false
             snow.loaded(chunk)
+            snow.onPlayerChunkLoad(PlayerChunkLoadEvent(chunk, paper.addPlayer("Visitor")))
             snow.tick()
             blocks[0].type shouldBe Material.SNOW
             snow.clear()
             blocks[0].type shouldBe Material.AIR
             blocks[1].type shouldBe Material.SNOW
             elsewhere.type shouldBe Material.SNOW
+        }
+    }
+
+    "background reloads stay clean until the first viewer and more viewers do not rescan the chunk" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld(GUILD_WORLD)
+            val chunk = world.getChunkAt(2, 0)
+            val elsewhere = paper.addSimpleWorld("other").getChunkAt(2, 0)
+            val first = PlayerChunkLoadEvent(chunk, paper.addPlayer("First"))
+            val second = PlayerChunkLoadEvent(chunk, paper.addPlayer("Second"))
+            val bank = east.copy(depth = 6)
+            val unsupported = east.copy(x = east.x + 1)
+            val block = bank.block(chunk)
+            val grass = block.getRelative(BlockFace.DOWN)
+            grass.setType(Material.GRASS_BLOCK, false)
+            unsupported.block(chunk).getRelative(BlockFace.DOWN).setType(Material.STONE, false)
+            // The unsupported cell would be checked again even if a duplicate pass adopted the existing drift.
+            var checks = 0
+            val snow = OriginWinterSnow { depth ->
+                testLayer(depth) { candidate -> checks++; candidate.x == bank.x }
+            }
+            snow.start(world, listOf(bank, unsupported))
+            snow.tick()
+            snow.ownedDepth(block) shouldBe 6
+            checks shouldBe 2
+            snow.unloading(chunk, true)
+            repeat(40) {
+                snow.loaded(chunk)
+                snow.tick()
+                block.type shouldBe Material.AIR
+                chunk.persistentDataContainer.has(key) shouldBe false
+                snow.unloading(chunk, true)
+            }
+            snow.loaded(chunk)
+            snow.onPlayerChunkLoad(PlayerChunkLoadEvent(elsewhere, first.player))
+            snow.tick()
+            checks shouldBe 2
+            (grass.blockData as Snowable).isSnowy shouldBe false
+            snow.onPlayerChunkLoad(first)
+            snow.unloading(chunk, true)
+            snow.loaded(chunk)
+            snow.tick()
+            checks shouldBe 2
+            snow.onPlayerChunkLoad(first)
+            snow.onPlayerChunkLoad(second)
+            block.type shouldBe Material.AIR
+            snow.tick()
+            snow.ownedDepth(block) shouldBe 6
+            snow.cancelled(block) shouldBe true
+            (grass.blockData as Snowable).isSnowy shouldBe true
+            repeat(3) {
+                snow.onPlayerChunkLoad(second)
+                snow.tick()
+            }
+            checks shouldBe 4
+            snow.clear()
+            block.type shouldBe Material.AIR
+            (grass.blockData as Snowable).isSnowy shouldBe false
+            chunk.persistentDataContainer.has(key) shouldBe false
+        }
+    }
+
+    "a saved journal still recovers without a viewer and a new season warms the chunk again" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld(GUILD_WORLD)
+            val chunk = world.getChunkAt(2, 0)
+            val block = east.block(chunk)
+            block.getRelative(BlockFace.DOWN).setType(Material.STONE, false)
+            val snow = OriginWinterSnow { testLayer(it) }
+            snow.start(world, listOf(east))
+            snow.tick()
+            snow.unloading(chunk, false)
+            snow.ownedDepth(block) shouldBe null
+            chunk.persistentDataContainer.has(key) shouldBe true
+            snow.loaded(chunk)
+            snow.tick()
+            snow.ownedDepth(block) shouldBe 1
+            snow.unloading(chunk, true)
+            block.type shouldBe Material.AIR
+            chunk.persistentDataContainer.has(key) shouldBe false
+            snow.start(world, listOf(east))
+            snow.tick()
+            snow.ownedDepth(block) shouldBe 1
+            snow.start(world, emptyList())
+            snow.tick()
+            block.type shouldBe Material.AIR
+            chunk.persistentDataContainer.has(key) shouldBe false
         }
     }
 
