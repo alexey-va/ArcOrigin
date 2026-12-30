@@ -7,7 +7,6 @@ import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
-import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
 import org.joml.Matrix4f
@@ -194,18 +193,7 @@ internal class OriginJobScene(
         label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(OriginCharmsBench.INK_SCALE), Quaternionf())
     }
 
-    private var mounted = false
-
-    /** Reuse the same display IDs. A native passenger follows walking, jumping and sneaking on the client. */
-    fun carryOnHead(player: Player, origin: JobPoint) {
-        check(blockBounds == null && !mounted && parts.isNotEmpty() && parts.all { it.block })
-        render(parts, player, origin)
-    }
-
-    fun show(frame: List<JobPart>) = render(frame, null, null)
-
-    private fun render(frame: List<JobPart>, carrier: Player?, originAt: JobPoint?) {
-        val remount = mounted || carrier != null
+    fun show(frame: List<JobPart>) {
         for (old in parts) {
             val next = frame.firstOrNull { it.key == old.key }
             if (next == null || next.block != old.block) displays.remove(old.key)?.remove()
@@ -213,7 +201,7 @@ internal class OriginJobScene(
         }
         for (part in frame) {
             val before = parts.firstOrNull { it.key == part.key }
-            if (!remount && before == part) continue
+            if (before == part) continue
             val bounds = if (part.block) blockBounds else null
             val display = displays[part.key] ?: run {
                 val at = (bounds?.base ?: part.at).inWorld(world)
@@ -226,15 +214,9 @@ internal class OriginJobScene(
                 }
                 created
             }
-            if (mounted) display.detach()
-            // Both transitions cross coordinate systems. Snap the handoff, then interpolate
-            // from the first changed world pose. Repeating the release frame must not re-arm it.
-            val duration = if (remount) 0 else frameTicks
-            if (before == null || remount || display.interpolationDuration != duration) {
-                display.interpolationDuration = duration
-                display.teleportDuration = duration
-            }
             if (before == null || before.block != part.block || before.worldLight != part.worldLight) {
+                display.interpolationDuration = frameTicks
+                display.teleportDuration = frameTicks
                 display.brightness = part.brightness
             }
             if (before != null && part.block == before.block) {
@@ -255,7 +237,7 @@ internal class OriginJobScene(
                 display.glowColorOverride = outline(part)
             }
             // With a shared anchor, even pure movement must update the local transform.
-            if (!remount && before != null && (bounds == null || before.at == part.at) &&
+            if (before != null && (bounds == null || before.at == part.at) &&
                 part.width == before.width && part.height == before.height &&
                 part.depth == before.depth && part.itemDepth == before.itemDepth &&
                 part.pitch == before.pitch && part.yaw == before.yaw &&
@@ -270,7 +252,7 @@ internal class OriginJobScene(
             val origin = Vector3f()
             if (part.block) {
                 rotation.transform(origin.set(scale).mul(-.5f))
-                val anchor = originAt ?: bounds?.base
+                val anchor = bounds?.base
                 if (anchor != null) {
                     val offset = part.at - anchor
                     origin.add(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
@@ -282,16 +264,13 @@ internal class OriginJobScene(
                 display.billboard = if (part.fixed || part.ground) Display.Billboard.FIXED else Display.Billboard.CENTER
             }
             display.transformation = Transformation(origin, rotation, scale, Quaternionf())
-            if (carrier != null) display.attachTo(carrier)
         }
-        mounted = carrier != null
         parts = frame
     }
 
     override fun close() {
         displays.values.forEach(PacketDisplay::remove)
         displays.clear()
-        mounted = false
         focused = null
         parts = emptyList()
     }

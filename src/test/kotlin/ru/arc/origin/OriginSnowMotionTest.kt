@@ -6,14 +6,37 @@ import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
+import kotlin.math.hypot
 
 class OriginSnowMotionTest {
     private val base = JobPoint(2.5, 70.0, 3.5)
+
+    @Test
+    fun `a U-turn walks a large ball around the camera and never creates movement at rest`() {
+        for (size in listOf(.70, 1.0, 4.0, 8.0)) {
+            val radius = size / 2
+            var feet = base
+            var ball = feet.offset(dx = -radius - .14, dz = 1.60 + .22 * radius)
+            assertEquals(null, snowFollow(ball, size, feet, feet, 180f))
+            assertEquals(null, snowFollow(ball, size, feet, feet.offset(dx = 8.0), 180f))
+            assertEquals(null, snowFollow(ball, size, feet, feet.offset(dy = .4), 180f))
+            repeat(180) {
+                val next = feet.offset(dz = -.20)
+                val motion = checkNotNull(snowFollow(ball, size, feet, next, 180f))
+                assertTrue(motion.z < .0 && hypot(motion.x, motion.z) <= .500001)
+                ball = ball.offset(motion.x, .0, motion.z)
+                feet = next
+                assertTrue(hypot(ball.x - feet.x, ball.z - feet.z) >= radius + .37)
+            }
+            assertTrue(ball.z < feet.z && ball.x > feet.x)
+        }
+    }
 
     private class Layer {
         val renderer = mockk<PaperPacketDisplays>()
@@ -44,18 +67,19 @@ class OriginSnowMotionTest {
     }
 
     @Test
-    fun `the same loose displays roll and ride until a successful placement changes owners once`() {
+    fun `a planted ball returns to the fast queue and keeps its size and its display ids on each walk`() {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val world = paper.addSimpleWorld("snow")
                 val player = paper.server.addPlayer()
                 val fast = Layer()
                 val props = Layer()
-                var placements = 0
+                val changes = mutableListOf<Boolean>()
                 val active = OriginJobScene(fast.renderer, world, 2)
-                val ball = SnowBuild(player.uniqueId, base, active, 0) {
-                    placements++
-                    OriginJobScene(props.renderer, world, 1)
+                val ball = SnowBuild(player.uniqueId, base, active, 0) { fixed ->
+                    changes += fixed
+                    if (fixed) OriginJobScene(props.renderer, world, 1)
+                    else OriginJobScene(fast.renderer, world, 2)
                 }
                 ball.draw()
                 val shell = fast.blocks.toList()
@@ -65,44 +89,42 @@ class OriginSnowMotionTest {
                 fast.assertDuration(2)
                 assertEquals(shell, fast.blocks)
                 shell.forEach { verify(exactly = 1) { it.teleport(any()) } }
-
-                fun lift() {
-                    ball.scene.carryOnHead(player, ball.base.offset(dy = -.18))
-                    ball.phase = SnowPhase.CARRIED
-                }
-                lift()
-                ball.draw() // A rejected placement leaves the ball on the player.
-                assertEquals(0, placements)
+                ball.phase = SnowPhase.RESTING
+                ball.draw()
                 assertSame(active, ball.scene)
-                fast.assertDuration(0)
-                for (display in shell) {
-                    verify(exactly = 1) { display.attachTo(player) }
-                    verify(exactly = 0) { display.detach(); display.remove() }
-                }
-
-                ball.phase = SnowPhase.ROLLING
-                ball.base = base.offset(dz = 3.0)
-                ball.spin = .0
-                ball.draw()
-                ball.draw() // No movement yet, even if the owner redraws the same frame.
-                fast.assertDuration(0)
-                shell.forEach { verify(exactly = 1) { it.detach() } }
-                ball.advance(SnowStep(ball.base.offset(dz = .2), null, .2, .38, .0), ball.stack)
-                ball.draw()
-                fast.assertDuration(2)
-                assertEquals(shell, fast.blocks)
-                assertEquals(0, placements)
-                lift()
+                assertEquals(emptyList<Boolean>(), changes)
                 ball.phase = SnowPhase.PLACED
                 ball.draw()
+                ball.draw()
+                assertEquals(listOf(true), changes)
                 shell.forEach { verify(exactly = 1) { it.remove() } }
-                val foundation = props.blocks.toList()
+                val first = props.blocks.toList()
+                assertEquals(10, first.size)
+                props.assertDuration(1)
+
+                ball.phase = SnowPhase.ROLLING
+                ball.draw()
+                assertEquals(1.05, ball.diameter)
+                assertEquals(listOf(true, false), changes)
+                first.forEach { verify(exactly = 1) { it.remove() } }
+                val resumed = fast.blocks.drop(11)
+                assertEquals(11, resumed.size)
+                ball.advance(SnowStep(ball.base.offset(dz = .2), null, .2, .38, .0), SnowStack(listOf(1.062)))
+                ball.draw()
+                assertEquals(resumed, fast.blocks.drop(11))
+                fast.assertDuration(2)
+                fast.blocks.forEach { verify(exactly = 0) { it.attachTo(player) } }
+
+                ball.phase = SnowPhase.PLACED
+                ball.draw()
+                resumed.forEach { verify(exactly = 1) { it.remove() } }
+                val foundation = props.blocks.drop(10)
                 assertEquals(10, foundation.size)
                 props.assertDuration(1)
-                ball.stack = SnowStack(ball.stack.sizes + .90)
+                ball.stack = SnowStack(ball.stack.sizes + 1.10)
                 ball.draw()
-                assertEquals(1, placements)
-                assertEquals(20, props.blocks.size)
+                assertEquals(listOf(true, false, true), changes)
+                assertEquals(30, props.blocks.size)
                 assertEquals(OriginSnowFigure.body(ball.base, ball.stack, ball.yaw, emptySet()), ball.scene.parts)
                 foundation.forEach { verify(exactly = 0) { it.remove() } }
                 ball.scene.close()
@@ -122,15 +144,13 @@ class OriginSnowMotionTest {
                 val player = paper.server.addPlayer()
                 val ball = SnowBuild(player.uniqueId, base, active, 0) { OriginJobScene(props.renderer, world, 1) }
                 ball.draw()
-                ball.scene.carryOnHead(player, base.offset(dy = -.18))
-                ball.phase = SnowPhase.CARRIED
                 ball.base = base.offset(dx = 2.0)
                 ball.phase = SnowPhase.PLACED
                 assertThrows(IllegalStateException::class.java) { ball.draw() }
                 assertSame(active, ball.scene)
                 assertEquals(OriginSnowFigure.body(ball.base, ball.stack, ball.yaw, emptySet()), ball.scene.parts)
                 fast.blocks.dropLast(1).forEach {
-                    verify(exactly = 1) { it.detach() }
+                    verify(exactly = 0) { it.attachTo(player) }
                     verify(exactly = 0) { it.remove() }
                 }
                 verify(exactly = 1) { fast.blocks.last().remove() }

@@ -44,9 +44,37 @@ internal class OriginSnowGround(private val world: World) {
         return terrain(player, at, at, diameter, diameter, rolling = true)?.placement()
     }
 
+    /** A tier removed from a stack needs a real rolling surface near the player's feet. */
+    fun nearby(player: Player, at: JobPoint, diameter: Double): JobPoint? =
+        terrain(player, at, at, diameter, OriginSnowFigure.rollingHeight(diameter), rolling = true)?.landing()
+
     /** Upper balls need clearance without an independent block supporting each one. */
     fun clear(player: Player, base: JobPoint, diameter: Double, height: Double): Boolean =
         terrain(player, base, base, diameter, height, rolling = false)?.clear() == true
+
+    /** The ten interlocking parts of each ball share most of their cells.
+     * Visit each column once, never ask for a collision shape above WORLD_SURFACE. */
+    fun clearParts(player: Player, parts: List<JobPart>): Boolean {
+        val boxes = parts.map { it.snowBounds() }
+        val bounds = boxes.first().clone()
+        boxes.forEach(bounds::union)
+        if (!space.known(world, bounds, player)) return boxes.all { space.clearBounds(world, it, player) }
+        val minY = floor(bounds.minY + EPSILON).toInt()
+        val maxY = ceil(bounds.maxY - EPSILON).toInt() - 1
+        for (x in floor(bounds.minX + EPSILON).toInt() until ceil(bounds.maxX - EPSILON).toInt())
+            for (z in floor(bounds.minZ + EPSILON).toInt() until ceil(bounds.maxZ - EPSILON).toInt()) {
+                val top = minOf(maxY, world.getHighestBlockYAt(x, z, HeightMap.WORLD_SURFACE))
+                for (y in minY..top) {
+                    val block = world.getBlockAt(x, y, z)
+                    if (block.type.isAir) continue
+                    for (local in block.collisionShape.boundingBoxes) {
+                        val box = local.clone().shift(x.toDouble(), y.toDouble(), z.toDouble())
+                        if (boxes.any { it.overlaps(box) }) return false
+                    }
+                }
+            }
+        return true
+    }
 
     private fun terrain(player: Player, from: JobPoint, to: JobPoint, diameter: Double, height: Double,
         rolling: Boolean, checkLip: Boolean = false): SnowGroundProbe? {

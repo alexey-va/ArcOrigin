@@ -46,12 +46,12 @@ internal class OriginSnowGame(
     private var tick = 0L
 
     fun bind(plugin: Plugin) {
-        // Native attacks arrive through onAttack. Only right clicks can lift or place a ball.
+        // Native attacks arrive through onAttack. Right click places or reconnects the ball.
         controls = OriginJobControls(plugin, displays, SpatialInputProfile.ENTITY_RIGHT) { click(it, null, true) }
         plugin.server.pluginManager.registerEvents(this, plugin)
     }
 
-    fun input(id: UUID) = id in hands || id in recent || sculptures.carried(id) != null
+    fun input(id: UUID) = id in hands || id in recent || sculptures.attached(id) != null
 
     private fun free(player: Player) = player.canPlaySnow(world) && !player.isInsideVehicle &&
         !OriginPilloryModule.usingStage(player.uniqueId) && !originBusyElsewhere(player.uniqueId)
@@ -107,7 +107,7 @@ internal class OriginSnowGame(
     }
 
     /** Fallback for Creative instant breaks. A break following a pickup must not also throw it. */
-    fun protect(player: Player, block: Block) = sculptures.carried(player.uniqueId) != null || gather(player, block)
+    fun protect(player: Player, block: Block) = sculptures.attached(player.uniqueId) != null || gather(player, block)
 
     // The private Interaction around the eye often eats the block event, especially on thin layers.
     private fun aimedDrift(player: Player): Block? {
@@ -183,13 +183,16 @@ internal class OriginSnowGame(
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onSlot(event: PlayerItemHeldEvent) {
-        if (event.newSlot != event.previousSlot) drop(event.player.uniqueId)
+        if (event.newSlot == event.previousSlot) return
+        val id = event.player.uniqueId
+        drop(id)
+        if (sculptures.letGo(id)) recent.remove(id)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onDrop(event: PlayerDropItemEvent) {
         val id = event.player.uniqueId
-        if (id !in hands) return
+        if (id !in hands && !sculptures.letGo(id)) return
         event.isCancelled = true
         drop(id)
         recent[id] = tick + 3

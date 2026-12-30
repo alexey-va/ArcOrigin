@@ -103,27 +103,30 @@ together in the forge section of `modules/origin-scenes.yml`.
 ### Snowballs and snowmen
 
 In `rc_origin_spawn`, click a managed drift with either mouse button to pick
-up snow. Aim elsewhere to throw, or scoop again. The fourth scoop puts a
-ball on the ground. Walk into it or click it with either button to push it,
-even over a ledge. A tap rolls it one block on open ground. Each block
-rolled adds 0.06 to its diameter, from 0.70 to 8.00 blocks. In the air it
-keeps moving and falls under gravity without growing. A ball can roll off
-the corner of a slab or settle against the next drift. If another ball
-blocks its path it can still drop straight down. If there is no safe landing,
-it returns to its last foothold with the progress from before the push.
-Walk into it from another side to keep rolling. An angled push slides it
-along a wall. It can keep rolling at its current size in a tight passage
-and picks up snow again once there is room.
+up snow. Aim elsewhere to throw, or scoop again. On the fourth scoop a
+ball starts rolling with you. Walk forward, sidestep or back up. You can
+also give it a one-block nudge with a left click. Each block rolled along
+the ground adds 0.06 to its diameter, from 0.70 to 8.00 blocks. Standing
+still or turning the camera gives no growth. A ledge lets the ball fall
+and keep its momentum. An unsafe landing restores its last foothold and
+size. Glancing steps slide along walls, and a tight passage can temporarily
+stop growth without stopping the ball.
 
-After five blocks a private pickup prompt appears. Left-click to keep
-rolling or right-click to lift the ball above your head. Right-click again
-on open ground to start a base or aim at one of your own unfinished stacks
-to add the ball. A miss or blocked placement leaves it in your hands.
-Sneak and left-click open ground to put it back into play at its current
-size. Roll, pick up and place all three balls separately. The third is the
-head and unlocks the decorations. Every ball keeps its own diameter, so
-the head can be larger than the base. A very small upper tier sits slightly
-towards the builder so it remains visible from the street.
+A short title confirms attachment. Only the owner sees the placement
+outline. A mint ring marks the resulting position on the ground or the
+next tier. A red cross means the target cannot accept the ball. Right-click
+once to place. A miss or obstruction keeps it rolling with you. Right-click
+the placed ball to resume at its current size. Switching slots releases a
+loose ball in place and frees normal interaction. Only one ball follows
+you at a time.
+
+Even a small ball can be parked on the ground. Both balls need a diameter
+of at least 1.00 block to stack. Aim at your own base and right-click to
+add the next tier. Before attaching decorations, right-click bare snow away
+from the markers to roll the top ball again. The third tier unlocks the
+decorations. Every ball keeps its own diameter, so the head can be larger
+than the base. A very small upper tier sits slightly towards the builder
+so it remains visible from the street.
 
 Bring one carrot, two stone blocks and two sticks. Hold the material and
 click a highlighted spot for each piece. Anyone can help. Add red wool on
@@ -134,9 +137,10 @@ arms. A snowball hit grows a finished figure in proportion, adding 0.045 to
 the widest ball up to 9.50 blocks if the larger figure fits.
 
 `OriginSnowGame` routes gestures and flights. `OriginSnowSculptures` owns the
-public models and private targets, `OriginSnowGround` checks the street and
+public models and private targets. `OriginSnowSites` checks the placement
+under the crosshair, `OriginSnowGround` checks the street and
 `OriginSnowFigure` scales the attached parts. Snow is never mined. Leaving
-clears all loose and carried balls. Idle rolling balls expire after two minutes, bare stacks after
+clears all loose balls. Idle balls expire after two minutes, bare stacks after
 five minutes and decorated figures after 30 minutes without a new piece or
 growth. A reload or restart clears the scenes. There can be three anchored
 builds per player and 24 across Spawn. Each player can roll up to three

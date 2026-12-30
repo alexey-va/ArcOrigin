@@ -8,6 +8,7 @@ import org.bukkit.util.Vector
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -29,22 +30,44 @@ internal val SnowPiece.material get() = when (this) {
     SnowPiece.HAT, SnowPiece.SCARF -> Material.RED_WOOL
 }
 
-/** The owner pushes the loose ball by walking into it. Turning in place, strafing and teleporting add no snow. */
-internal fun snowPush(base: JobPoint, diameter: Double, before: JobPoint, feet: JobPoint): JobPoint? {
-    if (abs(base.y - feet.y) > 1.05 || !before.near(feet, 1.25)) return null
-    val x = base.x - before.x
-    val z = base.z - before.z
-    val distance = hypot(x, z)
-    if (distance < .02) return null
-    val inward = ((feet.x - before.x) * x + (feet.z - before.z) * z) / distance
-    val push = minOf(inward, diameter * .5 + .52 - distance + inward)
-    if (push < .001) return null
-    return JobPoint(x, .0, z) * (minOf(push, .50) / distance)
+/** Copy the actual stride, including strafing and reversing. Steer alongside the
+ * crosshair only while walking. Turning the camera alone must never roll a ball. */
+internal fun snowFollow(base: JobPoint, diameter: Double, before: JobPoint, feet: JobPoint, yaw: Float): JobPoint? {
+    val stride = (feet - before).copy(y = .0)
+    val distance = hypot(stride.x, stride.z)
+    if (distance < .001 || !before.near(feet, 1.25) || !yaw.isFinite()) return null
+    val offset = (base - before).copy(y = .0)
+    val radius = diameter * .5
+    // At a lip, keep a straight step straight. Steering here could miss the very edge being crossed.
+    if (diameter <= 1.2 && offset.dot(offset) <= (radius + .52) * (radius + .52) &&
+        offset.dot(stride) > .0 && abs(offset.x * stride.z - offset.z * stride.x) < distance * .01)
+        return stride * minOf(1.0, .50 / distance)
+    val angle = Math.toRadians(yaw.toDouble())
+    val forward = 1.60 + .22 * radius
+    val side = radius + .14
+    val desired = JobPoint(-sin(angle) * forward - cos(angle) * side, .0, cos(angle) * forward - sin(angle) * side)
+    // Ease around the player on a turn. A straight chord on a U-turn would carry
+    // the centre of a large ball through the camera. Keep the whole step under .50.
+    if (distance >= .50) return stride * (.50 / distance)
+    val budget = minOf(.68 * distance, .50 - distance)
+    val reach = hypot(offset.x, offset.z)
+    val target = hypot(forward, side)
+    val next = if (reach < .01) desired * (budget / target) else {
+        val difference = atan2(offset.x * desired.z - offset.z * desired.x, offset.dot(desired))
+        val turn = difference.coerceIn(-budget / reach, budget / reach)
+        val radiusStep = (target - reach).coerceIn(-budget, budget)
+        val scale = (reach + radiusStep) / reach
+        JobPoint(cos(turn) * offset.x - sin(turn) * offset.z, .0,
+            sin(turn) * offset.x + cos(turn) * offset.z) * scale
+    }
+    val correction = next - offset
+    val ratio = budget / maxOf(budget, hypot(correction.x, correction.z))
+    return stride.offset(dx = correction.x * ratio, dz = correction.z * ratio)
 }
 
 internal data class SnowTakeoff(val base: JobPoint, val stack: SnowStack, val yaw: Double, val spin: Double)
 
-internal enum class SnowPhase { ROLLING, CARRIED, PLACED }
+internal enum class SnowPhase { ROLLING, RESTING, PLACED }
 
 /** One click rolls one block on open ground. Every tick still goes through the normal terrain probe. */
 internal class SnowNudge(private val direction: JobPoint) {
@@ -55,8 +78,9 @@ internal class SnowNudge(private val direction: JobPoint) {
 /** A loose ball, an anchored base and a dressed stack all preserve the actual rolled diameters. */
 internal class SnowBuild(
     val owner: UUID, var base: JobPoint, scene: OriginJobScene, now: Long,
-    private var placedScene: (() -> OriginJobScene)? = null,
+    private val sceneFor: ((placed: Boolean) -> OriginJobScene)? = null,
 ) {
+    private var static = false
     var scene = scene
         private set
     var stack = SnowStack(listOf(SNOW_START))
@@ -68,28 +92,27 @@ internal class SnowBuild(
         private set
     var takeoff: SnowTakeoff? = null
         private set
-    var blockedUntil = 0L
     var repairScene = false
     var expires = now + SNOW_BALL_LIFE
     var phase = SnowPhase.ROLLING
-    val rolling get() = phase == SnowPhase.ROLLING
+    val attached get() = phase == SnowPhase.ROLLING
+    val rolling get() = !placed
     val placed get() = phase == SnowPhase.PLACED
-    val carried get() = phase == SnowPhase.CARRIED
     var nudge: SnowNudge? = null
-    val ready get() = rolling && fall == null && diameter >= SNOW_READY - 1e-8
+    val ready get() = fall == null && diameter >= SNOW_READY - 1e-8
     val pieces = mutableSetOf<SnowPiece>()
     val complete get() = placed && stack.sizes.size == 3 && OriginSnowFigure.complete(pieces)
     val canAddBall get() = placed && stack.sizes.size < 3
     val canDress get() = placed && stack.sizes.size == 3 && pieces.size < SnowPiece.entries.size
     val center get() = base.offset(dy = stack.height / 2)
+    fun withinTether(feet: JobPoint) = base.near(feet, diameter * .5 + 6.5)
     fun socket(piece: SnowPiece) = OriginSnowFigure.socket(base, stack, yaw, piece)
 
     fun draw() {
-        if (carried) return // The native passenger stays in place until the ground or stack accepts it.
         val frame = if (rolling) OriginSnowFigure.ball(base, diameter, yaw, spin)
             else OriginSnowFigure.body(base, stack, yaw, pieces)
-        // Keep the fast display IDs throughout rolling and carrying. Only a fixed base changes owners.
-        val replacement = if (placed) placedScene?.invoke() else null
+        // Change queues only when crossing between the street and a fixed base, in either direction.
+        val replacement = if (static != placed) sceneFor?.invoke(placed) else null
         if (replacement != null) {
             try {
                 replacement.show(frame)
@@ -97,7 +120,7 @@ internal class SnowBuild(
             } catch (failure: RuntimeException) {
                 replacement.close()
                 if (failure is CancellationException) throw failure
-                // Placement was accepted. Land the carried model now, then retry the static copy.
+                // Keep the accepted pose on the previous queue until a full replacement is ready.
                 try {
                     scene.show(frame)
                 } catch (fallback: RuntimeException) {
@@ -108,7 +131,7 @@ internal class SnowBuild(
                 throw failure
             }
             scene = replacement
-            placedScene = null
+            static = placed
             repairScene = false
             return
         }
@@ -127,7 +150,6 @@ internal class SnowBuild(
         stack = next
         spin += step.spin
         step.yaw?.let { yaw = it }
-        blockedUntil = 0
     }
 
     // Rejected flights cost no progress and cannot farm the same last fraction of a push.
