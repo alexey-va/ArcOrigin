@@ -24,6 +24,7 @@ import org.bukkit.plugin.Plugin
 import org.bukkit.util.BoundingBox
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.scene.PaperSpatialSpace
+import ru.arc.paper.scene.SpatialInputProfile
 import java.util.UUID
 
 /** A snowball is a temporary prop. Neither the drift nor the player's inventory is modified. */
@@ -45,11 +46,12 @@ internal class OriginSnowGame(
     private var tick = 0L
 
     fun bind(plugin: Plugin) {
-        controls = OriginJobControls(plugin, displays) { click(it, null) }
+        // Native attacks arrive through onAttack. Only right clicks can lift or place a ball.
+        controls = OriginJobControls(plugin, displays, SpatialInputProfile.ENTITY_RIGHT) { click(it, null, true) }
         plugin.server.pluginManager.registerEvents(this, plugin)
     }
 
-    fun input(id: UUID) = id in hands || id in recent
+    fun input(id: UUID) = id in hands || id in recent || sculptures.carried(id) != null
 
     private fun free(player: Player) = player.canPlaySnow(world) && !player.isInsideVehicle &&
         !OriginPilloryModule.usingStage(player.uniqueId) && !originBusyElsewhere(player.uniqueId)
@@ -96,7 +98,7 @@ internal class OriginSnowGame(
     }
 
     /** Fallback for Creative instant breaks. A break following a pickup must not also throw it. */
-    fun protect(player: Player, block: Block) = gather(player, block)
+    fun protect(player: Player, block: Block) = sculptures.carried(player.uniqueId) != null || gather(player, block)
 
     // The private Interaction around the eye often eats the block event, especially on thin layers.
     private fun aimedDrift(player: Player): Block? {
@@ -110,12 +112,12 @@ internal class OriginSnowGame(
         return block.takeIf { flights.target(player, eye, ray, hit.hitPosition.distance(eye.toVector())) == null }
     }
 
-    private fun click(player: Player, block: Block?): Boolean {
+    private fun click(player: Player, block: Block?, rightClick: Boolean): Boolean {
         val id = player.uniqueId
         if (id in recent) return true
         val held = hands[id]
         if (held == null) {
-            if (sculptures.active && free(player) && sculptures.click(player)) {
+            if (sculptures.active && free(player) && sculptures.click(player, rightClick)) {
                 recent[id] = tick + 4
                 return true
             }
@@ -141,20 +143,20 @@ internal class OriginSnowGame(
             if (input(event.player.uniqueId)) event.isCancelled = true
             return
         }
-        if (click(event.player, event.clickedBlock)) event.isCancelled = true
+        if (click(event.player, event.clickedBlock, event.action.isRightClick)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
         if ((input(event.player.uniqueId) || controls?.owns(event.player, event.attacked) == true) &&
-            click(event.player, null)) event.isCancelled = true
+            click(event.player, null, false)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
         if (input(event.player.uniqueId) || controls?.owns(event.player, event.rightClicked) == true) {
             event.isCancelled = true
-            if (event.hand == EquipmentSlot.HAND) click(event.player, null)
+            if (event.hand == EquipmentSlot.HAND) click(event.player, null, true)
         }
     }
 
@@ -163,7 +165,7 @@ internal class OriginSnowGame(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (event.hand == EquipmentSlot.HAND && click(event.player, null)) event.isCancelled = true
+        if (event.hand == EquipmentSlot.HAND && click(event.player, null, false)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

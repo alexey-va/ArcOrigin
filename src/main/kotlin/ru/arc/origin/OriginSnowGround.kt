@@ -1,5 +1,6 @@
 package ru.arc.origin
 
+import org.bukkit.HeightMap
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.data.Waterlogged
@@ -27,7 +28,7 @@ internal class OriginSnowGround(private val world: World) {
     fun step(player: Player, from: JobPoint, push: JobPoint?, diameter: Double, fall: SnowFall?): SnowStep? {
         val motion = fall?.velocity ?: push ?: return null
         val distance = hypot(motion.x, motion.z)
-        if (diameter !in .65..1.9 || distance !in .0..(.5 + EPSILON) ||
+        if (diameter !in .65..SNOW_ROLLED || distance !in .0..(.5 + EPSILON) ||
             (fall == null && distance < EPSILON) || (fall != null && motion.y !in -MAX_DROP..0.0)) return null
         val to = from.offset(dx = motion.x, dz = motion.z)
         return terrain(player, from, to, diameter, OriginSnowFigure.rollingHeight(diameter),
@@ -37,20 +38,36 @@ internal class OriginSnowGround(private val world: World) {
     fun fits(player: Player, base: JobPoint, diameter: Double, height: Double): Boolean =
         terrain(player, base, base, diameter, height, rolling = false)?.landing() != null
 
+    /** The aim is the top face under the centre. Putting the ball down resets its rotation. */
+    fun placement(player: Player, at: JobPoint, diameter: Double): JobPoint? {
+        if (diameter !in .65..SNOW_ROLLED) return null
+        return terrain(player, at, at, diameter, diameter, rolling = true)?.placement()
+    }
+
     /** Upper balls need clearance without an independent block supporting each one. */
     fun clear(player: Player, base: JobPoint, diameter: Double, height: Double): Boolean =
         terrain(player, base, base, diameter, height, rolling = false)?.clear() == true
 
     private fun terrain(player: Player, from: JobPoint, to: JobPoint, diameter: Double, height: Double,
         rolling: Boolean, checkLip: Boolean = false): SnowGroundProbe? {
-        if (diameter !in .01..1.9 || height !in .01..8.0 ||
+        if (diameter !in .01..SNOW_MAXIMUM || height !in .01..SNOW_MAXIMUM ||
             !from.x.isFinite() || !from.y.isFinite() || !from.z.isFinite()) return null
         val probe = SnowGroundProbe(from, to, diameter, height, rolling, checkLip)
-        val area = probe.blocks
-        if (!space.known(world, area, player)) return null
+        if (!read(player, probe, probe.blocks)) return null
+        // A wide ball on level ground needs only its actual step, never a speculative launch corridor.
+        if (checkLip && !probe.onPath() && probe.lipBlocks != probe.blocks &&
+            !read(player, probe, probe.lipBlocks, skip = probe.blocks)) return null
+        return probe
+    }
+
+    private fun read(player: Player, probe: SnowGroundProbe, area: BoundingBox, skip: BoundingBox? = null): Boolean {
+        if (!space.known(world, area, player)) return false
         for (x in area.minX.toInt() until area.maxX.toInt())
-            for (z in area.minZ.toInt() until area.maxZ.toInt())
-                for (y in area.minY.toInt() until area.maxY.toInt()) {
+            for (z in area.minZ.toInt() until area.maxZ.toInt()) {
+                if (skip != null && x >= skip.minX && x < skip.maxX && z >= skip.minZ && z < skip.maxZ) continue
+                // WORLD_SURFACE includes every non-air cell, even the first snow layer and fluids.
+                val top = minOf(area.maxY.toInt() - 1, world.getHighestBlockYAt(x, z, HeightMap.WORLD_SURFACE))
+                for (y in area.minY.toInt()..top) {
                     val block = world.getBlockAt(x, y, z)
                     val type = block.type
                     if (type.isAir) continue
@@ -65,7 +82,8 @@ internal class OriginSnowGround(private val world: World) {
                         }
                     }
                 }
-        return probe
+            }
+        return true
     }
 }
 
@@ -87,16 +105,29 @@ internal class SnowGroundProbe(
         minOf(from.x, ahead.x) - radius, from.y - MAX_DROP - EPSILON, minOf(from.z, ahead.z) - radius,
         maxOf(from.x, ahead.x) + radius, highestStep + height, maxOf(from.z, ahead.z) + radius,
     )
-    val blocks = BoundingBox(
+    val lipBlocks = BoundingBox(
         floor(sweep.minX), floor(sweep.minY) - 1, floor(sweep.minZ),
         ceil(sweep.maxX), ceil(sweep.maxY), ceil(sweep.maxZ),
     )
+    val blocks = if (ahead == to) lipBlocks else BoundingBox(
+        floor(minOf(from.x, to.x) - radius), lipBlocks.minY, floor(minOf(from.z, to.z) - radius),
+        ceil(maxOf(from.x, to.x) + radius), lipBlocks.maxY, ceil(maxOf(from.z, to.z) + radius),
+    )
     private val surfaces = mutableListOf<BoundingBox>()
     private val obstacles = mutableListOf<BoundingBox>()
+    private var driftTop = from.y
 
     fun snow(x: Int, y: Int, z: Int, layers: Int) {
         // The visible drift includes the first layer, which has no native collision.
-        solid(BoundingBox(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + layers / 8.0, z + 1.0))
+        val box = BoundingBox(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + layers / 8.0, z + 1.0)
+        // A drift outside the round footprint must not lift a stationary ball by a corner of its box.
+        if (from == to) {
+            val dx = to.x - to.x.coerceIn(box.minX, box.maxX)
+            val dz = to.z - to.z.coerceIn(box.minZ, box.maxZ)
+            if (dx * dx + dz * dz >= radius * radius) return
+        }
+        if (box.touches(to) && box.maxY <= highestStep + EPSILON) driftTop = maxOf(driftTop, box.maxY)
+        solid(box)
     }
 
     fun obstacle(box: BoundingBox) {
@@ -122,8 +153,23 @@ internal class SnowGroundProbe(
         if (it.maxY <= limit + EPSILON && it.under(at)) it.maxY else Double.NEGATIVE_INFINITY
     } ?: Double.NEGATIVE_INFINITY
 
-    fun clear(): Boolean = surfaces.none { it.maxY > from.y + EPSILON } &&
-        obstacles.none { it.maxY > from.y + EPSILON }
+    fun clear(): Boolean = clear(from.y)
+
+    private fun clear(bottom: Double) =
+        surfaces.none { it.maxY > bottom + EPSILON && it.minY < bottom + height - EPSILON } &&
+            obstacles.none { it.maxY > bottom + EPSILON && it.minY < bottom + height - EPSILON }
+
+    fun placement(): JobPoint? {
+        val center = support(from, highestStep)
+        if (abs(center - from.y) > EPSILON || !clear(driftTop)) return null
+        if (obstacles.any { it.maxY > center - STEP && it.minY < driftTop + height }) return null
+        return from.copy(y = driftTop)
+    }
+
+    fun onPath(): Boolean {
+        val center = support(to, highestStep)
+        return center >= from.y - STEP - EPSILON && center >= minOf(from.y, support(from, from.y)) - .25 - EPSILON
+    }
 
     fun landing(): JobPoint? {
         val center = support(to, highestStep)
@@ -131,6 +177,10 @@ internal class SnowGroundProbe(
         var floorY = center
         var ceiling = Double.POSITIVE_INFINITY
         for (box in surfaces) {
+            // After a large ball rolls down a full block its upper tread can still overlap the
+            // enclosing square. Moving away is safe once the curved underside has cleared it.
+            if (rolling && box.maxY > highestStep + EPSILON && box.maxY <= from.y + radius + EPSILON &&
+                box.contact(from) <= from.y + EPSILON && !box.approaching(to)) continue
             if (box.maxY > highestStep + EPSILON && box.crosses(to)) ceiling = minOf(ceiling, box.minY)
             else if (box.touches(to)) {
                 // A rounded ball that just landed against the rear edge must not climb back up it.
@@ -156,12 +206,9 @@ internal class SnowGroundProbe(
         val yaw = if (distance > EPSILON) atan2(dx, dz) else null
         // A supported change of snow depth stays a walking step. At a ledge the rear must keep moving
         // even after a tiny last push, until the whole curved underside has cleared the lip.
-        if (fall == null) {
-            val center = support(to, highestStep)
-            if (center >= from.y - STEP - EPSILON && center >= minOf(from.y, support(from, from.y)) - .25 - EPSILON) {
-                val base = landing() ?: return null
-                return SnowStep(base, null, distance, 2 * distance / diameter, yaw)
-            }
+        if (fall == null && onPath()) {
+            val base = landing() ?: return null
+            return SnowStep(base, null, distance, 2 * distance / diameter, yaw)
         }
         val speed = minOf(MAX_DROP, .08 - (fall?.velocity?.y ?: .0))
         val departure = if (fall == null) departure(dx, dz, distance) else null
@@ -266,8 +313,8 @@ internal class SnowGroundProbe(
         var best = descend(from, speed) ?: return null
         var low = .0
         var high = 1.0
-        // Even a two-block approach is resolved to less than the collision tolerance.
-        repeat(18) {
+        // A diagonal approach can include the full radius of the largest rolling ball on both axes.
+        repeat(20) {
             val fraction = (low + high) / 2
             val point = from.offset(dx = (target.x - from.x) * fraction, dz = (target.z - from.z) * fraction)
             val next = descend(point, speed)
@@ -281,6 +328,7 @@ internal class SnowGroundProbe(
 
     private fun descend(target: JobPoint, speed: Double): JobPoint? {
         var y = from.y - speed
+        val floor = support(target, from.y)
         for (box in surfaces) {
             if (box.minY >= from.y + height - EPSILON) continue
             // Walls and thin obstacles block the entire horizontal sweep, including a diagonal corner.
@@ -289,7 +337,7 @@ internal class SnowGroundProbe(
             val contact = box.contact(target)
             // Brake before entering a tall step from the side, while a vertical landing still fits.
             if (box.maxY > from.y + EPSILON && box.approaching(target) &&
-                box.maxY > support(target, from.y) + STEP + EPSILON) return null
+                box.maxY > floor + STEP + EPSILON) return null
             y = maxOf(y, contact)
         }
         if (y > from.y + EPSILON) return null

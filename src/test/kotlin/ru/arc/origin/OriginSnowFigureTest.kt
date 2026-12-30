@@ -2,7 +2,6 @@ package ru.arc.origin
 
 import org.bukkit.Material
 import org.bukkit.util.Vector
-import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -19,9 +18,10 @@ class OriginSnowFigureTest {
     private val required = all - setOf(SnowPiece.HAT, SnowPiece.SCARF)
     private val figure = OriginSnowFigure
     private val examples = listOf(
-        listOf(.76, 1.60), listOf(1.60, .76), listOf(1.15, .76, 1.60), listOf(1.60, 1.60, .76),
-        listOf(.70, 1.60), listOf(.70, 1.90), listOf(.70, .70, .70), listOf(1.90, 1.90, 1.90),
-        listOf(.70, 1.90, .70), listOf(1.90, .70, 1.90),
+        listOf(1.15, .76, 1.60), listOf(1.6, 1.60, .76), listOf(.70, .70, .70), listOf(1.90, 1.90, 1.90),
+        listOf(.70, 1.90, .70), listOf(1.90, .70, 1.90), listOf(8.0, .76, 8.0), listOf(.76, 8.0, .76),
+        listOf(8.0, .76, .76), listOf(.76, .76, 8.0), listOf(8.0, 8.0, .76), listOf(8.0, 8.0, 8.0),
+        listOf(9.5, 2.5, .70), listOf(.70, 9.5, .70), listOf(9.5, .70, 9.5), listOf(9.5, 9.5, 9.5),
     ).map(::SnowStack)
 
     private fun JobPart.halfHeight(): Double {
@@ -35,9 +35,11 @@ class OriginSnowFigureTest {
         val keys = initial.map { it.key }
         assertEquals(keys.size, keys.distinct().size)
         for (i in 0..48) {
-            val ball = figure.ball(base, .70 + .90 * i / 48, .79, i * PI / 24)
+            val diameter = SNOW_START + (SNOW_ROLLED - SNOW_START) * i / 48
+            val ball = figure.ball(base, diameter, .79, i * PI / 24)
             assertEquals(keys, ball.map { it.key })
             assertEquals(base.y, ball.minOf { it.at.y - it.halfHeight() }, 1e-6)
+            assertTrue(ball.maxOf { it.at.y + it.halfHeight() } <= base.y + figure.rollingHeight(diameter) + 1e-6)
             assertTrue(ball.all { it.worldLight && it.block && it.glow == null && it.target == null })
         }
         val turned = figure.ball(base, .70, .0, PI / 2)
@@ -50,8 +52,21 @@ class OriginSnowFigureTest {
     }
 
     @Test
+    fun `one or two fixed balls show only snow even if given every decoration and hint`() {
+        for (stack in listOf(listOf(8.0), listOf(8.0, .76), listOf(.76, 8.0), listOf(8.0, 8.0)).map(::SnowStack)) {
+            val snow = figure.body(base, stack, .73, all)
+            assertEquals(figure.body(base, stack, .73, emptySet()), snow)
+            assertTrue(snow.all { it.material == Material.SNOW_BLOCK })
+            assertTrue(figure.markers(base, stack, .73, all).isEmpty())
+            assertEquals(stack.height, stack.heightWithHat)
+            assertEquals(stack.widest / 2, stack.armReach)
+            assertEquals(stack.sizes.indices.map { stack.centerAt(base, .73, it) }, snow.map { it.at }.distinct())
+        }
+    }
+
+    @Test
     fun `each rolled diameter survives stacking and existing snow stays put when a head is added`() {
-        for (sizes in listOf(emptyList(), listOf(1.0, 1.0, 1.0, 1.0), listOf(.69), listOf(1.91), listOf(Double.NaN))) {
+        for (sizes in listOf(emptyList(), listOf(1.0, 1.0, 1.0, 1.0), listOf(.69), listOf(9.51), listOf(Double.NaN))) {
             assertThrows(IllegalArgumentException::class.java) { SnowStack(sizes) }
         }
         for (stack in examples) {
@@ -65,6 +80,12 @@ class OriginSnowFigureTest {
                 assertEquals(stack.sizes[i], layer.maxOf { it.height }, 1e-6)
                 assertEquals(stack.sizes[i], layer.maxOf { it.depth }, 1e-6)
                 assertEquals(base.y + stack.centers[i], layer.first().at.y, 1e-6)
+                assertEquals(stack.centerAt(base, .0, i), layer.first().at)
+                if (i > 0) {
+                    val overlap = stack.centers[i - 1] + stack.sizes[i - 1] / 2 - (stack.centers[i] - stack.sizes[i] / 2)
+                    assertTrue(overlap > .0 && overlap < stack.sizes[i] / 2)
+                    assertTrue(stack.forward[i] - stack.forward[i - 1] in .0..(.162 * stack.sizes[i - 1]))
+                }
             }
             assertEquals(base.y, bare.minOf { it.at.y - it.halfHeight() }, 1e-6)
             assertEquals(base.y + stack.height, bare.maxOf { it.at.y + it.halfHeight() }, 1e-6)
@@ -86,6 +107,11 @@ class OriginSnowFigureTest {
             assertEquals(base.y + stack.neckY, parts.single { it.key == "scarf" }.at.y, 1e-6)
             assertTrue(parts.single { it.key == "carrot" }.at.y > base.y + stack.neckY)
             assertTrue(parts.filter { it.key.startsWith("arm-") }.all { it.at.y < base.y + stack.neckY })
+            if (stack.head >= 6 * stack.torso) {
+                val underside = base.y + stack.headY - stack.head / 2
+                assertTrue(parts.filter { it.material == Material.STRIPPED_SPRUCE_WOOD }
+                    .all { it.at.y + it.halfHeight() < underside }, "$stack")
+            }
             assertTrue(parts.any { it.key.startsWith("smile-") })
             assertTrue(figure.complete(required))
             for (absent in required) {
@@ -97,9 +123,24 @@ class OriginSnowFigureTest {
     }
 
     @Test
+    fun `a narrow scarf clears the front snow step on an eight block torso`() {
+        val stack = SnowStack(listOf(.76, 8.0, .76))
+        val parts = figure.body(base, stack, .0, all)
+        val drape = parts.single { it.key == "drape" }
+        val snow = parts.filter { it.material == Material.SNOW_BLOCK }
+        val ray = Vector(.0, .0, -1.0)
+        for (x in listOf(-.40, .0, .40)) {
+            val eye = Vector(drape.at.x + x * drape.width, base.y + stack.torsoY + .29 * stack.torso, base.z + 8.0)
+            val scarf = checkNotNull(snowFigureDistance(listOf(drape), eye, ray, 10.0, .0))
+            val shoulder = checkNotNull(snowFigureDistance(snow, eye, ray, 10.0, .0))
+            assertTrue(scarf < shoulder)
+        }
+    }
+
+    @Test
     fun `a quarter turn and proportional growth carry every block around the same base`() {
-        val small = SnowStack(listOf(.9, .76, 1.0))
-        val scale = 1.90
+        val small = SnowStack(listOf(8.0, 2.0, .76))
+        val scale = SNOW_MAXIMUM / SNOW_ROLLED
         val large = SnowStack(small.sizes.map { it * scale })
         val plain = figure.body(JobPoint(.0, .0, .0), small, .0, all)
         val grown = figure.body(base, large, PI / 2, all)
@@ -114,13 +155,11 @@ class OriginSnowFigureTest {
         }
     }
 
-    private fun JobPart.transform() = Matrix4f().translation(at.x.toFloat(), at.y.toFloat(), at.z.toFloat())
-        .rotate(rotation()).scale(width.toFloat(), height.toFloat(), depth.toFloat()).translate(-.5f, -.5f, -.5f)
-
     @Test
     fun `from player height each blue socket is visible on the snow and covered by its own piece`() {
-        val eye = base.offset(2.85, 1.62, .0)
         for (stack in examples) {
+            val distance = if (stack.widest <= 1.9) 2.85 else stack.height * 1.5
+            val eye = base.offset(distance, 1.62, .0).vector()
             val bare = figure.body(base, stack, PI / 2, emptySet())
             assertTrue(figure.markers(base, stack, .0, emptySet()).isEmpty())
             val markers = figure.markers(base, stack, PI / 2, all)
@@ -130,10 +169,13 @@ class OriginSnowFigureTest {
                 assertEquals(Material.BLUE_ICE, marker.material)
                 assertEquals(OriginJobFocus.NEXT, marker.glow)
                 assertEquals(figure.socket(base, stack, PI / 2, piece), marker.at)
-                val ray = marker.at - eye
-                val reach = checkNotNull(originWorkshopRayTransformedCube(eye, ray, marker.transform(), 4.5))
+                val ray = marker.at.vector().subtract(eye).normalize()
+                val reach = checkNotNull(snowFigureDistance(listOf(marker), eye, ray, distance + stack.height, .0))
                 val others = figure.body(base, stack, PI / 2, all - piece)
-                val blocker = others.firstOrNull { originWorkshopRayTransformedCube(eye, ray, it.transform(), reach) != null }
+                val blocker = others.firstOrNull {
+                    val hit = snowFigureDistance(listOf(it), eye, ray, distance + stack.height, .0)
+                    hit != null && hit < reach
+                }
                 assertNull(blocker?.key, "$stack $piece")
                 val added = figure.body(base, stack, PI / 2, setOf(piece)) - bare.toSet()
                 assertTrue(added.any { part ->

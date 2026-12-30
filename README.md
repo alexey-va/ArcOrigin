@@ -102,8 +102,9 @@ together in the forge section of `modules/origin-scenes.yml`.
 
 In `rc_origin_spawn`, click a managed drift with either mouse button to pick
 up snow. Aim elsewhere to throw, or scoop again. The fourth scoop puts a
-ball on the ground. Walk into it to push it, even over a ledge. Each block
-rolled adds 0.06 to its diameter, from 0.70 to 1.60 blocks. In the air it
+ball on the ground. Walk into it or click it with either button to push it,
+even over a ledge. A tap rolls it one block on open ground. Each block
+rolled adds 0.06 to its diameter, from 0.70 to 8.00 blocks. In the air it
 keeps moving and falls under gravity without growing. A ball can roll off
 the corner of a slab or settle against the next drift. If another ball
 blocks its path it can still drop straight down. If there is no safe landing,
@@ -112,11 +113,15 @@ Walk into it from another side to keep rolling. An angled push slides it
 along a wall. It can keep rolling at its current size in a tight passage
 and picks up snow again once there is room.
 
-After five blocks, click the ball to set down the base. Roll a second ball
-at least one block, bring it within two blocks of the base and click either
-ball to stack them. Start decorating or roll a third ball before adding any
-details. The last ball is the head. Every ball keeps its own diameter, so
-the head can be larger than the base. The face turns towards the builder.
+After five blocks a private pickup prompt appears. Left-click to keep
+rolling or right-click to lift the ball above your head. Right-click again
+on open ground to start a base or aim at one of your own unfinished stacks
+to add the ball. A miss or blocked placement leaves it in your hands.
+Sneak and left-click open ground to put it back into play at its current
+size. Roll, pick up and place all three balls separately. The third is the
+head and unlocks the decorations. Every ball keeps its own diameter, so
+the head can be larger than the base. A very small upper tier sits slightly
+towards the builder so it remains visible from the street.
 
 Bring one carrot, two stone blocks and two sticks. Hold the material and
 click a highlighted spot for each piece. Anyone can help. Add red wool on
@@ -124,12 +129,12 @@ top for a hat and at the neck for a scarf, one block each. Ordinary play
 uses only plain items. Creative consumes nothing and also accepts an empty
 hand on the markers, with optional clothing available after the face and
 arms. A snowball hit grows a finished figure in proportion, adding 0.045 to
-the widest ball up to 1.90 blocks if the larger figure fits.
+the widest ball up to 9.50 blocks if the larger figure fits.
 
 `OriginSnowGame` routes gestures and flights. `OriginSnowSculptures` owns the
 public models and private targets, `OriginSnowGround` checks the street and
-`OriginSnowFigure` scales the attached parts. Snow is never mined. Rolling
-balls disappear on departure or after two idle minutes, bare stacks after
+`OriginSnowFigure` scales the attached parts. Snow is never mined. Leaving
+clears the loose or carried ball. Idle rolling balls expire after two minutes, bare stacks after
 five minutes and decorated figures after 30 minutes without a new piece or
 growth. A reload or restart clears the scenes. There can be three anchored
 builds per player and 24 across Spawn. Each player can roll one ball at a

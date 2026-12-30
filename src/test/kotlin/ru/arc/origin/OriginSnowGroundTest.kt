@@ -5,9 +5,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.bukkit.HeightMap
+import org.bukkit.Material
 import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.block.data.BlockData
 import org.bukkit.entity.Player
 import org.bukkit.util.BoundingBox
+import org.bukkit.util.VoxelShape
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 import kotlin.math.abs
@@ -18,7 +23,7 @@ class OriginSnowGroundTest : FreeSpec({
     val next = start.offset(dx = .20)
     val slab = BoundingBox(1.0, 70.0, 0.0, 2.0, 70.5, 1.0)
     fun roll(from: JobPoint = start, to: JobPoint = next, diameter: Double = .65) =
-        SnowGroundProbe(from, to, diameter, diameter, rolling = true)
+        SnowGroundProbe(from, to, diameter, OriginSnowFigure.rollingHeight(diameter), rolling = true)
     fun fits(at: JobPoint, diameter: Double, height: Double) =
         SnowGroundProbe(at, at, diameter, height, rolling = false)
 
@@ -30,6 +35,72 @@ class OriginSnowGroundTest : FreeSpec({
             probe.snow(-1, 70, 0, layers)
             probe.landing() shouldBe base
         }
+    }
+
+    val plaza = BoundingBox(-12.0, 69.0, -12.0, 12.0, 70.0, 12.0)
+    fun put(at: JobPoint = start, size: Double = SNOW_ROLLED, terrain: SnowGroundProbe.() -> Unit) =
+        SnowGroundProbe(at, at, size, size, rolling = true, checkLip = false).apply(terrain).placement()
+
+    "placing from the hands holds the exact aim and clears nearby snow within a single step" {
+        val at = start.copy(y = 70.125)
+        for (x in listOf(-3, 3)) for (z in listOf(-3, 3)) {
+            put(at) {
+                solid(plaza)
+                snow(0, 70, 0, 1)
+                snow(x, 70, z, 5)
+                snow(1, 70, 0, 2)
+            } shouldBe at.copy(y = 70.625)
+        }
+        put(at, .70) {
+            solid(plaza)
+            snow(0, 70, 0, 1)
+            snow(1, 70, 0, 5)
+        } shouldBe at
+        put(at) {
+            solid(plaza)
+            snow(0, 70, 0, 1)
+            snow(1, 70, 0, 6)
+        } shouldBe null
+    }
+
+    "snow outside a round footprint cannot lift a placed ball by the corner of its bounding box" {
+        val at = JobPoint(.5, 70.0, .5)
+        for ((size, corner) in listOf(1.2 to 1, 8.0 to 4)) {
+            put(at, size) { solid(plaza); snow(corner, 70, corner, 4) } shouldBe at
+            fits(at, size, size).apply { solid(plaza); snow(corner, 70, corner, 4) }.landing() shouldBe at
+            put(at, size) { solid(plaza); snow(corner, 70, 0, 4) } shouldBe at.copy(y = 70.5)
+        }
+    }
+
+    "placing cannot borrow a nearby floor across a hole, climb a solid shoulder, touch water or pierce a roof" {
+        put { solid(slab) } shouldBe null
+        put { solid(plaza); solid(slab) } shouldBe null
+        put { solid(plaza); obstacle(BoundingBox(1.0, 69.0, .0, 2.0, 70.0, 1.0)) } shouldBe null
+        put { solid(plaza); solid(BoundingBox(4.0, 70.0, .0, 5.0, 71.0, 1.0)) } shouldBe null
+        val roof = BoundingBox(.0, 78.25, .0, 1.0, 79.0, 1.0)
+        put { solid(plaza); solid(roof) } shouldBe start
+        put { solid(plaza); solid(roof); snow(1, 70, 0, 4) } shouldBe null
+        put(start.offset(dy = .5)) { solid(plaza) } shouldBe null
+    }
+
+    "an eight-block ball can be set upright under a low beam but needs its actual full turn to roll" {
+        val target = start.offset(dx = .3, dz = .4)
+        val frame = roll(start, target, SNOW_ROLLED)
+        frame.solid(plaza)
+        val walking = checkNotNull(frame.step(null))
+        walking.base shouldBe target
+        walking.fall shouldBe null
+        check(abs(walking.travel - .5) < .00001 && abs(walking.spin - .125) < .00001)
+        check(OriginSnowFigure.rollingHeight(SNOW_ROLLED) > 8.25)
+        frame.solid(BoundingBox(1.0, 78.25, .0, 2.0, 79.0, 1.0))
+        frame.step(null) shouldBe null
+        val foot = JobPoint(-.5, 70.0, -.5)
+        val tier = fits(foot, SNOW_MAXIMUM, SNOW_MAXIMUM)
+        tier.solid(plaza)
+        tier.landing() shouldBe foot
+        tier.solid(BoundingBox(4.125, 79.45, .0, 5.0, 80.0, 1.0))
+        tier.landing() shouldBe null
+        tier.clear() shouldBe false
     }
 
     "the leading edge climbs snow and slabs, then drops to the path when the rear clears" {
@@ -75,7 +146,7 @@ class OriginSnowGroundTest : FreeSpec({
         var base = at
         var fall: SnowFall? = null
         val frames = mutableListOf<SnowStep>()
-        repeat(40) {
+        repeat(80) {
             val direction = fall?.velocity ?: JobPoint(push, .0, .0)
             val probe = roll(base, base.offset(dx = direction.x, dz = direction.z), diameter)
             probe.solid(edge)
@@ -86,7 +157,67 @@ class OriginSnowGroundTest : FreeSpec({
             fall = step.fall
             if (fall == null) return frames
         }
-        error("Still falling after 40 ticks from $at")
+        error("Still falling after 80 ticks from $at")
+    }
+
+    "the largest rolling ball lands from slabs, blocks and tall drops and can roll away on the next push" {
+        for (y in listOf(69.5, 69.0, 66.0, 62.5)) {
+            val lower = path(y)
+            val frames = downhill(SNOW_ROLLED, start.copy(x = .999), .002, listOf(lower))
+            val landed = frames.last()
+            check(frames.first().fall != null && frames.drop(1).all { it.travel == .0 })
+            check(frames.zipWithNext().all { (before, after) -> after.base.y <= before.base.y && after.base.x > before.base.x })
+            landed.base.y shouldBe y
+            landed.fall shouldBe null
+            val walk = roll(landed.base, landed.base.offset(dx = .5), SNOW_ROLLED)
+            walk.solid(edge)
+            walk.solid(lower)
+            val after = checkNotNull(walk.step(null))
+            after.base.y shouldBe y
+            after.fall shouldBe null
+        }
+    }
+
+    "the full-size ball brakes at the far wall, clears its rear, and refuses a slot half a block narrower" {
+        fun channel(wallX: Double) = (66..71).map { y ->
+            BoundingBox(wallX, y - 1.0, -6.0, wallX + 1.0, y.toDouble(), 6.0)
+        } + path(65.5)
+        val at = start.copy(x = .95)
+        val wide = downhill(SNOW_ROLLED, at, .5, channel(9.0))
+        val stopped = wide.last()
+        stopped.base.y shouldBe 65.5
+        stopped.fall shouldBe null
+        check(abs(stopped.base.x - 5.0) < .00002)
+        check(wide.all { it.base.x + SNOW_ROLLED / 2 <= 9.0 + .00001 })
+        check(wide.drop(1).all { it.travel == .0 })
+        val tooWide = roll(at, at.offset(dx = .5), SNOW_ROLLED)
+        tooWide.solid(edge)
+        channel(8.5).forEach(tooWide::solid)
+        tooWide.step(null) shouldBe null
+    }
+
+    "the wide rounded rear clears a slab corner on both axes at positive and negative coordinates" {
+        for (sign in listOf(-1.0, 1.0)) {
+            val x = if (sign > .0) 1.0 else -20.0
+            val low = minOf(x, x - sign)
+            val corner = BoundingBox(low, 70.0, low, low + 1.0, 70.5, low + 1.0)
+            val paving = BoundingBox(x - 9, 69.0, x - 9, x + 9, 70.0, x + 9)
+            var at = JobPoint(x - sign * .05, 70.5, x - sign * .05)
+            var fall: SnowFall? = null
+            for (tick in 0..50) {
+                val v = fall?.velocity ?: JobPoint(sign * .3, .0, sign * .4)
+                val probe = roll(at, at.offset(dx = v.x, dz = v.z), SNOW_ROLLED)
+                probe.solid(corner)
+                probe.solid(paving)
+                val step = checkNotNull(probe.step(fall))
+                check(step.base.y in 70.0..at.y && (step.base.x - at.x) * sign > .0)
+                at = step.base
+                fall = step.fall
+                if (fall == null) break
+            }
+            at.y shouldBe 70.0
+            fall shouldBe null
+        }
     }
 
     "an edge cannot support a stationary ball over a pit, but a push rolls its centre past the lip" {
@@ -100,7 +231,7 @@ class OriginSnowGroundTest : FreeSpec({
         launch.yaw shouldBe Math.PI / 2
     }
 
-    "even a tiny last push clears the back of the largest ball over slabs, blocks and high ledges" {
+    "even a tiny last push clears the rear of a 1.9-block ball over slabs, blocks and high ledges" {
         for (height in listOf(69.5, 69.0, 66.0, 62.5)) {
             val frames = downhill(1.9, start.copy(x = .999), .002, listOf(path(height)))
             check(frames.first().fall != null && frames.size > 2)
@@ -344,6 +475,66 @@ class OriginSnowGroundTest : FreeSpec({
         blocks.maxX shouldBe -15.0
         blocks.minY shouldBe 68.0
         blocks.maxY shouldBe 72.0
+    }
+
+    "the largest ordinary tick reads only the known step, and an actual departure guards its extension" {
+        MockBukkitTestRuntime.open().use {
+            val world = mockk<World>()
+            val player = mockk<Player>()
+            every { world.uid } returns UUID.randomUUID()
+            every { world.minHeight } returns -64
+            every { world.maxHeight } returns 320
+            every { player.world } returns world
+            every { player.isChunkSent(any<Long>()) } returns true
+            every { world.isChunkLoaded(any<Int>(), any<Int>()) } answers {
+                firstArg<Int>() == 0 && secondArg<Int>() == 0
+            }
+            val cube = mockk<VoxelShape>()
+            every { cube.boundingBoxes } returns listOf(BoundingBox(.0, .0, .0, 1.0, 1.0, 1.0))
+            val paving = mockk<Block>()
+            every { paving.type } returns Material.STONE
+            every { paving.blockData } returns mockk<BlockData>()
+            every { paving.isLiquid } returns false
+            every { paving.collisionShape } returns cube
+            var columns = 0
+            var cells = 0
+            var edgeX = 16
+            every { world.getHighestBlockYAt(any<Int>(), any<Int>(), HeightMap.WORLD_SURFACE) } answers {
+                check(firstArg<Int>() in 0..15 && secondArg<Int>() in 0..15)
+                columns++
+                if (firstArg<Int>() < edgeX) 69 else -65
+            }
+            every { world.getBlockAt(any<Int>(), any<Int>(), any<Int>()) } answers {
+                check(firstArg<Int>() in 0..15 && thirdArg<Int>() in 0..15)
+                cells++
+                paving
+            }
+            val street = OriginSnowGround(world)
+            val at = JobPoint(10.95, 70.0, 8.0)
+            val push = JobPoint(.3, .0, .0)
+            street.step(player, at, null, SNOW_ROLLED, null) shouldBe null
+            street.step(player, at, JobPoint(.0, .0, .0), SNOW_ROLLED, null) shouldBe null
+            street.step(player, at, push, SNOW_ROLLED + .01, null) shouldBe null
+            street.fits(player, at, SNOW_MAXIMUM + .01, SNOW_MAXIMUM) shouldBe false
+            street.clear(player, at.offset(dx = .5), SNOW_MAXIMUM, SNOW_MAXIMUM) shouldBe false
+            street.placement(player, at.offset(dx = 2.0), SNOW_ROLLED) shouldBe null
+            street.step(player, at.copy(y = 312.0), push, SNOW_ROLLED, null) shouldBe null
+            columns shouldBe 0
+            cells shouldBe 0
+
+            val step = checkNotNull(street.step(player, at, push, SNOW_ROLLED, null))
+            step.base shouldBe at.offset(dx = .3)
+            check(columns in 1..100 && cells == 2 * columns)
+            val open = JobPoint(8.0, 70.0, 8.0)
+            street.placement(player, open, SNOW_ROLLED) shouldBe open
+            street.placement(player, open, SNOW_ROLLED + .01) shouldBe null
+            street.fits(player, open, SNOW_MAXIMUM, SNOW_MAXIMUM) shouldBe true
+            street.clear(player, open.offset(dy = 7.6), SNOW_MAXIMUM, SNOW_MAXIMUM) shouldBe true
+
+            // The body is still in chunk zero. The rear would only clear the lip in chunk one.
+            edgeX = 11
+            street.step(player, at, push, SNOW_ROLLED, null) shouldBe null
+        }
     }
 
     "an unloaded or unsent neighbouring chunk aborts the whole step before the first block read" {

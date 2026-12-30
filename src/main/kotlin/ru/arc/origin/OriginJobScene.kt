@@ -7,6 +7,7 @@ import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
 import org.joml.Matrix4f
@@ -193,7 +194,18 @@ internal class OriginJobScene(
         label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(OriginCharmsBench.INK_SCALE), Quaternionf())
     }
 
-    fun show(frame: List<JobPart>) {
+    private var mounted = false
+
+    /** Reuse the same display IDs. A native passenger follows walking, jumping and sneaking on the client. */
+    fun carryOnHead(player: Player, origin: JobPoint) {
+        check(blockBounds == null && !mounted && parts.isNotEmpty() && parts.all { it.block })
+        render(parts, player, origin)
+    }
+
+    fun show(frame: List<JobPart>) = render(frame, null, null)
+
+    private fun render(frame: List<JobPart>, carrier: Player?, originAt: JobPoint?) {
+        val remount = mounted || carrier != null
         for (old in parts) {
             val next = frame.firstOrNull { it.key == old.key }
             if (next == null || next.block != old.block) displays.remove(old.key)?.remove()
@@ -201,7 +213,7 @@ internal class OriginJobScene(
         }
         for (part in frame) {
             val before = parts.firstOrNull { it.key == part.key }
-            if (before == part) continue
+            if (!remount && before == part) continue
             val bounds = if (part.block) blockBounds else null
             val display = displays[part.key] ?: run {
                 val at = (bounds?.base ?: part.at).inWorld(world)
@@ -215,6 +227,11 @@ internal class OriginJobScene(
                 created.teleportDuration = frameTicks
                 created.interpolationDuration = frameTicks
                 created
+            }
+            if (mounted) display.detach()
+            if (remount) {
+                display.interpolationDuration = if (carrier == null) frameTicks else 0
+                display.teleportDuration = if (carrier == null) frameTicks else 0
             }
             if (before == null || before.block != part.block || before.worldLight != part.worldLight) {
                 display.brightness = part.brightness
@@ -237,7 +254,7 @@ internal class OriginJobScene(
                 display.glowColorOverride = outline(part)
             }
             // With a shared anchor, even pure movement must update the local transform.
-            if (before != null && (bounds == null || before.at == part.at) &&
+            if (!remount && before != null && (bounds == null || before.at == part.at) &&
                 part.width == before.width && part.height == before.height &&
                 part.depth == before.depth && part.itemDepth == before.itemDepth &&
                 part.pitch == before.pitch && part.yaw == before.yaw &&
@@ -252,8 +269,9 @@ internal class OriginJobScene(
             val origin = Vector3f()
             if (part.block) {
                 rotation.transform(origin.set(scale).mul(-.5f))
-                if (bounds != null) {
-                    val offset = part.at - bounds.base
+                val anchor = originAt ?: bounds?.base
+                if (anchor != null) {
+                    val offset = part.at - anchor
                     origin.add(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
                 }
             } else if (display is PacketItemDisplay && (before == null || before.block ||
@@ -263,13 +281,16 @@ internal class OriginJobScene(
                 display.billboard = if (part.fixed || part.ground) Display.Billboard.FIXED else Display.Billboard.CENTER
             }
             display.transformation = Transformation(origin, rotation, scale, Quaternionf())
+            if (carrier != null) display.attachTo(carrier)
         }
+        mounted = carrier != null
         parts = frame
     }
 
     override fun close() {
         displays.values.forEach(PacketDisplay::remove)
         displays.clear()
+        mounted = false
         focused = null
         parts = emptyList()
     }

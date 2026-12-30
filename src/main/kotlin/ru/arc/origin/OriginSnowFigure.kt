@@ -9,20 +9,36 @@ import kotlin.math.sin
 
 internal enum class SnowPiece { LEFT_EYE, RIGHT_EYE, NOSE, LEFT_ARM, RIGHT_ARM, HAT, SCARF }
 
-/** Actual rolled diameters, bottom first. Only the smaller ball determines how far two neighbours nest. */
+/** Actual rolled diameters, bottom first. Each joint depends only on the two balls touching there. */
 internal data class SnowStack(val sizes: List<Double>) {
     init {
-        require(sizes.size in 1..3 && sizes.all { it in .70..1.90 })
+        require(sizes.size in 1..3 && sizes.all { it in SNOW_START..SNOW_MAXIMUM })
     }
 
     val centers: List<Double> = buildList {
         var top = .0
         for ((i, size) in sizes.withIndex()) {
-            if (i > 0) top -= .20 * minOf(size, sizes[i - 1])
+            if (i > 0) {
+                // A tiny ball would disappear between the broad, flat ends of two giants.
+                val lower = sizes[i - 1]
+                val small = minOf(size, lower)
+                top -= .20 * small * minOf(1.0, 3 * small / maxOf(size, lower))
+            }
             add(top + size / 2)
             top += size
         }
     }
+
+    // Keep a small upper ball near the front of the flat cap, visible from the ground.
+    // All subsequent tiers follow it, so adding a head never moves an existing ball.
+    val forward: List<Double> = buildList {
+        add(.0)
+        for (i in 1..sizes.lastIndex) add(last() + maxOf(.0, .145 * sizes[i - 1] - .40 * sizes[i]))
+    }
+
+    fun centerAt(base: JobPoint, yaw: Double, tier: Int) =
+        base.offset(forward[tier] * sin(yaw), centers[tier], forward[tier] * cos(yaw))
+
     val widest = sizes.max()
     val head = sizes.last()
     val headY = centers.last()
@@ -30,22 +46,28 @@ internal data class SnowStack(val sizes: List<Double>) {
     val torso = sizes[torsoIndex]
     val torsoY = centers[torsoIndex]
     val height = headY + head / 2
-    val heightWithHat = if (sizes.size == 1) height else height + .5625 * head
-    val armReach = if (sizes.size == 1) head / 2 else 1.28 * torso
+    val heightWithHat = if (sizes.size < 3) height else height + .5625 * head
+    val armReach = if (sizes.size < 3) widest / 2 else 1.28 * torso
 
-    val neckY = (torsoY + torso / 2 + headY - head / 2) / 2
-    val collarRadius = maxOf(.365 * minOf(head, torso), .321 * torso, .281 * head)
+    // Wrap the shoulder below a tiny face or tuck the scarf under a wide overhanging head.
+    private val joint = (torsoY + torso / 2 + headY - head / 2) / 2
+    val neckY = minOf(joint, torsoY + .375 * torso + .17 * head) -
+        .13 * torso * ((head / torso - 2) / 1.25).coerceIn(.0, 1.0)
+    val collarRadius = maxOf(.365 * minOf(head, torso), .321 * torso, minOf(.281 * head, .52 * torso))
     private val faceScale = head / .64
     private val armScale = torso / .80
 
     fun scale(piece: SnowPiece) = when (piece) {
         SnowPiece.LEFT_ARM, SnowPiece.RIGHT_ARM -> armScale
-        SnowPiece.SCARF -> minOf(head, torso) / .72
+        SnowPiece.SCARF -> maxOf(.45 * torso, minOf(head, torso)) / .72
         else -> faceScale
     }
 
-    fun face(x: Double, y: Double, z: Double) = JobPoint(x * faceScale, headY + y * faceScale, z * faceScale)
-    fun chest(x: Double, y: Double, z: Double) = JobPoint(x * armScale, torsoY + y * armScale, z * armScale)
+    fun face(x: Double, y: Double, z: Double) =
+        JobPoint(x * faceScale, headY + y * faceScale, forward.last() + z * faceScale)
+
+    fun chest(x: Double, y: Double, z: Double) =
+        JobPoint(x * armScale, torsoY + y * armScale, forward[torsoIndex] + z * armScale)
 }
 
 internal object OriginSnowFigure {
@@ -93,7 +115,10 @@ internal object OriginSnowFigure {
     }
 
     private fun SnowStack.shoulder(side: Int) = chest(.319 * side, .016, .028)
-    private fun SnowStack.wrist(side: Int) = chest(.779 * side, if (side < 0) .258 else .164, .080)
+    // Lower the fork tips before the flat underside of a giant head reaches over them.
+    private fun SnowStack.armLift() = (4 * torso / head).coerceIn(.63, 1.0)
+    private fun SnowStack.wrist(side: Int) = chest(.779 * side, armLift() * if (side < 0) .258 else .164, .080)
+    private fun SnowStack.collar() = chest(.0, .0, .0).copy(y = neckY)
 
     private fun SnowStack.armSocket(side: Int): JobPoint {
         val root = shoulder(side)
@@ -111,14 +136,14 @@ internal object OriginSnowFigure {
         SnowPiece.RIGHT_ARM -> armSocket(1)
         // A tall stack is seen from below. Keep the hat target clear of the carrot.
         SnowPiece.HAT -> face(.116, .337, .249)
-        SnowPiece.SCARF -> JobPoint(.0, neckY, collarRadius - .015 * scale(piece))
+        SnowPiece.SCARF -> collar().offset(dz = collarRadius - .015 * scale(piece))
     }
 
     fun socket(base: JobPoint, stack: SnowStack, yaw: Double, part: SnowPiece) =
         stack.anchor(part).place(base, yaw)
 
     fun markers(base: JobPoint, stack: SnowStack, yaw: Double, missing: Set<SnowPiece>): List<JobPart> {
-        if (stack.sizes.size == 1) return emptyList()
+        if (stack.sizes.size < 3) return emptyList()
         return missing.map { marker(base, stack, yaw, it) }
     }
 
@@ -138,9 +163,9 @@ internal object OriginSnowFigure {
         // Keep the first two handles when another ball joins. Stagger faces even for equal diameters.
         for ((i, size) in stack.sizes.withIndex()) {
             val key = if (i == 0) "base" else "layer-$i"
-            sphere(key, base.offset(dy = stack.centers[i]), size, if (i == 1) yaw + .043 else yaw)
+            sphere(key, stack.centerAt(base, yaw, i), size, if (i == 1) yaw + .043 else yaw)
         }
-        if (stack.sizes.size == 1) return@buildList
+        if (stack.sizes.size < 3) return@buildList
 
         fun box(key: String, material: Material, center: JobPoint, w: Double, h: Double, d: Double,
                 turn: Double = .0, pitch: Double = .0) {
@@ -168,7 +193,8 @@ internal object OriginSnowFigure {
                 val wrist = stack.wrist(side)
                 twig("arm-$side", stack.shoulder(side), wrist, .067)
                 twig("fork-$side", wrist, wrist.offset(.203 * side * armScale, .044 * armScale, .049 * armScale), .047)
-                twig("sprig-$side", wrist, wrist.offset(.073 * side * armScale, .194 * armScale, -.056 * armScale), .042)
+                twig("sprig-$side", wrist, wrist.offset(.073 * side * armScale, .194 * armScale * stack.armLift(),
+                    -.056 * armScale), .042)
             }
         }
         if (SnowPiece.NOSE in installed) {
@@ -201,15 +227,15 @@ internal object OriginSnowFigure {
         if (SnowPiece.SCARF in installed) {
             val r = stack.collarRadius
             val s = stack.scale(SnowPiece.SCARF)
-            val knot = JobPoint(-minOf(.55 * r, .23 * stack.torso), stack.neckY, r + .011 * s)
-            val neck = JobPoint(.0, stack.neckY, .0)
+            val neck = stack.collar()
+            val knot = neck.offset(dx = -minOf(.55 * r, .23 * stack.torso), dz = r + .011 * s)
             // A slight turn keeps the band off coplanar snow faces for arbitrary diameter ratios.
             box("scarf", red, neck, 2 * r, .103 * s, 1.34 * r, turn = -.038, pitch = .025)
             box("collar", red, neck, 1.37 * r, .109 * s, 2 * r, turn = -.038, pitch = .025)
             box("wrap", red, knot, .184 * s, .135 * s, .111 * s)
             // The tail bends over the shoulder, then hangs free even under an oversized head.
-            val drop = stack.neckY - stack.torsoY - .15 * stack.torso
-            val out = maxOf(.0, stack.torso * .51 - knot.z)
+            val drop = stack.neckY - stack.torsoY - .20 * stack.torso
+            val out = maxOf(.0, neck.z + stack.torso * .51 - knot.z)
             val hem = knot.offset(dy = -drop, dz = out)
             box("drape", red, knot.offset(dy = -drop / 2, dz = out / 2), .143 * s,
                 hypot(drop, out) + .032 * s, .063 * s, pitch = -atan2(out, drop))

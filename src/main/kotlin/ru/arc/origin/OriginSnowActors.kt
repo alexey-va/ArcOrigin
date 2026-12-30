@@ -12,6 +12,7 @@ import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import org.joml.Vector3f
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 private const val BALL = OriginSantaPose.SNOWBALL_RADIUS
 
@@ -121,7 +122,10 @@ internal fun snowFigureDistance(
         val dy = start.y - part.at.y
         val dz = start.z - part.at.z
         val limit = nearest ?: reach
-        val range = limit + 1.5
+        val x = (if (part.block) part.width / 2 else part.width / 4) + padding
+        val y = if (part.block) part.height / 2 + padding else x
+        val z = if (part.block) part.depth / 2 + padding else x
+        val range = limit + sqrt(x * x + y * y + z * z)
         if (dx * dx + dy * dy + dz * dz > range * range) continue
         // A mug, the broom and a mask travelling between faces aren't parts of the character.
         if (part.key == "mask" && parts.any { it.key == "head" }) continue
@@ -130,9 +134,6 @@ internal fun snowFigureDistance(
         val inverse = part.rotation().conjugate()
         val local = inverse.transform(Vector3f(dx.toFloat(), dy.toFloat(), dz.toFloat()))
         val ray = inverse.transform(direction.toVector3f())
-        val x = (if (part.block) part.width / 2 else part.width / 4) + padding
-        val y = if (part.block) part.height / 2 + padding else x
-        val z = if (part.block) part.depth / 2 + padding else x
         val box = BoundingBox(-x, -y, -z, x, y, z)
         nearest = box.contact(Vector.fromJOML(local), Vector.fromJOML(ray), limit) ?: continue
     }

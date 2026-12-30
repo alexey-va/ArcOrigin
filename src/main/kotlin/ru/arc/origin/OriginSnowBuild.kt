@@ -13,8 +13,8 @@ import kotlin.math.sin
 
 internal const val SNOW_START = .70
 internal const val SNOW_READY = 1.0
-internal const val SNOW_ROLLED = 1.60
-internal const val SNOW_MAXIMUM = 1.90
+internal const val SNOW_ROLLED = 8.0
+internal const val SNOW_MAXIMUM = 9.5
 internal const val SNOW_BALL_LIFE = 20 * 120L
 internal const val SNOW_EMPTY_LIFE = 20 * 60 * 5L
 internal const val SNOW_FIGURE_LIFE = 20 * 60 * 30L
@@ -43,6 +43,14 @@ internal fun snowPush(base: JobPoint, diameter: Double, before: JobPoint, feet: 
 
 internal data class SnowTakeoff(val base: JobPoint, val stack: SnowStack, val yaw: Double, val spin: Double)
 
+internal enum class SnowPhase { ROLLING, CARRIED, PLACED }
+
+/** One click rolls one block on open ground. Every tick still goes through the normal terrain probe. */
+internal class SnowNudge(private val direction: JobPoint) {
+    private var remaining = 5
+    fun next(): JobPoint? = if (remaining == 0) null else direction * (.05 * (remaining-- + 1))
+}
+
 /** A loose ball, an anchored base and a dressed stack all preserve the actual rolled diameters. */
 internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJobScene, now: Long) {
     var stack = SnowStack(listOf(SNOW_START))
@@ -57,12 +65,16 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
     var blockedUntil = 0L
     var repairScene = false
     var expires = now + SNOW_BALL_LIFE
-    var rolling = true
-    val ready get() = fall == null && diameter >= SNOW_READY - 1e-8
+    var phase = SnowPhase.ROLLING
+    val rolling get() = phase == SnowPhase.ROLLING
+    val placed get() = phase == SnowPhase.PLACED
+    val carried get() = phase == SnowPhase.CARRIED
+    var nudge: SnowNudge? = null
+    val ready get() = rolling && fall == null && diameter >= SNOW_READY - 1e-8
     val pieces = mutableSetOf<SnowPiece>()
-    val complete get() = OriginSnowFigure.complete(pieces)
-    val canAddBall get() = !rolling && stack.sizes.size < 3 && pieces.isEmpty()
-    val canDress get() = !rolling && stack.sizes.size >= 2 && pieces.size < SnowPiece.entries.size
+    val complete get() = placed && stack.sizes.size == 3 && OriginSnowFigure.complete(pieces)
+    val canAddBall get() = placed && stack.sizes.size < 3
+    val canDress get() = placed && stack.sizes.size == 3 && pieces.size < SnowPiece.entries.size
     val center get() = base.offset(dy = stack.height / 2)
     fun socket(piece: SnowPiece) = OriginSnowFigure.socket(base, stack, yaw, piece)
 
@@ -97,10 +109,10 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
         fall = null
     }
 
-    fun ballBox(tier: Int = 0): OriginWorkshopAabb {
-        val r = stack.sizes[tier] * .5
-        val y = base.y + stack.centers[tier]
-        return OriginWorkshopAabb(base.x - r, y - r, base.z - r, base.x + r, y + r, base.z + r)
+    fun ballBox(): OriginWorkshopAabb {
+        val box = scene.parts.first().snowBounds()
+        for (i in 1 until scene.parts.size) box.union(scene.parts[i].snowBounds())
+        return OriginWorkshopAabb(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)
     }
 
     private fun JobPart.targetBounds(bareHand: Boolean) = snowBounds().expand(if (bareHand) .055 else .10)
@@ -171,11 +183,6 @@ internal class SnowBuild(val owner: UUID, var base: JobPoint, val scene: OriginJ
         return target
     }
 
-    fun beside(other: SnowBuild) = abs(base.y - other.base.y) <= 1.05 &&
-        hypot(base.x - other.base.x, base.z - other.base.z) <= 2.0 + (diameter + other.stack.widest) / 2
-
-    fun canJoin(other: SnowBuild) = other.owner == owner && other.canAddBall && beside(other) &&
-        rolling && fall == null && diameter >= SNOW_START + .06 - 1e-8
 }
 
 internal fun JobPoint.vector() = Vector(x, y, z)
