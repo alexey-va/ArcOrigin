@@ -52,10 +52,12 @@ internal class OriginSnowFlights(
     private val world: World,
     private val displays: PaperPacketDisplays,
     private val scores: OriginSnowScores,
+    private val sculptures: OriginSnowSculptures? = null,
     private val santa: () -> OriginSantaScene?,
 ) : AutoCloseable {
     private class Shot(
         val player: Player, val reply: OriginSantaScene?, val arc: SnowArc, val scene: OriginJobScene,
+        val ball: List<JobPart>,
     ) {
         var age = 0
         var contact: JobPoint? = null
@@ -67,7 +69,7 @@ internal class OriginSnowFlights(
     private val space = PaperSpatialSpace()
     private val shots = mutableListOf<Shot>()
 
-    fun launch(player: Player) {
+    fun launch(player: Player, scale: Double = 1.0) {
         val eye = player.eyeLocation
         var hand = originPilloryRelease(player)
         val offset = hand.toVector().subtract(eye.toVector())
@@ -76,7 +78,7 @@ internal class OriginSnowFlights(
             hand = eye
         }
         val ray = eye.direction
-        launch(player, null, SnowArc.thrown(hand.jobPoint(), eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z)))
+        launch(player, null, SnowArc.thrown(hand.jobPoint(), eye.jobPoint(), JobPoint(ray.x, ray.y, ray.z)), OriginSnowEffect.ball(scale))
     }
 
     fun respond(actor: OriginSantaScene, player: Player, hand: JobPoint) {
@@ -85,30 +87,28 @@ internal class OriginSnowFlights(
         launch(player, actor, SnowArc.reply(hand, aim))
     }
 
-    private fun launch(player: Player, reply: OriginSantaScene?, arc: SnowArc) {
+    private fun launch(player: Player, reply: OriginSantaScene?, arc: SnowArc, ball: List<JobPart> = OriginSnowEffect.ball()) {
         val scene = OriginJobScene(displays, world, 1, displayRange = PILLORY_VIEW_RANGE)
         try {
             val start = arc.point(0)
-            scene.show(OriginSnowEffect.ball().map { part ->
+            scene.show(ball.map { part ->
                 part.copy(at = start.offset(part.at.x, part.at.y, part.at.z))
             })
             world.playSound(start.inWorld(world), Sound.ENTITY_SNOWBALL_THROW, .54f, if (reply == null) 1.19f else .93f)
-            shots += Shot(player, reply, arc, scene)
+            shots += Shot(player, reply, arc, scene, ball)
         } catch (failure: Exception) {
             scene.close()
             throw failure
         }
     }
 
-    private fun hit(shot: Shot, at: Location, ray: Vector, reach: Double): SnowContact? {
-        val source = shot.player
+    /** A character in front of a drift is a throw target even when the private hand control took the click. */
+    fun target(source: Player, at: Location, ray: Vector, reach: Double): SnowContact? {
         val origin = at.toVector()
-        // Santa only answers the author of the hit. No bystander can be frozen on their behalf.
-        if (shot.reply != null) return snowPlayerContact(world, source, origin, ray, reach)
         var nearest: SnowContact? = null
         val actor = santa()
         if (actor != null && actor.near(at.jobPoint(), reach + 3)) {
-            val d = actor.hitDistance(at.jobPoint(), shot.direction, reach)
+            val d = actor.hitDistance(at.jobPoint(), JobPoint(ray.x, ray.y, ray.z), reach)
             if (d != null) nearest = SnowContact(d, SnowTarget(actor) {
                 if (santa() === actor) actor.crown() else null
             })
@@ -117,7 +117,8 @@ internal class OriginSnowFlights(
             if (player === source || player.hasMetadata("NPC") || !source.canSee(player) || !player.canSee(source)) continue
             nearest = snowPlayerContact(world, player, origin, ray, nearest?.distance ?: reach) ?: nearest
         }
-        return snowActorHit(source, at, ray, nearest?.distance ?: reach) ?: nearest
+        nearest = snowActorHit(source, at, ray, nearest?.distance ?: reach) ?: nearest
+        return sculptures?.contact(at.jobPoint(), ray, nearest?.distance ?: reach) ?: nearest
     }
 
     private fun advance(shot: Shot, now: Long): Boolean {
@@ -142,12 +143,16 @@ internal class OriginSnowFlights(
         shot.direction = JobPoint(ray.x, ray.y, ray.z)
         val wall = world.rayTraceBlocks(start, ray, distance, FluidCollisionMode.NEVER, true)
         val limit = wall?.hitPosition?.distance(origin) ?: distance
-        val contact = if (limit > .00001) hit(shot, start, ray, limit)?.takeIf {
-            it.distance <= limit && (wall == null || it.distance < limit)
-        } else null
+        // Santa only answers the author of the hit. No bystander can be frozen on their behalf.
+        val hit = when {
+            limit <= .00001 -> null
+            shot.reply != null -> snowPlayerContact(world, shot.player, origin, ray, limit)
+            else -> target(shot.player, start, ray, limit)
+        }
+        val contact = hit?.takeIf { it.distance <= limit && (wall == null || it.distance < limit) }
         OriginSnowEffect.trail(start, shot.direction, shot.age)
         if (contact == null && wall == null && shot.age < shot.arc.ticks) {
-            shot.scene.show(OriginSnowEffect.flight(to, shot.direction, shot.age))
+            shot.scene.show(OriginSnowEffect.flight(to, shot.direction, shot.age, shot.ball))
             return true
         }
         val point = start.add(ray.multiply(contact?.distance ?: limit))
@@ -157,8 +162,12 @@ internal class OriginSnowFlights(
         shot.scene.show(OriginSnowEffect.burst(center, shot.direction, 0, shot.character))
         OriginSnowEffect.impact(point, shot.direction, shot.character)
         if (contact != null) {
-            scores.hit(contact.target, now)
-            (contact.target.key as? OriginSantaScene)?.onHit(null, shot.player)
+            val target = contact.target.key
+            if (target is SnowBuild) sculptures?.grow(shot.player, target)
+            else {
+                scores.hit(contact.target, now)
+                (target as? OriginSantaScene)?.onHit(null, shot.player)
+            }
         }
         return true
     }

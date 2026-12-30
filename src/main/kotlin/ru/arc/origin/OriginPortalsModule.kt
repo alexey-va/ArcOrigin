@@ -861,7 +861,7 @@ object OriginPortalsModule : PluginModule, Listener {
         snow.start(world, active?.snowCover.orEmpty())
         if (world?.name == GUILD_WORLD && active != null && (active.snowCover.isNotEmpty() || active.santa != null)) {
             val plugin = ArcOriginPlugin.instance
-            snowballs = OriginSnowGame(world, plugin.flightDisplays(), snow::ownedDepth) { plaza.santa }
+            snowballs = OriginSnowGame(world, plugin.flightDisplays(), snow::ownedDepth, plugin.propDisplays()) { plaza.santa }
             snowballs?.bind(plugin)
         }
     }

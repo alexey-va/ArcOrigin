@@ -21,13 +21,15 @@ internal object OriginSnowEffect {
         JobPart("snow-crust", center.offset(dy = -.128), Material.PACKED_ICE, .156, .046, .156),
     )
 
-    fun ball(): List<JobPart> = model
+    fun ball(scale: Double = 1.0): List<JobPart> = if (scale == 1.0) model else model.map {
+        it.copy(at = it.at * scale, width = it.width * scale, height = it.height * scale, depth = it.depth * scale)
+    }
 
-    fun flight(at: JobPoint, direction: JobPoint, age: Int): List<JobPart> = buildList {
+    fun flight(at: JobPoint, direction: JobPoint, age: Int, ball: List<JobPart> = model): List<JobPart> = buildList {
         val spin = .31 * age
         val c = cos(spin)
         val s = sin(spin)
-        for (part in model) {
+        for (part in ball) {
             val (x, y, z) = part.at
             add(part.copy(at = at.offset(x, c * y - s * z, s * y + c * z), pitch = spin))
         }

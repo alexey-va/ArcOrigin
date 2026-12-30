@@ -98,6 +98,29 @@ before his ore delivery and clears the private cart when a player takes
 the job. His home, the seat top and the space beside the cart are configured
 together in the forge section of `modules/origin-scenes.yml`.
 
+### Snowballs and snowmen
+
+In `rc_origin_spawn`, click an owned drift with either mouse button to pick
+up snow. Aim elsewhere to throw, or click the snow again. The fourth scoop
+sets down a rolling ball. Walk into it to push it. Each block rolled adds
+0.06 to its diameter, from 0.70 to 1.60 blocks. After five blocks click the
+ball to stack a snowman facing you. A larger ball gives a taller figure.
+
+Bring one carrot, two stone blocks and two sticks. Hold the material and
+click a highlighted spot for each piece. Anyone can help. Add red wool on
+top for a hat and at the neck for a scarf, one block each. Named or custom
+items are preserved. Creative consumes nothing. Hitting a finished snowman
+with a snowball adds 0.045 to the diameter up to 1.90 if the figure fits.
+
+`OriginSnowGame` routes gestures and flights. `OriginSnowSculptures` owns the
+public models and private targets, `OriginSnowGround` checks the street and
+`OriginSnowFigure` scales the attached parts. Snow is never mined. Rolling
+balls disappear on departure or after two idle minutes, bare stacks after
+five minutes and decorated figures after 30 minutes without a new piece or
+growth. A reload or restart clears the scenes. Up to three builds per player
+and 24 across Spawn are active at once. Check with
+`./gradlew :test --tests 'ru.arc.origin.OriginSnow*Test' --tests ru.arc.origin.OriginWinterSnowTest`.
+
 ## Build and verification
 
 Use JDK 25. Unit tests use the shared Paper test kit. Redis integration tests run against disposable services and require Docker.

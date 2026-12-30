@@ -2,6 +2,8 @@ package ru.arc.origin
 
 import io.papermc.paper.event.player.PlayerArmSwingEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
+import org.bukkit.FluidCollisionMode
+import org.bukkit.GameMode
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
@@ -18,25 +20,32 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.plugin.Plugin
+import org.bukkit.util.BoundingBox
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.scene.PaperSpatialSpace
 import java.util.UUID
 
 /** A snowball is a temporary prop. Neither the drift nor the player's inventory is modified. */
 internal class OriginSnowGame(
     private val world: World, private val displays: PaperPacketDisplays,
-    private val drift: (Block) -> Int?, private val santa: () -> OriginSantaScene?,
+    private val drift: (Block) -> Int?, scenery: PaperPacketDisplays = displays, private val santa: () -> OriginSantaScene?,
 ) : Listener, AutoCloseable {
-    private class Hand(val player: Player, val until: Long)
+    private class Hand(val player: Player, val until: Long, val scoops: Int) {
+        val scale get() = 1.0 + (scoops - 1) * .35
+    }
+    private val space = PaperSpatialSpace()
+    internal val sculptures = OriginSnowSculptures(world, scenery)
     private val carry = PilloryCarry(displays)
     private val scores = OriginSnowScores(displays)
-    val flights = OriginSnowFlights(world, displays, scores, santa)
+    val flights = OriginSnowFlights(world, displays, scores, sculptures, santa)
     private val hands = mutableMapOf<UUID, Hand>()
     private val recent = mutableMapOf<UUID, Long>()
     private var controls: OriginJobControls? = null
     private var tick = 0L
 
-    fun bind(plugin: ArcOriginPlugin) {
-        controls = OriginJobControls(plugin, displays, ::toss)
+    fun bind(plugin: Plugin) {
+        controls = OriginJobControls(plugin, displays) { click(it, null) }
         plugin.server.pluginManager.registerEvents(this, plugin)
     }
 
@@ -59,15 +68,29 @@ internal class OriginSnowGame(
 
     private fun gather(player: Player, block: Block): Boolean {
         val id = player.uniqueId
+        if (block.world !== world || player.world !== world) return false
         val depth = drift(block) ?: return false
-        if (block.world !== world || !free(player)) return false
-        if (input(id)) return true
+        if (!free(player)) return false
+        if (id in recent) return true
         val top = block.location.add(.5, depth / 8.0, .5)
         if (player.eyeLocation.distanceSquared(top) > 6.5 * 6.5) return false
         recent[id] = tick + 3
-        hands[id] = Hand(player, tick + 240)
-        carry.model(player, OriginSnowEffect.ball())
+        val scoops = (hands[id]?.scoops ?: 0) + 1
+        if (scoops >= 4) {
+            if (sculptures.begin(player, top.jobPoint())) {
+                drop(id)
+                OriginSnowEffect.gather(top)
+            }
+            return true
+        }
+        sculptures.holding(id)
+        val hand = Hand(player, tick + 240, scoops)
+        hands[id] = hand
+        carry.model(player, OriginSnowEffect.ball(hand.scale))
         aim(player)
+        val hint = if (scoops == 3) snowHint("Ещё раз по снегу и можно катить", "One more scoop to start rolling", player, true)
+            else snowHint("По снегу — лепить · В цель — бросить", "Pack snow or aim to throw", player, true)
+        player.sendActionBar(hint)
         OriginSnowEffect.gather(top)
         return true
     }
@@ -75,13 +98,39 @@ internal class OriginSnowGame(
     /** Fallback for Creative instant breaks. A break following a pickup must not also throw it. */
     fun protect(player: Player, block: Block) = gather(player, block)
 
-    private fun toss(player: Player): Boolean {
+    // The private Interaction around the eye often eats the block event, especially on thin layers.
+    private fun aimedDrift(player: Player): Block? {
+        val eye = player.eyeLocation
+        val ray = eye.direction
+        val distance = if (player.gameMode == GameMode.CREATIVE) 5.0 else 4.5
+        val end = eye.toVector().add(ray.clone().multiply(distance))
+        if (!space.known(world, BoundingBox.of(eye.toVector(), end).expand(.001), player)) return null
+        val hit = world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, false) ?: return null
+        val block = hit.hitBlock?.takeIf { drift(it) != null } ?: return null
+        return block.takeIf { flights.target(player, eye, ray, hit.hitPosition.distance(eye.toVector())) == null }
+    }
+
+    private fun click(player: Player, block: Block?): Boolean {
         val id = player.uniqueId
         if (id in recent) return true
-        if (hands[id]?.player !== player) return false
+        val held = hands[id]
+        if (held == null) {
+            if (sculptures.active && free(player) && sculptures.click(player)) {
+                recent[id] = tick + 4
+                return true
+            }
+            return block != null && gather(player, block)
+        }
+        if (held.player !== player) return false
+        if (!free(player)) {
+            drop(id)
+            return true
+        }
+        val snow = aimedDrift(player)
+        if (snow != null && gather(player, snow)) return true
         drop(id)
         recent[id] = tick + 5
-        if (free(player)) flights.launch(player)
+        flights.launch(player, held.scale)
         return true
     }
 
@@ -92,20 +141,20 @@ internal class OriginSnowGame(
             if (input(event.player.uniqueId)) event.isCancelled = true
             return
         }
-        if (toss(event.player) || event.clickedBlock?.let { gather(event.player, it) } == true)
-            event.isCancelled = true
+        if (click(event.player, event.clickedBlock)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onAttack(event: PrePlayerAttackEntityEvent) {
-        if (toss(event.player)) event.isCancelled = true
+        if ((input(event.player.uniqueId) || controls?.owns(event.player, event.attacked) == true) &&
+            click(event.player, null)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
-        if (input(event.player.uniqueId)) {
+        if (input(event.player.uniqueId) || controls?.owns(event.player, event.rightClicked) == true) {
             event.isCancelled = true
-            if (event.hand == EquipmentSlot.HAND) toss(event.player)
+            if (event.hand == EquipmentSlot.HAND) click(event.player, null)
         }
     }
 
@@ -114,7 +163,7 @@ internal class OriginSnowGame(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onSwing(event: PlayerArmSwingEvent) {
-        if (event.hand == EquipmentSlot.HAND && toss(event.player)) event.isCancelled = true
+        if (event.hand == EquipmentSlot.HAND && click(event.player, null)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -138,6 +187,7 @@ internal class OriginSnowGame(
     private fun leave(id: UUID) {
         drop(id)
         recent.remove(id)
+        sculptures.leave(id)
         flights.leave(id)
         scores.leave(id)
         santa()?.leave(id)
@@ -154,12 +204,14 @@ internal class OriginSnowGame(
             }
             carry.tick(now)
         }
+        sculptures.tick(controls) { it.uniqueId !in hands && free(it) }
         scores.tick(now)
         flights.tick(now)
     }
 
     override fun close() {
         HandlerList.unregisterAll(this)
+        sculptures.close()
         controls?.close()
         controls = null
         hands.clear()
