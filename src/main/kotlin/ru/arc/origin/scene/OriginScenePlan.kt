@@ -248,6 +248,7 @@ internal data class OriginSceneDefinition(
     val cycles: List<OriginSceneCycle>,
     val audienceHeight: Double? = null,
     val wallRhythm: BankWallRhythm? = null,
+    val benchTicks: Int = 14,
 ) {
     private fun validateSound(step: OriginSceneStep.Sound, stepContext: String) {
         require(step.actorId != null || step.anchor != null) { "$stepContext has no location" }
@@ -612,6 +613,7 @@ internal data class OriginScenePlan(
                 audienceRange = boundedReal(source, "$root.audience-range", 48.0, 4.0..128.0),
                 audienceHeight = if (id == OriginBankQueue.ID)
                     boundedReal(source, "$root.audience-height", 2.5, 1.0..4.0) else null,
+                benchTicks = if (id == OriginBankQueue.ID) boundedInteger(source, "$root.bench-transition-ticks", 14, 8..30) else 14,
                 wallRhythm = if (id == OriginBankQueue.ID && "wall-guest" in anchors) {
                     val defaults = BankWallRhythm()
                     BankWallRhythm(

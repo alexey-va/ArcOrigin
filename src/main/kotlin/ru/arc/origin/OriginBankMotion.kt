@@ -20,8 +20,12 @@ internal class BankStage(
         scene.anchors.getValue("aside").point(), scene.anchors.getValue("queue").point(),
         scene.actors.getValue(Artisan.NINA.id).home.point(),
     ) {
+        seats = OriginBankSeats.from(scene)
         minerInQueue = scene.cycles.any { it.id == BankVisitor.MINER.cycle }
     }
+
+    var seats: OriginBankSeats? = null
+        private set
 
     // The old two-play hall still has Zina behind Taya during a rolling update.
     var minerInQueue = true

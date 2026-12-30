@@ -61,7 +61,8 @@ internal class OriginScribeCast(
                 val npc = diningRegistry()?.getById(id) ?: continue
                 if (npc.uniqueId != uuid || !npc.isSpawned) continue
                 val at = npc.entity.location
-                if (at.world !== world || viewers.none { it.location.distanceSquared(at) <= RANGE * RANGE }) continue
+                val range = if (id in bankActors && OriginAmbientScenesModule.bankStage()?.seats != null) BANK_RANGE else RANGE
+                if (at.world !== world || viewers.none { it.location.distanceSquared(at) <= range * range }) continue
                 if (!OriginScribeBody(world, displays, OriginArtisan.FRAME, id, uuid, true).mount(at.jobPoint(), viewers)) {
                     retry[id] = frame + 20
                 }
@@ -81,6 +82,8 @@ internal class OriginScribeCast(
     }
 
     companion object {
+        // The upstairs waiting room spans 27 blocks from the north landing to the cashier.
+        const val BANK_RANGE = 30.0
         const val RANGE = 24.0
         // Hysteresis keeps a player at the edge from toggling the entire figure with each step.
         const val EXIT_RANGE = 28.0

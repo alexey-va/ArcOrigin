@@ -53,10 +53,11 @@ internal enum class BankCostume(
             parts.add(JobPart("costume-$key", torso.localPoint(x, y, z), mat, w, h, d,
                 torso.yaw, pitch = torso.pitch, worldLight = true))
         }
-        fun skirt(key: String, mat: Material, drop: Double, w: Double, h: Double, d: Double) {
+        fun skirt(key: String, mat: Material, drop: Double, w: Double, h: Double, d: Double, lap: Double = .486) {
             // The skirt stays over the stepping knees when the visitor bows across the counter.
-            parts.add(JobPart("costume-$key", pose.feet.offset(dy = pose.hipHeight - drop), mat, w, h, d,
-                torso.yaw, worldLight = true))
+            val part = JobPart("costume-$key", pose.feet.offset(dy = pose.hipHeight - drop), mat, w, h, d,
+                torso.yaw, worldLight = true)
+            parts.add(pose.skirtPose(part, drop, lap))
         }
 
         val white = Material.WHITE_WOOL
@@ -104,8 +105,8 @@ internal enum class BankCostume(
                 face("rose", Material.PINK_WOOL, -.175, .203, .272, .128, .123, .060)
                 face("veil", white, .0, .027, -.207, .603, .540, .157)
                 cloth("train", white, .0, .014, -.168, .630, .911, .112)
-                skirt("skirt", white, .112, .550, .248, .475)
-                skirt("flounce", Material.WHITE_CONCRETE, .298, .652, .145, .598)
+                skirt("skirt", white, .112, .550, .248, .475, .322)
+                skirt("flounce", Material.WHITE_CONCRETE, .298, .652, .145, .598, .213)
             }
             COURIER -> {
                 face("smile", Material.RED_TERRACOTTA, -.037, -.146, .243, .133, .041, .020)
@@ -155,7 +156,9 @@ internal enum class BankCostume(
                 for (s in intArrayOf(-1, 1)) {
                     face("fold-$s", white, s * .143, .412 + s * .012, .0, .247, .113, .513)
                 }
-                cloth("apron", white, .0, -.131, .131, .417, .824, .043)
+                // Gather the apron at the lap without moving its top edge below the scarf.
+                val tuck = .128 * (pose.bench?.drape ?: .0)
+                cloth("apron", white, .0, -.131 + tuck, .131, .417, .824 - 2 * tuck, .043)
                 cloth("scarf", red, .0, .241, .0, .523, .104, .335)
             }
             SPECTATOR -> {

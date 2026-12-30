@@ -5,11 +5,12 @@ import ru.arc.origin.BankCue
 import ru.arc.origin.BankStage
 import ru.arc.origin.BankVisitor
 import ru.arc.origin.JobPoint
+import ru.arc.origin.OriginBankSeats
 import ru.arc.origin.OriginBankWallGuest
 import java.util.UUID
 import kotlin.math.abs
 
-/** Roles change only at the entrance. The next customer keeps their face, place and reply. */
+/** Only the two customers speaking in the current scene need a Citizens navigator. */
 internal class OriginBankQueue(val scene: OriginSceneDefinition) {
     val stage = BankStage(scene)
     val wallGuest = wallGuest(scene)
@@ -24,7 +25,17 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
     private val waiting get() = front.next.takeIf { it.cycle in scripts } ?: BankVisitor.PASSBOOK
     val due get() = (if (served) waiting else front).cycle
 
+    fun home(id: Int): OriginScenePoint? {
+        val places = stage.seats?.places ?: return null
+        return when (id) {
+            front.actorId -> places.getValue(front).exit
+            waiting.actorId -> places.getValue(waiting).exit
+            else -> null
+        }
+    }
+
     fun begin(cycle: String) {
+        stage.seats?.reset()
         front = requireNotNull(BankVisitor.byCycle(cycle))
         served = false
     }
@@ -66,6 +77,7 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
 
     /** Release runs after the return walk, including interruptions. Time away never skips a turn. */
     fun pause(coordinator: OriginSceneCoordinator, now: Long, cooldown: Long) {
+        stage.seats?.reset()
         served = true
         coordinator.delay(ID, due, now + cooldown)
     }
@@ -93,6 +105,7 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
             }
             // Validate both marks before a reload can replace the last usable stage.
             val spectator = wallGuest(scene)
+            val seats = OriginBankSeats.from(scene)
             val cashier = scene.actors.values.singleOrNull { it.clickReply == null }
             require(cashier != null && cashier.id == Artisan.NINA.id && scene.maxConcurrentCycles == 1 && scene.audienceHeight != null) {
                 "Only the Blokbank cashier must leave clicks to the bank"
@@ -109,6 +122,15 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
                     }
                 }
                 val visitor = requireNotNull(BankVisitor.byCycle(cycle.id))
+                if (seats != null) {
+                    val moves = cycle.steps.filterIsInstance<OriginSceneStep.Move>()
+                    for (customer in listOf(visitor, visitor.next)) {
+                        val last = moves.lastOrNull { it.actorId == customer.actorId }
+                        require(last?.anchor == "seat-" + customer.cycle) {
+                            "Blokbank guest $customer must return to their own bench"
+                        }
+                    }
+                }
                 require(visitor == BankVisitor.PASSBOOK || visitor == BankVisitor.TICKET || !cycle.visitorReply.isNullOrBlank()) {
                     "Blokbank guest ${cycle.id} has no click reply"
                 }

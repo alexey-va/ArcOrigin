@@ -9,6 +9,9 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal const val SEATED_KNEE = .423
+internal const val THIGH_WIDTH = .239
+
 /** Feet and grips are in world space. Only the body yaw uses Bukkit degrees. */
 internal data class ScribePose @JvmOverloads constructor(
     val feet: JobPoint,
@@ -23,6 +26,7 @@ internal data class ScribePose @JvmOverloads constructor(
     val strideWeight: Double? = null,
     val smith: SmithStance? = null,
     val braced: Boolean = false,
+    val bench: BankSeatPose? = null,
 ) {
     val step = sin(stride) * (strideWeight ?: 1.0)
     val lift = cos(stride) * (strideWeight ?: abs(step))
@@ -111,8 +115,9 @@ private fun scribeFigure(
     } else if (bank) {
         // The skirt follows the hips, leaving the two shins and boots free to step under its hem.
         val hem = if (artisan == Artisan.ZINAIDA) .326 else .238
-        add(JobPart("skirt", local(.0, hip - hem / 2 + .01, .0), artisan.trousers,
-            .535, hem, .334, yaw, worldLight = true))
+        val skirt = pose.skirtPose(JobPart("skirt", local(.0, hip - hem / 2 + .01, .0), artisan.trousers,
+            .535, hem, .334, yaw, worldLight = true), hem / 2 - .01)
+        add(skirt)
         when (artisan) {
             Artisan.NINA -> {
                 cloth("blouse", artisan.apron, .0, .402, .130, .316, .582, .041)
@@ -127,8 +132,11 @@ private fun scribeFigure(
                 cloth("lace", Material.WHITE_TERRACOTTA, .0, .540, .147, .197, .217, .045)
                 cloth("rose", stripe, -.144, .480, .170, .109, .112, .052)
                 for (s in intArrayOf(-1, 1)) {
-                    add(JobPart("rose-$s", local(s * .157, hip - .159 + s * .052, s * .174),
-                        if (s == 1) Material.PINK_WOOL else stripe, .114, .103, .030, yaw, worldLight = true))
+                    val at = if (pose.bench == null) local(s * .157, hip - .159 + s * .052, s * .174)
+                        else skirt.localPoint(-s * .157, (-.006 + s * .052) * skirt.height / hem,
+                            s * (skirt.depth / 2 + .007) + if (s < 0) .029 * pose.bench.drape else .0)
+                    add(JobPart("rose-$s", at, if (s == 1) Material.PINK_WOOL else stripe,
+                        .114, .103, .030, yaw, pitch = skirt.pitch, worldLight = true))
                 }
             }
             Artisan.TAISIYA -> {
@@ -232,22 +240,28 @@ private fun scribeFigure(
     }
 
     val covered = seated?.solidTable == true
+    val bench = pose.bench
     for (side in intArrayOf(1, -1)) {
         val name = if (side == 1) "right" else "left"
         val step = side * stride
-        val sole = .085 * maxOf(.0, side * pose.lift)
+        val transfer = bench?.step(side) ?: .0
+        val sole = if (bench == null) .085 * maxOf(.0, side * pose.lift) else .26 * transfer * (1 - transfer)
         val boot = if (kaspar) .124 else .231
-        val foot = if (seated == null) .196 * step else .423
+        val foot = bench?.ankle(transfer) ?: if (seated == null) .196 * step else SEATED_KNEE
         val ankle = legAt(side * .123, sole + boot, foot)
-        val knee = if (seated != null) legAt(side * .123, hip, if (covered) .274 else .423)
-            else legAt(side * .123, (sole + boot + hip) * .50, .098 * step + .50 * pose.crouch + sole, .35)
-        val thigh = legAt(side * .123, hip + .018, .0, .0)
+        val knee = when {
+            seated != null -> legAt(side * .123, hip, if (covered) .274 else SEATED_KNEE)
+            bench != null -> legAt(side * .123, hip - (hip - boot - sole) * .5 * (1 - bench.fold),
+                bench.knee(foot, pose.crouch))
+            else -> legAt(side * .123, (sole + boot + hip) * .50, .098 * step + .50 * pose.crouch + sole, .35)
+        }
+        val thigh = legAt(side * .123, hip + .018 * (1 - (bench?.fold ?: .0)), .0, .0)
         fun leg(key: String, mat: Material, top: JobPoint, end: JobPoint, w: Double) {
             val v = top - end
             add(JobPart("$name-$key", top - v * .5, mat, w, sqrt(v.dot(v)) + .019, w, stance,
                 pitch = atan2(v.dot(aheadLeg), v.y), worldLight = true))
         }
-        leg("thigh", trousers ?: if (kaspar) white else slate, thigh, knee, .239)
+        leg("thigh", trousers ?: if (kaspar) white else slate, thigh, knee, THIGH_WIDTH)
         if (!covered) {
             leg("shin", trousers ?: if (seated != null) slate else if (kaspar) pale else white, knee, ankle, .231)
             add(JobPart("$name-boot", legAt(side * .123, sole + boot / 2, foot + .020),

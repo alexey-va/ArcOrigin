@@ -109,6 +109,7 @@ object OriginAmbientScenesModule : PluginModule, Listener {
     internal fun bankCue(actorId: Int) = service?.bankCue(actorId)
 
     internal fun bankWallGuest() = service?.bankWallGuest
+    internal fun bankStage() = service?.bankStage
 
     internal fun waitingCue(id: Int) = service?.waitingCue(id)
 
@@ -249,6 +250,7 @@ private class OriginSceneService(
     private val coordinator = OriginSceneCoordinator()
     private val bankQueue = plan.scenes.firstOrNull { it.id == OriginBankQueue.ID }?.let(::OriginBankQueue)
     val bankWallGuest get() = bankQueue?.wallGuest
+    val bankStage get() = bankQueue?.stage
     private val replyOwner = UUID.randomUUID()
     private val savva = OriginSavvaSeat(plan)
     private val visits = ForgeVisits()
@@ -566,6 +568,11 @@ private class OriginSceneService(
             if (manual) "manual" else "ambient",
         )
         try {
+            // The previous speaker is already seated again. Transfer just the concealed route owner.
+            if (bankQueue?.scene === scene && bankQueue.stage.seats != null) {
+                val world = requireNotNull(Bukkit.getWorld(plan.world))
+                cycle.actorIds.filter { bankQueue.home(it) != null }.forEach { teleportHome(running, it, world) }
+            }
             savva.stand(cycle.actorIds)
             cycle.actorIds.mapNotNull(::npc).forEach {
                 it.entity.addScoreboardTag(BUSY_TAG)
@@ -780,6 +787,12 @@ private class OriginSceneService(
             finish(running, "stall-gate-unavailable")
             return
         }
+        val bank = bankQueue?.takeIf { it.scene === running.scene }
+        val seats = bank?.stage?.seats
+        if (seats != null && seats.rise(step.actorId, Bukkit.getCurrentTick())) {
+            later(running, seats.ticks.toLong()) { move(running, index, step) }
+            return
+        }
         val moves = consecutiveOriginSceneMoves(running.cycle.steps, index)
         val finalMove = moves.last()
         val finalPoint = running.scene.anchors.getValue(finalMove.anchor)
@@ -800,8 +813,12 @@ private class OriginSceneService(
             return
         }
         awaitRoute(running, actor, destination, moves.sumOf { it.timeoutTicks }) { success ->
-            if (success) running.execution.advanceAfterCompletedSteps(index, index + moves.size)
-            else finish(running, "route-timeout")
+            if (!success) finish(running, "route-timeout")
+            else if (seats != null && finalPoint == bank.home(step.actorId) && seats.sit(step.actorId, Bukkit.getCurrentTick())) {
+                later(running, seats.ticks.toLong()) {
+                    running.execution.advanceAfterCompletedSteps(index, index + moves.size)
+                }
+            } else running.execution.advanceAfterCompletedSteps(index, index + moves.size)
         }
     }
 
@@ -1322,6 +1339,23 @@ private class OriginSceneService(
         }
     }
 
+    private fun actorHome(running: ActiveOriginSceneCycle, id: Int) =
+        bankQueue?.takeIf { it.scene === running.scene }?.home(id) ?: running.scene.actors.getValue(id).home
+
+    private fun finishHome(running: ActiveOriginSceneCycle, reason: String) {
+        running.resources.restorePoses()
+        val seats = bankQueue?.takeIf { it.scene === running.scene }?.stage?.seats
+        if (seats != null) {
+            var settling = false
+            for (id in running.cycle.actorIds) if (seats.sit(id, Bukkit.getCurrentTick())) settling = true
+            if (settling) {
+                later(running, seats.ticks.toLong(), allowReturning = true) { running.execution.completeReturn(reason) }
+                return
+            }
+        }
+        running.execution.completeReturn(reason)
+    }
+
     private fun returnHome(running: ActiveOriginSceneCycle, reason: String, keepMounted: Boolean) {
         info("ORIGIN_SCENE phase=CYCLE_RETURNING scene={} cycle={} reason={}", running.scene.id, running.cycle.id, reason)
         val world = Bukkit.getWorld(plan.world)
@@ -1332,7 +1366,7 @@ private class OriginSceneService(
         val routedActorIds = linkedSetOf<Int>()
         originSceneReturnActorIds(running.cycle.actorIds, running.mountedPairs, keepMounted).forEach { actorId ->
             val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return@forEach
-            val home = running.scene.actors.getValue(actorId).home.inWorld(world)
+            val home = actorHome(running, actorId).inWorld(world)
             if (bankQueue?.scene === running.scene && actor.entity.location.distanceSquared(home) <= .04) {
                 smoothNpcRotation(actor, home.yaw, home.pitch)
                 return@forEach
@@ -1351,8 +1385,7 @@ private class OriginSceneService(
             else teleportHome(running, actorId, world)
         }
         if (routedActorIds.isEmpty()) {
-            running.resources.restorePoses()
-            running.execution.completeReturn(reason)
+            finishHome(running, reason)
             return
         }
         awaitReturns(running, reason, 400L, world, routedActorIds, mutableSetOf())
@@ -1378,8 +1411,7 @@ private class OriginSceneService(
                 }
             }
             if (completedActorIds.containsAll(routedActorIds)) {
-                running.resources.restorePoses()
-                running.execution.completeReturn(reason)
+                finishHome(running, reason)
             } else if (remainingTicks <= 4L) {
                 routedActorIds.filterNot(completedActorIds::contains).forEach { actorId ->
                     npc(actorId)?.takeIf(NPC::isSpawned)?.let { actor ->
@@ -1389,15 +1421,14 @@ private class OriginSceneService(
                     teleportHome(running, actorId, world)
                     completedActorIds += actorId
                 }
-                running.resources.restorePoses()
-                running.execution.completeReturn("$reason-return-timeout")
+                finishHome(running, "$reason-return-timeout")
             } else awaitReturns(running, reason, remainingTicks - 4L, world, routedActorIds, completedActorIds)
         }
     }
 
     private fun teleportHome(running: ActiveOriginSceneCycle, actorId: Int, world: World) {
         val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return
-        val home = running.scene.actors.getValue(actorId).home.inWorld(world)
+        val home = actorHome(running, actorId).inWorld(world)
         val entity = actor.entity
         val current = entity.location
         if (current.world != home.world || current.distanceSquared(home) > 1.0e-8) {
@@ -1418,7 +1449,7 @@ private class OriginSceneService(
         val failures = mutableListOf<Exception>()
         originSceneReturnActorIds(running.cycle.actorIds, running.mountedPairs, keepMounted).forEach { actorId ->
             val actor = npc(actorId)?.takeIf(NPC::isSpawned) ?: return@forEach
-            val home = running.scene.actors.getValue(actorId).home.inWorld(world)
+            val home = actorHome(running, actorId).inWorld(world)
             try {
                 check(actor.entity.teleport(home)) { "NPC $actorId home teleport rejected" }
                 NpcRouteRotation.afterTeleport(actor, home.yaw, home.pitch)

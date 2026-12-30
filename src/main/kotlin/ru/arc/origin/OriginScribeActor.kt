@@ -111,7 +111,9 @@ internal class OriginScribeBody(
             plain ?: displays.createAudienceGroup { visibleTo(it) && it !in outline }.also { plain = it }
         })
     private val wall = if (resident && artisan == Artisan.NINA) OriginBankWallDisplay(displays, world, frame, ::group) else null
+    private val benches = if (resident && guest) OriginBankBenchDisplay(npcId, displays, world, frame, ::group) else null
     val displayCount get() = model.parts.size + outline.displayCount + (wall?.displayCount ?: 0) +
+        (benches?.displayCount ?: 0) +
         (motion.guide?.displayCount ?: 0)
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
@@ -273,6 +275,7 @@ internal class OriginScribeBody(
             } else blendScribePose(from, nextPose, blend / 3.0)
         } ?: nextPose
         val visitor = motion.bankVisitor
+        benches?.show(OriginAmbientScenesModule.bankStage(), visitor, skin)
         val offstage = guest && visitor == null
         if (backstage != offstage) {
             backstage = offstage
@@ -282,7 +285,7 @@ internal class OriginScribeBody(
             }
         }
         if (offstage) {
-            // The native NPC stays concealed. The returning customer has left, along with their hitbox.
+            // The seated copy now owns this place. Clear the route figure and its hitbox together.
             if (figure.isNotEmpty()) {
                 model.show(emptyList())
                 outline.show(emptyList())
@@ -331,7 +334,11 @@ internal class OriginScribeBody(
     private fun withinStage(viewer: Player): Boolean {
         if (bank && !OriginAmbientScenesModule.bankVisible(npcId, uuid, viewer.y)) return false
         if (!resident && artisan == null) return true
-        val range = if (resident && viewer in hidden) OriginScribeCast.EXIT_RANGE else OriginScribeCast.RANGE
+        val range = when {
+            bank && OriginAmbientScenesModule.bankStage()?.seats != null -> OriginScribeCast.BANK_RANGE
+            resident && viewer in hidden -> OriginScribeCast.EXIT_RANGE
+            else -> OriginScribeCast.RANGE
+        }
         return viewer.location.jobPoint().near(feet, range)
     }
 
@@ -471,6 +478,7 @@ internal class OriginScribeBody(
         release(model::close)
         release { motion.guide?.close() }
         release { wall?.close() }
+        release { benches?.close() }
         release { plain?.close() }
         plain = null
         release { audience?.close() }

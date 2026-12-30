@@ -1,5 +1,6 @@
 package ru.arc.origin
 
+import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.entity.LivingEntity
@@ -19,6 +20,7 @@ internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Bo
     private val bank = Artisan.byId(id)?.bankActor == true
     private var performing = false
     private var waitingCue: BankCue? = null
+    private var sitting = .0
     val bankVisitor get() = waitingCue?.cycle
     private var last: JobPoint? = null
     private var yaw = .0
@@ -106,7 +108,10 @@ internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Bo
         val carry = saddle || tongs
         val cue = if (bank) OriginAmbientScenesModule.bankCue(id) else null
         val waiting = if (bank) OriginAmbientScenesModule.waitingCue(id) else null
-        val refresh = cue != null || performing || waiting !== waitingCue
+        val seats = waiting?.stage?.seats
+        val amount = seats?.amount(id, Bukkit.getCurrentTick()) ?: .0
+        val refresh = cue != null || performing || waiting !== waitingCue || amount != sitting
+        sitting = amount
         waitingCue = waiting
         performing = cue != null
         if (refresh || scan || dirty || before == null || carry != carrying) equipment(actor)
@@ -175,7 +180,13 @@ internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Bo
             return if (greeting != null && moving == .0 && contact == 0) deskStance(id, pose, main?.type) else pose
         }
         if (bank) {
-            val frame = bankFrame(id, walking(), cue ?: waitingCue, main?.type)
+            val frame = if (sitting > .0 && seats != null) {
+                val seat = seats.places.getValue(requireNotNull(BankVisitor.byCycle(waiting.cycle)))
+                // Keep the seat's own prop and heading while the previous pair finishes their dialogue.
+                val glance = if (cue?.cycle == "passbook" && (waiting.cycle == "passbook" || waiting.cycle == "ticket"))
+                    walking().look else null
+                seat.frame(waiting, sitting, main?.type, glance)
+            } else bankFrame(id, walking(), cue ?: waitingCue, main?.type)
             props = frame.parts
             return frame.pose
         }

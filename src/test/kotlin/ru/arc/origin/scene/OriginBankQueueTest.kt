@@ -8,6 +8,7 @@ import ru.arc.npc.findNpcGridPath
 import ru.arc.origin.Artisan
 import ru.arc.origin.BankVisitor
 import ru.arc.origin.OriginScribeCast
+import ru.arc.origin.bankBenchParts
 import ru.arc.origin.bankHeading
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
@@ -91,7 +92,7 @@ class OriginBankQueueTest : FreeSpec({
         shouldThrow<IllegalArgumentException> { scene.copy(cycles = listOf(unknown) + scene.cycles.drop(1)).validate() }
     }
 
-    "each play stages two visitors on carpet, off the player's side, then walks them home" {
+    "each pair can go around the atrium and walk back to their own seats without crossing the player window" {
         scene.cycles.map { it.id } shouldBe BankVisitor.entries.map { it.cycle }
         scene.cycles.size shouldBe 10
         val cashier = scene.actors.values.single { it.clickReply == null }
@@ -104,25 +105,21 @@ class OriginBankQueueTest : FreeSpec({
         scene.cycles.forEach { cycle ->
             val moves = cycle.steps.filterIsInstance<OriginSceneStep.Move>()
             moves.map { it.actorId }.toSet() shouldBe visitors
-            // The first entrance starts on stone. Subsequent visits start on the carpet.
-            val homes = scene.actors.filterKeys { it in visitors }.mapValues { it.value.home.cell() }
-            for (start in listOf(homes.mapValues { it.value.copy(z = 7) }, homes)) {
-                val positions = start.toMutableMap()
-                for (move in moves) {
-                    val point = scene.anchors.getValue(move.anchor)
-                    point.y shouldBe 78.0625
-                    val from = positions.getValue(move.actorId)
-                    val path = findNpcGridPath(from, listOf(point.cell()), route) { cell ->
-                        cell == from || cell !in positions.values
-                    }
-                    path?.last() shouldBe point.cell()
-                    positions[move.actorId] = point.cell()
+            val bank = OriginBankQueue(scene)
+            bank.begin(cycle.id)
+            val homes = visitors.associateWith { requireNotNull(bank.home(it)).cell() }
+            val positions = homes.toMutableMap()
+            for (move in moves) {
+                val point = scene.anchors.getValue(move.anchor)
+                (point.y == 78.0625 || point.y == 78.0) shouldBe true
+                val from = positions.getValue(move.actorId)
+                val path = findNpcGridPath(from, listOf(point.cell()), route) { cell ->
+                    cell == from || cell !in positions.values
                 }
+                path?.last() shouldBe point.cell()
+                positions[move.actorId] = point.cell()
             }
-            for (id in visitors) {
-                val last = moves.last { it.actorId == id }
-                scene.anchors.getValue(last.anchor) shouldBe scene.actors.getValue(id).home
-            }
+            positions shouldBe homes
             val lines = cycle.steps.filterIsInstance<OriginSceneStep.Speech>()
             lines.map { it.actorId }.toSet() shouldBe scene.actors.keys
             val lead = requireNotNull(BankVisitor.byCycle(cycle.id))
@@ -151,6 +148,51 @@ class OriginBankQueueTest : FreeSpec({
             }
             (remaining <= 0) shouldBe true
         }
+    }
+
+    "all ten guests have independent seats and only the called guest stands up" {
+        val bank = OriginBankQueue(scene)
+        val seats = requireNotNull(bank.stage.seats)
+        seats.benches.size shouldBe 5
+        for ((first, second) in seats.benches) {
+            val parts = bankBenchParts(first.tread, second.tread, first.exit.yaw.toDouble())
+            parts.map { it.key }.toSet() shouldBe setOf("back", "crest", "left", "right")
+            parts.all { it.worldLight && it.block && it.at.y - it.height / 2 >= 78.5 } shouldBe true
+        }
+        seats.places.size shouldBe 10
+        seats.places.values.map { it.tread }.distinct().size shouldBe 10
+        for (person in BankVisitor.entries) {
+            bank.begin(person.cycle)
+            val id = person.actorId
+            bank.home(id) shouldBe seats.places.getValue(person).exit
+            bank.home(person.next.actorId) shouldBe seats.places.getValue(person.next).exit
+            bank.home(Artisan.NINA.id) shouldBe null
+            seats.amount(id, 100) shouldBe 1.0
+            seats.rise(id, 100) shouldBe true
+            seats.rise(id, 101) shouldBe false
+            seats.amount(id, 100 + seats.ticks / 2) shouldBe .5
+            seats.amount(id, 100 + seats.ticks) shouldBe .0
+            seats.amount(person.next.actorId, 200) shouldBe 1.0
+            seats.sit(id, 200) shouldBe true
+            seats.sit(id, 201) shouldBe false
+            seats.amount(id, 200 + seats.ticks / 2) shouldBe .5
+            seats.amount(id, 200 + seats.ticks) shouldBe 1.0
+            seats.rise(id, 300) shouldBe true
+            val halfway = 300 + seats.ticks / 2
+            seats.sit(id, halfway) shouldBe true
+            seats.amount(id, halfway) shouldBe .5
+            bank.pause(OriginSceneCoordinator(), 500, 3000)
+            seats.amount(id, 500) shouldBe 1.0
+        }
+    }
+
+    "a partial seating chart, a duplicate or an exit behind a railing cannot replace the hall" {
+        fun altered(mark: OriginScenePoint) = scene.copy(anchors = scene.anchors + ("seat-miner" to mark))
+        val mark = scene.anchors.getValue("seat-fish")
+        shouldThrow<IllegalArgumentException> { scene.copy(anchors = scene.anchors - "seat-baker").validate() }
+        shouldThrow<IllegalArgumentException> { altered(mark).validate() }
+        shouldThrow<IllegalArgumentException> { altered(mark.copy(x = -60.5)).validate() }
+        shouldThrow<IllegalArgumentException> { altered(mark.copy(yaw = 45f)).validate() }
     }
 
     "the opening visitors answer but leave their cashier and the other floor alone" {
@@ -222,9 +264,21 @@ class OriginBankQueueTest : FreeSpec({
     }
 
     "the two-play config from the previous release can finish its round during a rolling upgrade" {
-        val old = scene.copy(cycles = scene.cycles.take(2))
+        val old = scene.copy(
+            cycles = scene.cycles.take(2).map { play ->
+                play.copy(steps = play.steps.map { step ->
+                    if (step is OriginSceneStep.Move && step.anchor.startsWith("seat-"))
+                        step.copy(anchor = if (step.actorId == 467) "zina-home" else "taya-home")
+                    else step
+                })
+            },
+            anchors = scene.anchors.filterKeys { !it.startsWith("seat-") } + mapOf(
+                "zina-home" to scene.actors.getValue(467).home, "taya-home" to scene.actors.getValue(468).home,
+            ),
+        )
         old.validate()
         val bank = OriginBankQueue(old)
+        bank.stage.seats shouldBe null
         bank.begin("ticket")
         bank.visitor(467, 0) shouldBe BankVisitor.PASSBOOK
         bank.pause(OriginSceneCoordinator(), 20, 2000)
