@@ -27,8 +27,7 @@ internal fun List<JobPart>.scaledFigure(feet: JobPoint, scale: Double): List<Job
 /** One outlined copy per actor, shared by selected viewers and absent when nobody needs it. */
 internal class OriginFigureOutline(
     private val renderer: PaperPacketDisplays, world: World, frame: Int,
-    private val guide: Boolean = false, grouped: Boolean = false, localPose: JobLocalPose? = null,
-    private val visible: (Player) -> Boolean,
+    private val guide: Boolean = false, grouped: Boolean = false, private val visible: (Player) -> Boolean,
 ) : AutoCloseable {
     private class Binding(val actor: LivingEntity) {
         var requested = false
@@ -41,7 +40,7 @@ internal class OriginFigureOutline(
     // A group holds at most eight parts. Never put the second hand rig in the original's group.
     private val poses by lazy(LazyThreadSafetyMode.NONE) { OriginFigurePoses(renderer) }
     private val model = OriginJobScene(renderer, world, frame, displayRange = 32f / 64f,
-        localPose = localPose, poseAt = if (grouped) { key -> poses.part(key) } else null, audienceAt = { checkNotNull(audience) })
+        poseAt = if (grouped) { key -> poses.part(key) } else null, audienceAt = { checkNotNull(audience) })
     private var current = emptyList<JobPart>()
 
     val displayCount get() = model.parts.size

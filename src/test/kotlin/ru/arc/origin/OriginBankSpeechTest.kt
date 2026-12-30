@@ -7,8 +7,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Color
 import org.bukkit.Location
 import ru.arc.paper.display.PacketDisplayAudienceGroup
+import ru.arc.paper.display.PacketDisplayPoseGroup
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -64,11 +66,13 @@ class OriginBankSpeechTest : StringSpec({
         }
     }
 
-    "a line uses one audience and two displays, changes text once and expires on the scene clock" {
+    "paper and tail track tiny steps every tick and fade together on the scene clock" {
         MockBukkitTestRuntime.open().use { runtime ->
             val world = runtime.addSimpleWorld(GUILD_WORLD)
             val renderer = mockk<PaperPacketDisplays>()
             val audience = mockk<PacketDisplayAudienceGroup>(relaxed = true)
+            val pair = mockk<PacketDisplayPoseGroup>()
+            every { renderer.createPoseGroup() } returns pair
             val parts = mutableListOf<PacketTextDisplay>()
             val positions = mutableListOf<Location>()
             val texts = mutableListOf<String>()
@@ -86,26 +90,59 @@ class OriginBankSpeechTest : StringSpec({
             positions.first() shouldBe positions.last()
             check(positions.first().y - feet.y in 1.97..2.0)
             texts shouldBe listOf(" А это тебе что?! ", "▼")
-            for (tick in 8..18 step 2) {
+            for (tick in 7..10) {
                 speech.follow(figure(actor, rest), emptyList(), feet)
                 speech.tick(line, tick)
             }
             for (part in parts) {
                 verify(exactly = 1) { part.audienceGroup = audience }
-                verify(exactly = 1) { part.teleportDuration = OriginArtisan.FRAME }
+                verify(exactly = 1) { part.poseGroup = pair }
+                verify(exactly = 1) { part.pauseWhenNotObserved = false }
+                verify(exactly = 1) { part.teleportDuration = 2 }
                 verify(exactly = 0) { part.teleport(any()) }
                 verify(exactly = 0) { part.text(any()) }
             }
+            for (tick in 11..18) {
+                val dx = (tick - 10) * .004
+                val pose = rest.copy(feet = feet.offset(dx = dx), look = rest.look.offset(dx = dx))
+                speech.follow(figure(actor, pose), emptyList(), pose.feet)
+                speech.tick(line, tick)
+            }
+            val traces = parts.map { part ->
+                val trace = mutableListOf<Location>()
+                verify(exactly = 8) { part.teleport(capture(trace)) }
+                trace.forEachIndexed { index, at ->
+                    check(abs(at.x - positions.first().x - (index + 1) * .004) < .000001)
+                }
+                verify(exactly = 1) { part.transformation = any() }
+                verify(exactly = 1) { part.interpolationDuration = 0 }
+                trace
+            }
+            traces.first() shouldBe traces.last()
             speech.follow(figure(actor, bow), emptyList(), feet)
+            speech.tick(line, 19)
             speech.tick(line, 20)
             for (part in parts) verify(exactly = 1) { part.teleport(match { it.z > feet.z + .25 }) }
             val reply = BankSpeechLine(UUID.randomUUID(), "Мой талон!\nГде он?!", 40, 21, layout)
-            for (tick in 22..60 step 2) speech.tick(reply, tick)
-            speech.displayCount shouldBe 2
+            for (tick in 21..60) {
+                speech.tick(reply, tick)
+                speech.displayCount shouldBe 2
+            }
+            val levels = listOf(32, 88, 144, 200, 255, 200, 144, 88, 32)
+            for (part in parts) {
+                val opacity = mutableListOf<Byte>()
+                verify(exactly = levels.size) { part.textOpacity = capture(opacity) }
+                opacity.map { it.toInt() and 255 } shouldBe levels
+                verify(exactly = 2) { part.transformation = any() }
+            }
+            val backgrounds = mutableListOf<Color>()
+            verify(exactly = levels.size) { parts.first().backgroundColor = capture(backgrounds) }
+            backgrounds.map { it.alpha } shouldBe levels
             verify(exactly = 1) { parts.first().text(any()) }
             verify(exactly = 0) { parts.last().text(any()) }
+            speech.tick(reply, 61)
+            speech.displayCount shouldBe 0
             speech.tick(reply, 62)
-            speech.tick(reply, 64)
             speech.close()
             speech.displayCount shouldBe 0
             parts.size shouldBe 2

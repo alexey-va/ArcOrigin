@@ -54,7 +54,7 @@ internal class OriginBankWallGuest @JvmOverloads constructor(
         val glance = hold(6, 24, end + 18, end + 39)
         val flinch = hold(0, 5, 7, 16)
         val brace = hold(18, 30, end + 7, end + 22)
-        // Two adjacent samples guarantee contact on either parity of the two-tick cast clock.
+        // Hold the impact for two ticks so the interpolating head reaches the wall before recoil.
         fun knock(hit: Int, leave: Int, recoil: Int): Double {
             val swing = ease(hit - 6, hit)
             return swing * swing - ease(leave, leave + recoil)

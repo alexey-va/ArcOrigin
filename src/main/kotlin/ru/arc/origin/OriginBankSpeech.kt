@@ -75,15 +75,16 @@ internal class OriginBankSpeech(
                 if (previous != null && previous.layout.scale != line.layout.scale) retire()
                 if (bubble == null) {
                     bubble = OriginSpeechBubble(renderer, at.inWorld(world), audience(),
-                        magnification = line.layout.scale.toFloat(), moveTicks = OriginArtisan.FRAME, tailX = 0f)
+                        magnification = line.layout.scale.toFloat(), moveTicks = OriginArtisan.FRAME,
+                        tailX = 0f, steady = true)
                     anchor = at
-                } else if (anchor?.near(at, .02) != true) {
+                } else if (anchor != at) {
                     bubble?.move(at.inWorld(world))
                     anchor = at
                 }
             }
             val paper = bubble ?: return
-            if (fresh) paper.say(line.text, remaining) else repeat(OriginArtisan.FRAME) { paper.tick() }
+            if (fresh) paper.say(line.text, remaining) else paper.tick(remaining)
         } catch (failure: Exception) {
             // A broken visual must not stop the cashier's click target or retry on every pose.
             try { retire() } catch (cleanup: Exception) { failure.addSuppressed(cleanup) }

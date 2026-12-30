@@ -99,13 +99,13 @@ class OriginBankWallGuestTest : StringSpec({
             val anchor = feet.offset(dy = .95)
             check(items > 0 && frame.size < guest.frame(0).size)
             OriginBankWallDisplay(renderer, world, 2) { audience }.use { model ->
-                model.show(null, 0, emptyList())
-                model.show(guest, 2, emptyList())
+                model.show(null, 0)
+                model.show(guest, 2)
                 model.displayCount shouldBe frame.size
-                model.show(guest, 4, emptyList())
+                model.show(guest, 4)
                 verify(exactly = count) { display.transformation = any() }
                 guest.react(10)
-                for (tick in listOf(48, 56, 78, 146)) model.show(guest, tick, emptyList())
+                for (tick in listOf(47, 48, 49, 50, 56, 78, 146)) model.show(guest, tick)
                 verify(exactly = count) {
                     renderer.spawnBlock(match { it.jobPoint() == anchor }, any())
                     display.audienceGroup = audience
@@ -115,10 +115,10 @@ class OriginBankWallGuestTest : StringSpec({
                     item.audienceGroup = audience
                 }
                 verify(exactly = 0) { display.teleport(any()); display.remove(); item.teleport(any()); item.remove() }
-                model.show(null, 148, emptyList())
+                model.show(null, 148)
                 model.displayCount shouldBe 0
                 verify(exactly = count) { display.remove() }
-                model.show(actor(), 150, emptyList())
+                model.show(actor(), 150)
             }
             verify(exactly = items * 2) { item.remove() }
             verify(exactly = count * 2) { display.remove() }

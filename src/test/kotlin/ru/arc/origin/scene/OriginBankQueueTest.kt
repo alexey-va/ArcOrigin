@@ -53,8 +53,9 @@ class OriginBankQueueTest : FreeSpec({
     "a turn at the desk crosses the yaw seam without spinning or snapping" {
         bankHeading(179.0, -179.0) shouldBe 181.0
         bankHeading(-176.0, 174.0) shouldBe -186.0
-        bankHeading(10.0, 140.0) shouldBe 42.0
-        (1..5).fold(10.0) { yaw, _ -> bankHeading(yaw, 140.0) } shouldBe 140.0
+        bankHeading(10.0, 140.0) shouldBe 26.0
+        (1..2).fold(10.0) { yaw, _ -> bankHeading(yaw, 140.0) } shouldBe 42.0
+        (1..10).fold(10.0) { yaw, _ -> bankHeading(yaw, 140.0) } shouldBe 140.0
     }
 
     "only bank speech bypasses the Citizens label and the interrupted play cannot clear a click reply" {

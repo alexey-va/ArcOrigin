@@ -13,11 +13,13 @@ import kotlin.random.Random
 
 /** Rotate through the short arc across the north seam. Let walking feet catch up in a few frames. */
 internal fun bankHeading(previous: Double, target: Double): Double =
-    previous + Math.IEEEremainder(target - previous, 360.0).coerceIn(-32.0, 32.0)
+    previous + Math.IEEEremainder(target - previous, 360.0).coerceIn(-16.0, 16.0)
 
 /** Sample the real route and hands. A short counter gesture owns neither the NPC nor its workstation. */
 internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Boolean = { true }) {
     private val bank = Artisan.byId(id)?.bankActor == true
+    // Bank actors now sample each server tick. A full walking stride still travels .13 blocks per tick.
+    private val sampleTicks = if (bank) 1 else OriginArtisan.FRAME
     private var performing = false
     private var waitingCue: BankCue? = null
     private var sitting = .0
@@ -102,7 +104,7 @@ internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Bo
         val feet = location.jobPoint()
         val before = last
         val stride = if (before == null) .0 else hypot(feet.x - before.x, feet.z - before.z)
-        val speed = if (stride in .002..1.5) (stride / .26).coerceAtMost(1.0) else .0
+        val speed = if (stride in .002..1.5) (stride / (.13 * sampleTicks)).coerceAtMost(1.0) else .0
         val saddle = id == 369 && OriginAmbientScenesModule.follows(id, "saddle-seat")
         val tongs = id == 349 && OriginAmbientScenesModule.follows(id, "tongs-hinge")
         val carry = saddle || tongs
@@ -132,7 +134,7 @@ internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Bo
         if (stride in .002..1.5) distance += stride
         moving = speed
         if (contact != 0) {
-            elapsed += OriginArtisan.FRAME
+            elapsed += sampleTicks
             // A three-tick smithing beat falls between two samples. Keep one actual impact frame.
             val smith = strikeAt != null && main?.type == Material.MACE
             val beat = if (smith)
@@ -154,8 +156,8 @@ internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Bo
         }
         val interrupted = gesture != null && (displaced || carrying || contact != 0 || !free())
         if (interrupted) pause()
-        if (gesture == null && wait > 0) wait -= OriginArtisan.FRAME
-        if (quiet > 0) quiet -= OriginArtisan.FRAME
+        if (gesture == null && wait > 0) wait -= sampleTicks
+        if (quiet > 0) quiet -= sampleTicks
         val idle = quiet <= 0 && gesture == null && !carry && !blending && !displaced && contact == 0
         val wasWaving = waving
         greeting?.sample(actor, location, audience, scan && gesture == null,

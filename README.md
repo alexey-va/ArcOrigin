@@ -377,11 +377,13 @@ should resume at its current position. Nina must still open the bank once.
 The paper tail follows the speaker's hat or head, with extra space for a
 raised pick or sword. Nina's permanent name stays below her speech.
 
-The closest observer sets the rig's sample interval. Within 12 blocks it is
-two ticks, otherwise four, with interpolation over the same interval.
-Only the costume visuals use this cadence. The click target, skin, voice and
-snow contacts follow the original motion. Rigid details share an item model.
-Knees, hands, props and turning pages retain independent pivots.
+The bank samples active poses and speech every server tick at both ends of
+the hall. Heads, speech and their tails move in world space with two ticks
+of client interpolation. Watch the guest cross the old 12-block boundary
+and walk more than two blocks without a jump or change of pace. Check the
+short nods as well as a full turn. Other stations keep their two-tick clock.
+Rigid details still share an item model. Knees, hands, props and turning
+pages retain independent pivots. Only seated extras have a staggered arrival.
 
 To regenerate the meshes from the pose tests, set `ORIGIN_BANK_MODELS` to an
 empty output directory and run

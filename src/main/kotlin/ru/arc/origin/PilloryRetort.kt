@@ -65,7 +65,9 @@ internal class OriginSpeechBubble(
     private val magnification: Float = 1f,
     private val moveTicks: Int = 0,
     private var tailX: Float = -.10f,
+    private val steady: Boolean = false,
 ) : AutoCloseable {
+    private val pair = if (steady) renderer.createPoseGroup() else null
     private val paper = if (coolPaper) 0xE0F2F1 else 0xFFF0C5
     private val ink = TextColor.color(if (coolPaper) 0x172932 else 0x341E17)
     private var body: PacketTextDisplay? = null
@@ -74,6 +76,7 @@ internal class OriginSpeechBubble(
     private var size = 1f
     private var age = 0
     private var lifetime = PILLORY_REPLY_TICKS
+    private var fadeStep = 0
 
     fun say(line: String, ticks: Int) {
         lifetime = ticks
@@ -92,12 +95,21 @@ internal class OriginSpeechBubble(
             body?.text(text)
         }
         age = 0
-        pose(0, .64f)
-        alpha(255)
+        if (steady) {
+            pose(0, .96f)
+            tick(ticks)
+        } else {
+            pose(0, .64f)
+            alpha(255)
+        }
     }
 
     private fun label(text: Component) = renderer.spawnText(anchor, text).apply {
         audienceGroup = audience
+        if (pair != null) {
+            poseGroup = pair
+            pauseWhenNotObserved = false
+        }
         billboard = Display.Billboard.CENTER
         if (moveTicks > 0) teleportDuration = moveTicks
         lineWidth = 512
@@ -110,9 +122,21 @@ internal class OriginSpeechBubble(
         tail?.teleport(at)
     }
 
-    fun tick() {
+    fun tick(remaining: Int = lifetime - age - 1) {
         if (body == null) return
-        when (++age) {
+        age = lifetime - remaining
+        if (steady) {
+            if (remaining <= 0) return close()
+            // Only teleportation interpolates. Write signed text opacity and paper ARGB together
+            // at fixed size, retaining brightness when a reply replaces a visible line.
+            val step = minOf(5, remaining, maxOf(fadeStep, age + 1))
+            if (step != fadeStep) {
+                fadeStep = step
+                alpha(255 - 223 * (5 - step) / 4)
+            }
+            return
+        }
+        when (age) {
             1 -> pose(3, 1f)
             4 -> pose(3, .96f)
             in (lifetime - 4) until lifetime -> {
@@ -149,5 +173,6 @@ internal class OriginSpeechBubble(
         tail?.remove()
         body = null
         tail = null
+        fadeStep = 0
     }
 }

@@ -105,11 +105,9 @@ internal class OriginScribeBody(
     private var plain: PacketDisplayAudienceGroup? = null
     val poses = if (artisan == Artisan.DORAN || artisan == Artisan.EDGAR || artisan?.headwear != null)
         OriginFigurePoses(displays) else null
-    private val delivery = if (bank) OriginBankDelivery(frame) else null
-    private val outline = OriginFigureOutline(displays, world, frame, artisan == Artisan.GUIDE, poses != null,
-        delivery?.pose, ::visibleTo)
+    private val outline = OriginFigureOutline(displays, world, frame, artisan == Artisan.GUIDE, poses != null, ::visibleTo)
     private val model = OriginJobScene(displays, world, frame, displayRange = 32f / 64f,
-        localPose = delivery?.pose, poseAt = poses?.let { it::part }, audienceAt = {
+        poseAt = poses?.let { it::part }, audienceAt = {
             plain ?: displays.createAudienceGroup { visibleTo(it) && it !in outline }.also { plain = it }
         })
     private val wall = if (resident && artisan == Artisan.NINA) OriginBankWallDisplay(displays, world, frame, ::group) else null
@@ -260,13 +258,12 @@ internal class OriginScribeBody(
         val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings)
         motion.guide?.show(displays, feet, world, greetings.guide)
         if (next != null && !render(next, carry = true)) return@guarded false
-        if (next == null) delivery?.settle(Bukkit.getCurrentTick())?.let(::displayFrame)
         if (!backstage) bankSpeech?.tick(OriginAmbientScenesModule.bankLine(npcId), Bukkit.getCurrentTick())
         true
     }
 
     private fun showWallGuest() {
-        wall?.show(OriginAmbientScenesModule.bankWallGuest(), Bukkit.getCurrentTick(), hidden)
+        wall?.show(OriginAmbientScenesModule.bankWallGuest(), Bukkit.getCurrentTick())
     }
 
     private fun render(nextPose: ScribePose, carry: Boolean = false): Boolean {
@@ -292,7 +289,6 @@ internal class OriginScribeBody(
         if (offstage) {
             // The seated copy now owns this place. Clear the route figure and its hitbox together.
             bankSpeech?.close()
-            delivery?.clear()
             if (figure.isNotEmpty()) {
                 model.show(emptyList())
                 outline.show(emptyList())
@@ -324,15 +320,10 @@ internal class OriginScribeBody(
             if (worn != null) add(worn)
             addAll(if (bank) OriginBankModels.held(held) else held)
         }
-        if (delivery == null || delivery.submit(Bukkit.getCurrentTick(), feet, frame, feet.nearViewer(hidden, 12.0))) {
-            displayFrame(frame)
-        }
-        return true
-    }
-
-    private fun displayFrame(frame: List<JobPart>) {
+        // The moving head and the two pieces of its speech bubble use the same world-space clock.
         model.show(frame)
         outline.show(frame)
+        return true
     }
 
     private inline fun guarded(action: () -> Boolean): Boolean {

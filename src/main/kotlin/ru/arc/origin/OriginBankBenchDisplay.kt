@@ -8,6 +8,13 @@ import ru.arc.logging.ArcLogging.warn
 import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PaperPacketDisplays
 
+/** The cashier and moving actors are always immediate. Only whole seated figures wait. */
+internal fun bankSeatDelay(distanceSquared: Double) = when {
+    distanceSquared <= 8.0 * 8.0 -> 0
+    distanceSquared <= 16.0 * 16.0 -> 2
+    else -> 4
+}
+
 /** The two speakers have articulated, clickable bodies. Share their audience and reuse the other seated figures. */
 internal class OriginBankBenchDisplay(
     private val id: Int, private val renderer: PaperPacketDisplays, private val world: World, private val frameTicks: Int,

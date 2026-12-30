@@ -27,8 +27,13 @@ internal class OriginScribeCast(
     }
 
     fun open() {
-        tasks.runTimer(2L, 2L) {
-            val scan = frame++ % 4 == 0
+        var clock = 0
+        tasks.runTimer(2L, 1L) {
+            val bankOnly = clock++ % OriginArtisan.FRAME != 0
+            // Fill the intermediate tick only for residents already on stage. Keep the
+            // ordinary cast clock, audience scan and mount backoff in their original units.
+            if (bankOnly && bankActors.none { it in active }) return@runTimer
+            val scan = !bankOnly && frame++ % 4 == 0
             // No display allocations or NPC enumeration on an empty server.
             if (!scan && active.isEmpty()) return@runTimer
             val world = Bukkit.getWorld(GUILD_WORLD)
@@ -36,7 +41,14 @@ internal class OriginScribeCast(
                 retire()
                 return@runTimer
             }
-            tick(world, if (scan) Bukkit.getOnlinePlayers().filter { it.world === world && !it.hasMetadata("NPC") } else null)
+            if (bankOnly) {
+                for (id in bankActors) {
+                    val body = active[id] ?: continue
+                    if (body.resident) body.update(world, null, greetings)
+                }
+            } else {
+                tick(world, if (scan) Bukkit.getOnlinePlayers().filter { it.world === world && !it.hasMetadata("NPC") } else null)
+            }
         }
     }
 
