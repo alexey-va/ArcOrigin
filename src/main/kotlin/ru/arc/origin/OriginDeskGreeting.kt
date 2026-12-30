@@ -19,10 +19,14 @@ internal data class DeskGreetingSettings(
     val range: Double = 7.0,
     val cooldownTicks: Int = 200,
     val durationTicks: Int = GREETING_TICKS,
+    val guide: GuideGreetingSettings = GuideGreetingSettings(),
 )
 
 /** One greeting per arrival. A crowd shares the same beat, with no queue of late replies. */
-internal class OriginDeskGreeting(private val actorScale: Double = 1.0) {
+internal class OriginDeskGreeting(
+    private val actorScale: Double = 1.0,
+    private val guide: OriginGuideGreeting? = null,
+) {
     private val seen = mutableSetOf<Player>()
     private var visitor: Player? = null
     private var cooldown = 0
@@ -39,15 +43,24 @@ internal class OriginDeskGreeting(private val actorScale: Double = 1.0) {
         mainFree: Boolean, offFree: Boolean, settings: DeskGreetingSettings,
     ) {
         if (cooldown > 0) cooldown -= OriginArtisan.FRAME
+        guide?.advance()
         if (!scan && !playing) return
         if (!settings.enabled) {
             stop()
             seen.clear()
+            guide?.close()
             return
         }
         val handFree = if (right) mainFree else offFree
         if (!available || !handFree || visitor?.let { it !in audience } == true) stop()
         if (!scan) return
+        if (guide != null) {
+            val arrival = guide.scan(actor, at, audience, visitor,
+                available && cooldown <= 0 && !playing && (mainFree || offFree), settings.guide)
+            if (visitor?.let { !guide.present(it) } == true) stop()
+            if (arrival != null) start(at, arrival, mainFree, settings.guide.cooldownTicks, settings.durationTicks)
+            return
+        }
         val exit = settings.range + 1.5
         seen.removeIf { it !in audience || !it.isOnline || it.isDead || it.gameMode == GameMode.SPECTATOR ||
             it.world !== actor.world || it.location.distanceSquared(at) > exit * exit }
@@ -70,11 +83,15 @@ internal class OriginDeskGreeting(private val actorScale: Double = 1.0) {
             }
         }
         if (arrival == null || !available || cooldown > 0 || !mainFree && !offFree) return
+        start(at, arrival, mainFree, settings.cooldownTicks, settings.durationTicks)
+    }
+
+    private fun start(at: Location, arrival: Player, mainFree: Boolean, cooldownTicks: Int, durationTicks: Int) {
         visitor = arrival
         facing = deskHeading(at.jobPoint(), arrival.eyeLocation.jobPoint())
         right = mainFree
-        cooldown = settings.cooldownTicks
-        duration = settings.durationTicks
+        cooldown = cooldownTicks
+        duration = durationTicks
         time = 0
     }
 

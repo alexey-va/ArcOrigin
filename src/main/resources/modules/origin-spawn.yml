@@ -11,6 +11,16 @@ contract-greetings:
   cooldown-ticks: 200
   duration-ticks: 46
 
+# Only the world guide reaches the arrival point. The second wave is silent.
+# Keep the bubble above the two-line world picker label on the enlarged figure.
+guide-greeting:
+  range: 11.5
+  cooldown-ticks: 64
+  reminder-ticks: 240
+  bubble-ticks: 60
+  bubble-height: 4.18
+  line: "Привет! В какой мир?"
+
 # While the Origin module is enabled, ARC always cancels real block breaking in
 # this world. This optional layer shows the block disappearing only to that
 # player: no drops, physics, or container loss. Disable it for plain protection.

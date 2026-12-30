@@ -151,7 +151,7 @@ class OriginDeskGreetingTest {
     }
 
     @Test
-    fun `the plaza guide greets once on approach and resumes following the real Citizens pose`() {
+    fun `the plaza guide reaches the arrival point and gives only one silent reminder before resting`() {
         val guide = Artisan.GUIDE
         assertEquals(447, guide.id)
         assertEquals("fb8f3d0e-2e02-420f-bcff-4ea6696a8dcb", OriginScribeCast.identities[447].toString())
@@ -159,8 +159,8 @@ class OriginDeskGreetingTest {
         val world = mockk<World>()
         val actor = mockk<LivingEntity>()
         val viewer = mockk<Player>()
-        val at = Location(world, 9.5, 70.0, -4.5, 61f, 0f)
-        var distance = 10.0
+        val at = Location(world, 9.3, 70.0, -4.2, 61f, 0f)
+        var distance = 14.0
         every { actor.world } returns world
         every { actor.location } answers { at.clone() }
         every { actor.equipment } returns null
@@ -169,6 +169,11 @@ class OriginDeskGreetingTest {
         every { viewer.isOnline } returns true
         every { viewer.isDead } returns false
         every { viewer.gameMode } returns GameMode.SURVIVAL
+        every { viewer.isInvisible } returns false
+        every { viewer.isSleeping } returns false
+        every { viewer.getMetadata("vanished") } returns emptyList()
+        every { viewer.hasPermission("group.newbie") } returns true
+        every { viewer.hasPermission("group.admin") } returns false
         every { viewer.hasLineOfSight(actor) } returns true
         every { viewer.location } answers { at.clone().add(at.direction.multiply(distance)) }
         every { viewer.eyeLocation } answers { viewer.location.add(.0, 1.62, .0) }
@@ -179,13 +184,17 @@ class OriginDeskGreetingTest {
             fun step(scan: Boolean) = motion.sample(actor, scan, false, setOf(viewer))
             val idle = checkNotNull(step(false))
             assertNull(step(true))
-            distance = 6.0
+            distance = 10.0
             val wave = List(GREETING_TICKS / 2) { checkNotNull(step(it % 4 == 0)) }
             assertTrue(wave.all { it.feet == idle.feet })
             assertTrue(wave.any { it.right!!.y > at.y + 1.68 })
             assertEquals(idle, wave.last())
-            repeat(140) { assertNull(step(it % 4 == 0)) }
-            distance = 9.0
+            repeat(120 - GREETING_TICKS / 2) { assertNull(step(it % 4 == 1)) }
+            assertNotNull(step(true))
+            assertTrue(motion.waving)
+            repeat(GREETING_TICKS / 2 - 1) { assertNotNull(step(it % 4 == 3)) }
+            repeat(180) { assertNull(step(it % 4 == 0)) }
+            distance = 14.0
             assertNull(step(true))
             distance = 4.0
             assertNotNull(step(true))

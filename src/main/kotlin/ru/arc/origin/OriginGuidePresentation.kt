@@ -9,6 +9,8 @@ import ru.arc.paper.display.PaperPacketDisplays
 
 internal fun scribeScale(id: Int) = if (id == Artisan.GUIDE.id) 1.5 else 1.0
 
+internal fun Player.isGuideNewcomer() = hasPermission("group.newbie") && !hasPermission("group.admin")
+
 internal fun JobPoint.scaledAbout(feet: JobPoint, scale: Double): JobPoint {
     val delta = (this - feet) * scale
     return feet.offset(delta.x, delta.y, delta.z)
@@ -67,7 +69,7 @@ internal class OriginFigureOutline(
     fun update(viewer: Player) {
         val binding = bindings[viewer] ?: return
         val selected = binding.requested || binding.actor.isGlowing ||
-            (guide && viewer.hasPermission("group.newbie") && !viewer.hasPermission("group.admin"))
+            (guide && viewer.isGuideNewcomer())
         if (!selected) {
             if (viewers.remove(viewer)) rebind()
         } else if (viewers.add(viewer)) {

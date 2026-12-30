@@ -168,6 +168,7 @@ internal class OriginSpawnConfig private constructor(
             require(feedbackTiers.zipWithNext().all { (left, right) -> left.fromAttempt < right.fromAttempt }) {
                 "origin-spawn feedback tier thresholds must be strictly increasing"
             }
+            val guideCooldown = source.integer("guide-greeting.cooldown-ticks", 64).coerceIn(48, 2400)
             return OriginSpawnConfig(
                 source = source,
                 enabled = enabled,
@@ -178,6 +179,17 @@ internal class OriginSpawnConfig private constructor(
                         ?.takeIf { it.isFinite() }?.coerceIn(2.0, 12.0) ?: 7.0,
                     cooldownTicks = source.integer("contract-greetings.cooldown-ticks", 200).coerceIn(80, 2400),
                     durationTicks = source.integer("contract-greetings.duration-ticks", GREETING_TICKS).coerceIn(34, 72),
+                    guide = GuideGreetingSettings(
+                        range = source.doubleOrNull("guide-greeting.range")?.takeIf { it.isFinite() }
+                            ?.coerceIn(2.0, 16.0) ?: 11.5,
+                        cooldownTicks = guideCooldown,
+                        reminderTicks = source.integer("guide-greeting.reminder-ticks", 240).coerceIn(guideCooldown, 7200),
+                        bubbleTicks = source.integer("guide-greeting.bubble-ticks", 60).coerceIn(40, minOf(guideCooldown - 2, 160)),
+                        bubbleHeight = source.doubleOrNull("guide-greeting.bubble-height")?.takeIf { it.isFinite() }
+                            ?.coerceIn(4.1, 5.0) ?: 4.18,
+                        line = source.string("guide-greeting.line", "").trim()
+                            .takeIf { it.length in 1..23 && it.none(Char::isISOControl) } ?: GuideGreetingSettings().line,
+                    ),
                 ),
                 regenerativeBreakingEnabled = source.bool("regenerative-breaking.enabled", true),
                 regenerativeBreakingRestoreDelayTicks =

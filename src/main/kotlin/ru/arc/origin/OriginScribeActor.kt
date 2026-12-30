@@ -105,7 +105,8 @@ internal class OriginScribeBody(
             plain ?: displays.createAudienceGroup { visibleTo(it) && it !in outline }.also { plain = it }
         })
     private val wall = if (resident && artisan == Artisan.NINA) OriginBankWallDisplay(displays, world, frame, ::group) else null
-    val displayCount get() = model.parts.size + outline.displayCount + (wall?.displayCount ?: 0)
+    val displayCount get() = model.parts.size + outline.displayCount + (wall?.displayCount ?: 0) +
+        (motion.guide?.displayCount ?: 0)
     private var native: LivingEntity? = null
     private val villager = artisan?.villager == true
     private val hat by lazy(LazyThreadSafetyMode.NONE) { artisan?.headwear?.resolve() }
@@ -115,7 +116,7 @@ internal class OriginScribeBody(
     private lateinit var feet: JobPoint
     private var work: OriginScribeActor? = null
     private val owner = "origin-scribe-$npcId"
-    private val motion = OriginScribeFollow(npcId)
+    private val motion = OriginScribeFollow(npcId, ::visibleTo)
     private var lastPose: ScribePose? = null
     private var figure = emptyList<JobPart>()
     private var transition: ScribePose? = null
@@ -197,6 +198,7 @@ internal class OriginScribeBody(
                 !actor.location.jobPoint().near(scene.home, .30)) return@guarded false
             if (work == null) {
                 work = scene
+                motion.guide?.close()
                 if (resident) transition()
                 OriginNpcHolograms.setNameHiddenTemporarily(npcId, owner, true)
             }
@@ -243,7 +245,9 @@ internal class OriginScribeBody(
         val actor = native ?: return@guarded false
         if (actor !== citizen()?.entity) return@guarded false
         showWallGuest()
-        val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings) ?: return@guarded true
+        val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings)
+        motion.guide?.show(displays, feet, world, greetings.guide)
+        if (next == null) return@guarded true
         render(next, carry = true)
     }
 
@@ -363,6 +367,7 @@ internal class OriginScribeBody(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         hidden.remove(event.player)
+        motion.guide?.forget(event.player)
         outline.remove(event.player)
         repairClicks.remove(event.player.uniqueId)
         tracking?.forget(event.player)
@@ -410,6 +415,7 @@ internal class OriginScribeBody(
         if (world.rayTraceBlocks(eye, ray, distance, FluidCollisionMode.NEVER, true) != null) return
         if (motion.waving) transition()
         motion.pause()
+        motion.guide?.dismiss(player)
         val event = if (hand == CommandTrait.Hand.RIGHT) NPCRightClickEvent(npc, player) else NPCLeftClickEvent(npc, player)
         // Citizens' EventListen dispatches the trait separately, after consumers have had a chance to cancel.
         // A service click can synchronously close the borrowed actor. Still dispatch the command
@@ -456,6 +462,7 @@ internal class OriginScribeBody(
         release { HandlerList.unregisterAll(this) }
         release { hit?.remove() }
         release(model::close)
+        release { motion.guide?.close() }
         release { wall?.close() }
         release { plain?.close() }
         plain = null

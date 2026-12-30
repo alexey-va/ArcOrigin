@@ -46,6 +46,7 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.origin.api.ArcOriginNpcHolograms
 import ru.arc.origin.scene.OriginAmbientScenesModule
 import ru.arc.paper.api.ArcVisualPacketBudget
+import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
@@ -314,7 +315,18 @@ class OriginScribeActorTest {
                                 }
                             }, plugin)
                             fun click() = paper.callEvent(PlayerInteractEntityEvent(nearby, hit, EquipmentSlot.HAND))
+                            val speech = if (role == Artisan.GUIDE) {
+                                every { OriginAmbientScenesModule.busy(role.id) } returns false
+                                every { nearby.gameMode } returns GameMode.SURVIVAL
+                                every { nearby.hasLineOfSight(source) } returns true
+                                val parts = List(2) { mockk<PacketTextDisplay>(relaxed = true) }
+                                every { displays.spawnText(any(), any()) } returnsMany parts
+                                cast.tick(world, both)
+                                verify(exactly = 2) { displays.spawnText(any(), any()) }
+                                parts
+                            } else emptyList()
                             click()
+                            for (part in speech) verify(exactly = 1) { part.remove() }
                             sneaking = true
                             click()
                             tracked = false

@@ -17,54 +17,20 @@ import ru.arc.paper.menu.DialogTextLayout
 
 internal const val PILLORY_REPLY_TICKS = 46
 
-/** Both billboards share the notice plane so the paper and its pixel tail stay joined at any angle. */
 internal class PilloryRetort(
-    private val renderer: PaperPacketDisplays,
-    private val anchor: Location,
+    renderer: PaperPacketDisplays,
+    anchor: Location,
     private val skeleton: Boolean,
-    private val reclining: Boolean = skeleton,
-    private val audience: PacketDisplayAudienceGroup? = null,
+    reclining: Boolean = skeleton,
+    audience: PacketDisplayAudienceGroup? = null,
 ) : AutoCloseable {
-    private val paper = if (skeleton) 0xE0F2F1 else 0xFFF0C5
-    private val ink = TextColor.color(if (skeleton) 0x172932 else 0x341E17)
-    private var body: PacketTextDisplay? = null
-    private var tail: PacketTextDisplay? = null
-    private var size = 1f
-    private var tailX = -.10f
-    private var age = 0
+    private val bubble = OriginSpeechBubble(renderer, anchor, audience, skeleton, reclining)
     private var voice = 0
-    private var lifetime = PILLORY_REPLY_TICKS
 
     fun say(line: String, soundAt: Location, ticks: Int = PILLORY_REPLY_TICKS) {
-        lifetime = ticks
-        val lines = line.lines()
-        val text = Component.text(lines.joinToString("\n") { " $it " }, ink, TextDecoration.BOLD)
-        // TextDisplay adds a pixel on either side. At 40 px/block, 148 px leaves room between stations.
-        val width = lines.maxOf {
-            DialogTextLayout.naturalWidth(Component.text(" $it ", ink, TextDecoration.BOLD)) ?: (it.length + 2) * 12
-        }
-        size = minOf(1.16f, 148f / (width + 2))
-        // The reclining skeleton's skull is left of centre. Keep the tail on the paper even for a short reply.
-        if (reclining) tailX = -minOf(.72f, (width + 2) * size / 40f * .20f)
-        val fresh = body == null
-        if (fresh) {
-            body = label(text)
-            tail = label(Component.text("▼", TextColor.color(paper))).apply { backgroundColor = Color.fromARGB(0) }
-        } else {
-            body?.text(text)
-        }
-        age = 0
-        pose(0, .64f)
-        alpha(255)
+        val fresh = !bubble.visible
+        bubble.say(line, ticks)
         if (fresh) grumble(soundAt)
-    }
-
-    private fun label(text: Component) = renderer.spawnText(anchor, text).apply {
-        audienceGroup = audience
-        billboard = Display.Billboard.CENTER
-        lineWidth = 512
-        viewRange = if (audience == null) PILLORY_VIEW_RANGE else PLAZA_PART_RANGE
-        brightness = Display.Brightness(15, 15)
     }
 
     private fun grumble(at: Location) {
@@ -75,6 +41,59 @@ internal class PilloryRetort(
             1 -> world.playSound(at, Sound.ENTITY_PILLAGER_AMBIENT, .32f, 1.38f)
             else -> world.playSound(at, Sound.ENTITY_VILLAGER_AMBIENT, .37f, .91f)
         }
+    }
+
+    fun move(at: Location) = bubble.move(at)
+    fun tick() = bubble.tick()
+    override fun close() = bubble.close()
+}
+
+/** Both billboards share the notice plane so the paper and its pixel tail stay joined at any angle. */
+internal class OriginSpeechBubble(
+    private val renderer: PaperPacketDisplays,
+    private val anchor: Location,
+    private val audience: PacketDisplayAudienceGroup?,
+    coolPaper: Boolean = false,
+    private val reclining: Boolean = false,
+) : AutoCloseable {
+    private val paper = if (coolPaper) 0xE0F2F1 else 0xFFF0C5
+    private val ink = TextColor.color(if (coolPaper) 0x172932 else 0x341E17)
+    private var body: PacketTextDisplay? = null
+    private var tail: PacketTextDisplay? = null
+    val visible get() = body != null
+    private var size = 1f
+    private var tailX = -.10f
+    private var age = 0
+    private var lifetime = PILLORY_REPLY_TICKS
+
+    fun say(line: String, ticks: Int) {
+        lifetime = ticks
+        val lines = line.lines()
+        val text = Component.text(lines.joinToString("\n") { " $it " }, ink, TextDecoration.BOLD)
+        // TextDisplay adds a pixel on either side. At 40 px/block, 148 px leaves room between stations.
+        val width = lines.maxOf {
+            DialogTextLayout.naturalWidth(Component.text(" $it ", ink, TextDecoration.BOLD)) ?: (it.length + 2) * 12
+        }
+        size = minOf(1.16f, 148f / (width + 2))
+        // The reclining skeleton's skull is left of centre. Keep the tail on the paper even for a short reply.
+        if (reclining) tailX = -minOf(.72f, (width + 2) * size / 40f * .20f)
+        if (!visible) {
+            body = label(text)
+            tail = label(Component.text("▼", TextColor.color(paper))).apply { backgroundColor = Color.fromARGB(0) }
+        } else {
+            body?.text(text)
+        }
+        age = 0
+        pose(0, .64f)
+        alpha(255)
+    }
+
+    private fun label(text: Component) = renderer.spawnText(anchor, text).apply {
+        audienceGroup = audience
+        billboard = Display.Billboard.CENTER
+        lineWidth = 512
+        viewRange = if (audience == null) PILLORY_VIEW_RANGE else PLAZA_PART_RANGE
+        brightness = Display.Brightness(15, 15)
     }
 
     fun move(at: Location) {

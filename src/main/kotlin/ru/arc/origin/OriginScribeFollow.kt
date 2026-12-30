@@ -15,7 +15,7 @@ internal fun bankHeading(previous: Double, target: Double): Double =
     previous + Math.IEEEremainder(target - previous, 360.0).coerceIn(-32.0, 32.0)
 
 /** Sample the real route and hands. A short counter gesture owns neither the NPC nor its workstation. */
-internal class OriginScribeFollow(private val id: Int) {
+internal class OriginScribeFollow(private val id: Int, visibleTo: (Player) -> Boolean = { true }) {
     private val bank = Artisan.byId(id)?.bankActor == true
     private var performing = false
     private var waitingCue: BankCue? = null
@@ -35,7 +35,8 @@ internal class OriginScribeFollow(private val id: Int) {
     private var dirty = true
     private var wait = Random.nextInt(14, 33)
     private var quiet = 0
-    private val greeting = if (Artisan.byId(id)?.greetsVisitors == true) OriginDeskGreeting(scribeScale(id)) else null
+    val guide = if (id == Artisan.GUIDE.id) OriginGuideGreeting(visibleTo) else null
+    private val greeting = if (Artisan.byId(id)?.greetsVisitors == true) OriginDeskGreeting(scribeScale(id), guide) else null
     val waving get() = greeting?.playing == true
     private val hasInterludes = !bank && id != Artisan.DORAN.id && id != Artisan.EDGAR.id && id !in OriginScribeCast.greetingOnly
     private var gesture: ScribeInterlude? = null

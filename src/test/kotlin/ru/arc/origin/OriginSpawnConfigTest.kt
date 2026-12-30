@@ -116,6 +116,24 @@ class OriginSpawnConfigTest :
             }
         }
 
+        "guide settings reload independently and keep the invitation inside a single greeting" {
+            val directory = Files.createTempDirectory("arc-origin-world-guide")
+            try {
+                val file = Files.createDirectories(directory.resolve("modules")).resolve("origin-spawn.yml")
+                Files.writeString(file, "guide-greeting:\n  range: 9.0\n  line: 'Куда идём?'\n  cooldown-ticks: 72\n")
+                val first = OriginSpawnConfig.load(directory)
+                first.deskGreetings.guide shouldBe GuideGreetingSettings(range = 9.0, line = "Куда идём?", cooldownTicks = 72)
+                Files.writeString(file, Files.readString(file).replace("9.0", "999.0")
+                    .replace("Куда идём?", "Щ".repeat(24)).replace("cooldown-ticks: 72", "cooldown-ticks: 1"))
+                ConfigManager.reloadAll()
+                val after = OriginSpawnConfig.load(directory, mergeDefaults = false)
+                after.deskGreetings shouldBe DeskGreetingSettings(
+                    guide = GuideGreetingSettings(range = 16.0, cooldownTicks = 48, bubbleTicks = 46))
+            } finally {
+                directory.toFile().deleteRecursively()
+            }
+        }
+
         "listing values are inserted as literal components rather than MiniMessage" {
             val directory = Files.createTempDirectory("arc-origin-text")
             try {
