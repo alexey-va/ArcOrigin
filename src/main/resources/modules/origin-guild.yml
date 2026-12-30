@@ -1,30 +1,62 @@
-# Private packing desk at Chris's table in the Spawn jobs guild.
+# The table anchor is the floor under its centre. Bukkit yaw points out into the aisle.
 enabled: false
 world: rc_origin_spawn
+packing:
+  table: '49.60,72.0,25.27'
+  yaw: 180
+minting:
+  table: '66.30,72.0,17.72'
+  yaw: 0
 paperwork:
   enabled: true
   range: 12.0
   arrival-ticks: 16
   rest-ticks: 160
 text:
-  pending: '<gray>Открываю смену…   <white>F <gray>— выход'
+  pending: '<gray>Открываю смену…   <white><exit_key> <gray>— выход'
   busy: '<yellow>Сначала закончи другую смену'
-  approach: '<yellow>Подойди к столу Криса'
-  front: '<#ffe096>Встань перед столом <white>лицом к Крису'
-  back: '<#ffe096>Отступи на шаг от стола'
-  look: '<#ffe096>Посмотри на стол Криса'
-  order: '<#a2e4ff>{to} <gray>· <white>{goods} <gray>· <#ffe096>ЛКМ/ПКМ'
-  wrong: '<yellow>Лишний товар <gray>· <white>В заказе {goods}'
-  packing: '<#a2e4ff>Складываем в посылку…'
-  seal: '<#ffe096>ЛКМ/ПКМ <white>по красной печати'
+  approach: '<yellow>Подойди к Крису'
+  front: '<#ffe096>Подойди к верстаку у книжных полок напротив Криса'
+  back: '<#ffe096>Отступи на шаг от верстака'
+  look: '<#ffe096>Повернись к верстаку у книжных полок'
+  order: '<#a2e4ff>{to} <gray>· <white>{goods} <gray>· <#ffe096><click>'
+  wrong: '<yellow>Лишний товар <gray>· <white>В заказе <#ffe096>{goods}'
+  packing: '<#a2e4ff>Укладываем товар…'
+  ribbon: '<#ffe096><click> <white>по катушке с таким же узором <gray>· <white>{bands}'
+  bands-1: 'Одна полоска'
+  bands-2: 'Две полоски'
+  wrong-ribbon: '<yellow>Сверь полоски на ленте с образцом на коробке'
+  wrapping: '<#a2e4ff>Перевязываем посылку…'
+  seal: '<#ffe096><click> <white>по красной печати'
   sent: '<#a2e4ff>Посылка отправлена'
   credited: '<#9ef4bd>Посылка отправлена <gray>· <#ffc975>+{n}<white>💰 <gray>к смене'
   training: '<#a2e4ff>Тренировка'
   rate: '<#ffc975>{n}<white>💰 <gray>за заказ'
   count: '<#a2e4ff>Посылок <white>{n}'
-  exit: '<white>F <gray>— выход'
+  exit: '<white><exit_key> <gray>— выход'
   stop: '<#a2e4ff>Смена окончена <gray>· <white>Посылок — {n}'
   failed: '<yellow>Смена закрыта. Попробуй ещё раз'
+  mint-approach: '<yellow>Подойди к Стелле'
+  mint-front: '<#ffe096>Подойди к прессу у окна слева от Стеллы'
+  mint-order: '<#ffe096><click> <white>по клейму <gray>· <#a2e4ff>{die}'
+  mint-seat: '<#a2e4ff>Ставим клеймо в пресс…'
+  mint-wrong: '<yellow>Нужно другое клеймо <gray>· <white>{die}'
+  mint-aim: '<white>Удар {n} из 2 <gray>· <#ffe096>Поймай бегунок в золотой зоне'
+  mint-ready: '<#ffe096><click> <white>по рычагу сейчас <gray>· <white>Удар {n} из 2'
+  mint-miss: '<yellow>Мимо <gray>· <white>Нажми на рычаг, когда бегунок на золоте'
+  mint-strike: '<#a2e4ff>Чеканим знак…'
+  mint-present: '<#a2e4ff>Вынимаем знак из пресса…'
+  mint-take: '<#ffe096><click> <white>по готовому знаку'
+  mint-sent: '<#a2e4ff>Знак сдан'
+  mint-credited: '<#9ef4bd>Знак сдан <gray>· <#ffc975>+{n}<white>💰 <gray>к смене'
+  mint-count: '<#a2e4ff>Знаков <white>{n}'
+  mint-stop: '<#a2e4ff>Смена окончена <gray>· <white>Знаков — {n}'
+  die-miner: 'Кирка шахтёра'
+  die-farmer: 'Колос фермера'
+  die-woodcutter: 'Топор лесоруба'
+  die-fisher: 'Улов рыбака'
+  die-tailor: 'Ножницы портного'
+  die-scribe: 'Перо писаря'
   gardener: 'Садовнику'
   baker: 'Пекарю'
   smith: 'Кузнецу'

@@ -38,7 +38,7 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
     val furniture: List<JobPart> = buildList {
         fun block(key: String, mat: Material, x: Double, y: Double, z: Double,
                   w: Double, h: Double, d: Double, tilt: Double = 0.0) {
-            add(JobPart(key, at(x, y, z), mat, w, h, d, pitch = tilt))
+            add(JobPart(key, at(x, y, z), mat, w, h, d, pitch = tilt, worldLight = true))
         }
         val walnut = Material.DARK_OAK_PLANKS
         val oak = Material.SPRUCE_PLANKS
@@ -128,16 +128,16 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
             val title = if (books != null && (active || chosen == i)) checkNotNull(layout).line("label", order = books[i]) else null
             // The page block is both the stable selection target and the origin of the title strip.
             add(JobPart("book$i", at, Material.SMOOTH_SANDSTONE, BOOK_SIZE - .025, .591, .164,
-                target = i.takeIf { active }, label = title))
-            add(JobPart("spine$i", at.offset(-.249, 0.0, .003), Material.STRIPPED_DARK_OAK_WOOD, .079, .666, .22))
-            add(JobPart("binding-back$i", at.offset(.006, 0.0, -.096), binding, .55, .666, .028))
+                target = i.takeIf { active }, label = title, worldLight = true))
+            add(JobPart("spine$i", at.offset(-.249, 0.0, .003), Material.STRIPPED_DARK_OAK_WOOD, .079, .666, .22, worldLight = true))
+            add(JobPart("binding-back$i", at.offset(.006, 0.0, -.096), binding, .55, .666, .028, worldLight = true))
             val yaw = if (i == chosen) -2.452 * opening else .0
             val hinge = at.offset(-.236, .0, .102)
             fun leaf(key: String, mat: Material, right: Double, up: Double, front: Double, w: Double, h: Double, d: Double) {
                 val centre = hinge.offset(right * cos(yaw) + front * sin(yaw), up, front * cos(yaw) - right * sin(yaw))
                 val guide = active && i == requested && key == "lid"
                 add(JobPart("$key$i", centre, mat, w, h, d, yaw, glow = OriginJobFocus.NEXT.takeIf { guide },
-                    focusTarget = i.takeIf { guide }))
+                    focusTarget = i.takeIf { guide }, worldLight = true))
             }
             leaf("lid", binding, .256, .0, .0, .512, .666, .036)
             leaf("clasp", Material.GOLD_BLOCK, .434, .0, .027, .147, .076, .018)
@@ -148,7 +148,7 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
                 for (line in 0..1) leaf("marks$line-", Material.STRIPPED_SPRUCE_WOOD,
                     .269, .095 - .083 * line, -.027, if (line == 0) .28 else .22, .022, .007)
                 for (line in 0..2) add(JobPart("ink$line", at.offset(-.01, .106 - .083 * line, .085),
-                    Material.STRIPPED_SPRUCE_WOOD, if (line==2) .191 else .284, .021, .006))
+                    Material.STRIPPED_SPRUCE_WOOD, if (line==2) .191 else .284, .021, .006, worldLight = true))
             }
         }
     }
@@ -158,23 +158,23 @@ internal class OriginCharmsBench(private val origin: JobPoint) {
         val stroke = (depth - .077).coerceAtLeast(.0)
         val pressTarget = CHARM_LAPIS.takeIf { active }
         val guide = OriginJobFocus.NEXT.takeIf { active }
-        add(JobPart("screw", at(PRESS_X, 1.53325 - depth / 2, PRESS_Z), Material.IRON_BLOCK, .132, .1965 + depth, .132))
-        add(JobPart("die", at(PRESS_X, DIE_Y - depth, PRESS_Z), Material.CUT_COPPER, .473, .092, .442))
-        add(JobPart("lapis", lapis.offset(dy=-stroke), Material.LAPIS_BLOCK, .315, .232, .315, glow = guide, target=pressTarget))
+        add(JobPart("screw", at(PRESS_X, 1.53325 - depth / 2, PRESS_Z), Material.IRON_BLOCK, .132, .1965 + depth, .132, worldLight = true))
+        add(JobPart("die", at(PRESS_X, DIE_Y - depth, PRESS_Z), Material.CUT_COPPER, .473, .092, .442, worldLight = true))
+        add(JobPart("lapis", lapis.offset(dy=-stroke), Material.LAPIS_BLOCK, .315, .232, .315, glow = guide, target=pressTarget, worldLight = true))
         // Handle rotates on the right cheek. Attach both the grip and its clickable target to the same axle.
         val a = -.63 + 1.17 * travel
         val pivot = at(PRESS_X + .4, 1.689, PRESS_Z - .046)
         fun handle(z: Double) = pivot.offset(dy=-z * sin(a), dz=z * cos(a))
-        add(JobPart("bar", handle(.188), Material.STRIPPED_SPRUCE_WOOD, .079,.07,.430, pitch=a, target=pressTarget))
-        add(JobPart("knob", handle(.392), Material.RED_TERRACOTTA,.124,.139,.166, pitch=a, glow = guide, target=pressTarget))
+        add(JobPart("bar", handle(.188), Material.STRIPPED_SPRUCE_WOOD, .079,.07,.430, pitch=a, target=pressTarget, worldLight = true))
+        add(JobPart("knob", handle(.392), Material.RED_TERRACOTTA,.124,.139,.166, pitch=a, glow = guide, target=pressTarget, worldLight = true))
         // The channel is inset in the worktop. Light moves by changing block data, never by launching an item.
         for (i in 0..3) {
             val glow = charge >= (i+1)*.25
             val point = if (i==0) at(PRESS_X, .922, .633) else at(1.286 - (i-1)*.354, .922, .545)
             add(JobPart("inlay$i",point, if (glow) Material.SEA_LANTERN else Material.OXIDIZED_COPPER,
-                if (i==0) .069 else .354, .024, if (i==0) .212 else .065))
+                if (i==0) .069 else .354, .024, if (i==0) .212 else .065, worldLight = true))
         }
-        add(JobPart("workmark", at(-.108, .976, .62), if(charge>=1.0) Material.SEA_LANTERN else Material.GOLD_BLOCK, .409,.048,.017))
+        add(JobPart("workmark", at(-.108, .976, .62), if(charge>=1.0) Material.SEA_LANTERN else Material.GOLD_BLOCK, .409,.048,.017, worldLight = true))
     }
 
     val idle = volumes(null,null,-1,.0) + mechanism(.0, .0, false)

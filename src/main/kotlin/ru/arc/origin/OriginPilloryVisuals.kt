@@ -19,15 +19,18 @@ internal const val FLIGHT_SOURCE = "pillory-flights"
 internal class PilloryHit(val thrower: Player, val item: PilloryThrow, val stains: List<PilloryThrow>, val sourceYaw: Float)
 
 // Keep every pose inside throwing range. Static props need no interpolation change on approach.
-internal fun PaperPacketDisplays.plazaGroup(center: Location, radius: Double, animated: Boolean = true) =
-    createDetailGroup(PaperVisualAudience(if (animated) 16.0 else PLAZA_DISTANCE, PLAZA_DISTANCE, PLAZA_DISTANCE), center, radius)
+internal fun PaperPacketDisplays.plazaGroup(
+    center: Location, radius: Double, animated: Boolean = true, predicate: (Player) -> Boolean = { true },
+) =
+    createDetailGroup(PaperVisualAudience(if (animated) 16.0 else PLAZA_DISTANCE, PLAZA_DISTANCE, PLAZA_DISTANCE), center, radius,
+        predicate = predicate)
 
 /** One sightline for the entire fixture, including its captions and temporary attachments. */
 internal class PilloryDisplayFixture(
     renderer: PaperPacketDisplays, center: Location, radius: Double, frameTicks: Int,
-    blockBase: JobPoint? = null,
+    blockBase: JobPoint? = null, predicate: (Player) -> Boolean = { true },
 ) : AutoCloseable {
-    val audience = renderer.plazaGroup(center, radius, animated = frameTicks > 0)
+    val audience = renderer.plazaGroup(center, radius, animated = frameTicks > 0, predicate = predicate)
     // The client samples world light at the display base. Keep it above the floor, independent of the audience centre.
     val bounds = blockBase?.let { JobBlockBounds(it, radius) }
     val scene = OriginJobScene(renderer, requireNotNull(center.world), frameTicks, displayRange = PLAZA_PART_RANGE,
@@ -72,7 +75,7 @@ internal class OriginPilloryVisuals(
             "plazaFixtures=${frames.size + piles.size + listOfNotNull(relic, standing?.takeUnless { it.muted }).size}"
     }
 
-    private val piles = mutableMapOf<PilloryThrow, PilloryDisplayFixture>()
+    private val piles = mutableMapOf<PilloryThrow, List<PilloryDisplayFixture>>()
     var relic: PilloryRelicScene? = null
         private set
     private var standing: PilloryRelicScene? = null
@@ -102,13 +105,32 @@ internal class OriginPilloryVisuals(
         // The piles can be on opposite sides of a wall. Do not test a point between them.
         for (item in PilloryThrow.entries) {
             val at = if (item == PilloryThrow.TOMATO) tomatoes else manure
-            val pile = piles.getOrPut(item) { PilloryDisplayFixture(renderer, at.clone().add(.0, .39, .0), 1.0, 0) }
-            pile.scene.render(originPilloryPile(item, at))
+            piles.getOrPut(item) {
+                val floor = at.clone()
+                val center = floor.clone().add(.0, .39, .0)
+                val parts = originPilloryPile(item, floor)
+                // Glow is display metadata. Send exactly one of two static versions per viewer.
+                val pair = mutableListOf<PilloryDisplayFixture>()
+                try {
+                    for (outlined in listOf(true, false)) {
+                        val fixture = PilloryDisplayFixture(renderer, center, 1.0, 0) { viewer ->
+                            val here = viewer.location
+                            here.world == floor.world && (here.distanceSquared(floor) < 5.0 * 5.0) == outlined
+                        }
+                        pair.add(fixture)
+                        fixture.scene.show(if (outlined) parts else parts.map { it.copy(glow = null, worldLight = true) })
+                    }
+                    pair
+                } catch (failure: Exception) {
+                    pair.forEach(PilloryDisplayFixture::close)
+                    throw failure
+                }
+            }
         }
     }
 
     fun clearSupplies() {
-        piles.values.forEach(PilloryDisplayFixture::close)
+        piles.values.forEach { it.forEach(PilloryDisplayFixture::close) }
         piles.clear()
     }
 

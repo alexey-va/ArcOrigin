@@ -138,7 +138,8 @@ class OriginPilloryVisualsTest : StringSpec({
             val sight = mutableListOf<PaperVisualAudience>()
             val centers = mutableListOf<Location>()
             val groups = mutableListOf<PacketDisplayAudienceGroup>()
-            every { renderer.createDetailGroup(capture(sight), capture(centers), any(), null, any()) } answers {
+            val filters = mutableListOf<(Player) -> Boolean>()
+            every { renderer.createDetailGroup(capture(sight), capture(centers), any(), null, capture(filters)) } answers {
                 mockk<PacketDisplayAudienceGroup>(relaxed = true).also(groups::add)
             }
             val body = mockk<PacketBlockDisplay>(relaxed = true)
@@ -156,9 +157,20 @@ class OriginPilloryVisualsTest : StringSpec({
             val tomatoes = Location(world, -24.25, 67.0, 3.25)
             val manure = Location(world, -24.25, 67.0, -1.25)
             repeat(2) { visuals.supplies(tomatoes, manure) }
-            centers.map { it.z } shouldBe listOf(at.z, tomatoes.z, manure.z)
+            centers.map { it.z } shouldBe listOf(at.z, tomatoes.z, tomatoes.z, manure.z, manure.z)
+            fun visible(position: Location): List<Boolean> {
+                val viewer = pilloryPrisoner(position)
+                return filters.drop(1).map { it(viewer) }
+            }
+            visible(tomatoes.clone().add(4.999, .0, .0)) shouldBe listOf(true, false, false, true)
+            visible(tomatoes.clone().add(5.0, .0, .0)) shouldBe listOf(false, true, false, true)
+            visible(manure.clone().add(.0, .0, -4.999)) shouldBe listOf(false, true, true, false)
+            visible(manure.clone().add(.0, .0, -5.001)) shouldBe listOf(false, true, false, true)
+            visible(tomatoes) shouldBe listOf(true, false, true, false)
+            visible(Location(paper.addSimpleWorld("other"), tomatoes.x, tomatoes.y, tomatoes.z)) shouldBe
+                listOf(false, false, false, false)
             val prisoner = visuals.show(PilloryKind.HANGING, at, pilloryPrisoner(at))
-            groups.size shouldBe 4
+            groups.size shouldBe 6
             visuals.flightStatus().endsWith("plazaFixtures=4") shouldBe true
             verify { body.audienceGroup = prisoner; title.isVisibleByDefault = false }
             sight.first().atOffset(48.0, .0, .0) shouldBe VisualDetail.REDUCED
@@ -849,8 +861,8 @@ class OriginPilloryVisualsTest : StringSpec({
 
                 visuals.supplies(tomatoes, manure)
                 val piles = live.toSet()
-                piles.size shouldBe originPilloryPile(PilloryThrow.TOMATO, tomatoes).size +
-                    originPilloryPile(PilloryThrow.MANURE, manure).size
+                piles.size shouldBe 2 * (originPilloryPile(PilloryThrow.TOMATO, tomatoes).size +
+                    originPilloryPile(PilloryThrow.MANURE, manure).size)
                 visuals.supplies(tomatoes, manure)
                 live shouldBe piles
                 visuals.show(PilloryKind.CAGE, cage, prisoner)

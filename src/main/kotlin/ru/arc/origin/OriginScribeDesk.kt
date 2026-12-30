@@ -55,7 +55,7 @@ internal class OriginScribeDesk(table: JobPoint) {
 
     val furniture: List<JobPart> = buildList {
         fun box(key: String, mat: Material, x: Double, y: Double, z: Double, w: Double, h: Double, d: Double) {
-            add(JobPart("scribe-$key", at(x, y, z), mat, w, h, d))
+            add(JobPart("scribe-$key", at(x, y, z), mat, w, h, d, worldLight = true))
         }
         // Keep the original plinth, carcass, drawer fronts and brass pulls in this bay.
         box("base", wood, .0, .074, -.005, 1.825, .148, 1.306)
@@ -76,7 +76,7 @@ internal class OriginScribeDesk(table: JobPoint) {
         box("coaster", wood, WELL, .893, WELL_Z, .418, .072, .418)
 
         fun rest(key: String, mat: Material, v: Double, n: Double, w: Double, h: Double, d: Double) {
-            add(JobPart("scribe-$key", plane(.0, v, n), mat, w, h, d, pitch = TILT))
+            add(JobPart("scribe-$key", plane(.0, v, n), mat, w, h, d, pitch = TILT, worldLight = true))
         }
         rest("easel", wood, .0, -.185, 1.459, 1.111, .088)
         rest("felt", Material.STRIPPED_DARK_OAK_WOOD, .0, -.134, 1.394, 1.050, .018)
@@ -85,12 +85,12 @@ internal class OriginScribeDesk(table: JobPoint) {
     }
 
     private fun MutableList<JobPart>.drawer(open: Double) {
-        add(JobPart("scribe-panel-1", at(-.364, .420, .55 + open), teal, .689, .45, .083))
-        add(JobPart("scribe-pull-1", drawerPull(open), brass, .161, .059, .055))
+        add(JobPart("scribe-panel-1", at(-.364, .420, .55 + open), teal, .689, .45, .083, worldLight = true))
+        add(JobPart("scribe-pull-1", drawerPull(open), brass, .161, .059, .055, worldLight = true))
         if (open <= .0) return
         val floor = drawerFloor(open)
-        add(JobPart("scribe-tray", floor.offset(dy = -.024, dz = -.093), wood, .635, .048, .534))
-        for (i in listOf(-1, 1)) add(JobPart("scribe-rail$i", floor.offset(.299 * i, .06, -.093), oak, .037, .120, .528))
+        add(JobPart("scribe-tray", floor.offset(dy = -.024, dz = -.093), wood, .635, .048, .534, worldLight = true))
+        for (i in listOf(-1, 1)) add(JobPart("scribe-rail$i", floor.offset(.299 * i, .06, -.093), oak, .037, .120, .528, worldLight = true))
     }
 
     private data class Binding(val leather: Material, val dye: Material)
@@ -107,7 +107,7 @@ internal class OriginScribeDesk(table: JobPoint) {
         val group = CHARM_INK.takeIf { active }
         fun glass(key: String, mat: Material, y: Double, w: Double, h: Double, z: Double = .0, d: Double = w) {
             add(JobPart("scribe-$key", at(WELL, y, WELL_Z + z), mat, w, h, d,
-                glow = OriginJobFocus.NEXT.takeIf { active }, focusTarget = group, target = group.takeIf { key == "flask" }))
+                glow = OriginJobFocus.NEXT.takeIf { active }, focusTarget = group, target = group.takeIf { key == "flask" }, worldLight = true))
         }
         glass("foot", brass, .954, .306, .050)
         glass("flask", Material.BLUE_TERRACOTTA, 1.096, .348, .236)
@@ -128,7 +128,7 @@ internal class OriginScribeDesk(table: JobPoint) {
             val y = up * c - side * s
             val p = tip.offset(up * s + side * c, y * cos(tilt) - forward * sin(tilt), y * sin(tilt) + forward * cos(tilt))
             add(JobPart("scribe-$key", p, mat, depth, length, span, yaw = PI / 2, pitch = lean,
-                glow = OriginJobFocus.NEXT.takeIf { active }, focusTarget = group, target = group.takeIf { hit }, basePitch = tilt))
+                glow = OriginJobFocus.NEXT.takeIf { active }, focusTarget = group, target = group.takeIf { hit }, basePitch = tilt, worldLight = true))
         }
         plume("nib", brass, .079, .0, .0, .158, .040, .038)
         plume("stem", wood, .238, .0, .0, .239, .049, .046, hit = true)
@@ -177,7 +177,7 @@ internal class OriginScribeDesk(table: JobPoint) {
             val group = CHARM_ITEM.takeIf { deliver }
             add(JobPart("scribe-spine", plane(.0, .0, -.059 * (1.0 - turn), slide = slide),
                 binding.leather, .068, 1.009, .131 + turn * .117, basePitch = TILT,
-                glow = OriginJobFocus.NEXT.takeIf { deliver }, target = group))
+                glow = OriginJobFocus.NEXT.takeIf { deliver }, target = group, worldLight = true))
             val dipping = stage == CharmStage.INK
             well(binding.dye, dipping)
             val rest = at(WELL, if (dipping) 1.289 else 1.242, WELL_Z)
@@ -194,7 +194,7 @@ internal class OriginScribeDesk(table: JobPoint) {
                     val angle = if (paper) paperYaw else yaw
                     val point = plane(side * HALF + x, v, n, angle, slide)
                     add(JobPart("scribe-$key$i", point, mat, w, h, d, yaw = angle, basePitch = TILT,
-                        glow = OriginJobFocus.NEXT.takeIf { deliver || click != null }, target = click, focusTarget = group))
+                        glow = OriginJobFocus.NEXT.takeIf { deliver || click != null }, target = click, focusTarget = group, worldLight = true))
                 }
 
                 leaf("cover", binding.leather, .0, .0, -.098, .668, .994, .054, group)

@@ -448,7 +448,7 @@ class OriginScribeActorTest {
             val viewer = mockk<Player>(relaxed = true)
             val hit = mockk<Interaction>(relaxed = true)
             val master = OriginMaster.IRIS
-            val desk = OriginJobDeskListener(OriginSideJobRewardPolicy(), null, 1, null, LifecycleTaskScope(TestTaskScheduler()))
+            val desk = OriginJobDeskListener(OriginSideJobRewardPolicy(), 1, null, LifecycleTaskScope(TestTaskScheduler()))
             val work = JobPoint(42.13, 71.0, -37.04)
             var at = home.inWorld(world)
             val commands = mockk<CommandTrait>(relaxed = true)

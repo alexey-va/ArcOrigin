@@ -355,6 +355,7 @@ internal class OriginPortalsConfig private constructor(
     val facadeLights = OriginFacadeLights.read(source)
     val snowCover = OriginWinterSnow.read(source)
     val santa = OriginSantaSettings.read(source, plazaProps)
+    val vignettes = PortalVignetteSettings.read(source)
 
     fun persistFeet(id: OriginPortalId, location: Location) =
         persistFeet(id, location.x, location.y, location.z, location.yaw)
@@ -545,6 +546,7 @@ private class OriginPortalVisual(
     private val anchor: OriginPortalAnchor,
     private val config: OriginPortalsConfig,
 ) {
+    private val vignette = OriginPortalVignette.create(anchor, config.vignettes)
     private var gate: ArcOriginPortalVisuals.Gate? = null
     private var labels: List<TextDisplay> = emptyList()
     private var spawnAttempted = false
@@ -581,6 +583,7 @@ private class OriginPortalVisual(
         }
         val active = gate?.tick(tick) == true
         gateSpawned = gate?.gateSpawned() == true
+        vignette?.tick(world, tick, active)
         if (!active) return
         val pulse = 1f + anchor.pulseAmplitude * sin((tick * 2.0 * PI) / config.pulsePeriodTicks).toFloat()
         // The host owns the display transform; ArcOrigin supplies a bounded, floor-aware idle pulse.
@@ -641,6 +644,7 @@ private class OriginPortalVisual(
     }
 
     fun remove() {
+        vignette?.close()
         gate?.close()
         gate = null
         labels.forEach { if (it.isValid) it.remove() }

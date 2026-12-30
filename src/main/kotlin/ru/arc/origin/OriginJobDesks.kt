@@ -34,17 +34,11 @@ internal object OriginJobDesks : PluginModule {
         val features = ConfigManager.ofModule(plugin.legacyDataPath, "origin-attractions.yml")
         if (!spawn.bool("enabled", false) || spawn.string("world") != GUILD_WORLD ||
             features.string("world") != GUILD_WORLD || !features.bool("job-desks", false)) return
-        val pottery = if (features.bool("pottery.enabled", false)) {
-            val x = features.doubleOrNull("pottery.x")
-            val y = features.doubleOrNull("pottery.y")
-            val z = features.doubleOrNull("pottery.z")
-            if (x != null && y != null && z != null && x.isFinite() && y.isFinite() && z.isFinite()) JobPoint(x, y, z) else null
-        } else null
         val minutes = OriginDiningModule.waiterMinutes()
         val catalog = ConfigManager.ofModule(plugin.legacyDataPath, "items-catalog.yml")
         val furnitureVendor = catalog.integer("furniture-recipes.vendor-npc", 0)
             .takeIf { it > 0 && catalog.bool("enabled", false) }
-        val desks = OriginJobDeskListener(plugin.sideJobRewardPolicy, pottery, minutes, furnitureVendor)
+        val desks = OriginJobDeskListener(plugin.sideJobRewardPolicy, minutes, furnitureVendor)
         listener = desks
         plugin.server.pluginManager.registerEvents(desks, plugin)
     }
@@ -56,6 +50,7 @@ internal object OriginJobDesks : PluginModule {
 internal enum class OriginMaster(val npcId: Int, id: String, val job: OriginDeskJob?) {
     GRIGORY(390, "e4daaf8c-a028-4e7e-9ba6-d762160b93a9", null),
     CHRIS(393, "998c61a9-5fa5-4073-8adb-70f5456ea2bf", OriginDeskJob.GUILD),
+    STELLA(394, "875d93a6-4dcf-434b-91c8-19917f8cd808", OriginDeskJob.MINTING),
     IRIS(402, "4cc8cb2a-9df2-4e14-bc3b-8f4894c96f0d", OriginDeskJob.CHARMS),
     MATEO(439, "e9792fe9-a43c-41fd-bdb9-d18d579ce211", OriginDeskJob.WAITER),
     EVAN(430, "49e73048-8956-464a-bc13-b143372abc24", OriginDeskJob.WORKSHOP),
@@ -73,7 +68,6 @@ private const val DESK_CLICK = "arc-origin-contract-desk-click"
 
 internal class OriginJobDeskListener(
     private val policy: OriginSideJobRewardPolicy,
-    private val pottery: JobPoint?,
     private val minutes: Long,
     private val furnitureVendor: Int?,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
@@ -105,7 +99,7 @@ internal class OriginJobDeskListener(
     }
 
     private fun available(master: OriginMaster, player: Player) = when (master.job) {
-        OriginDeskJob.GUILD -> OriginGuildModule.available()
+        OriginDeskJob.GUILD, OriginDeskJob.MINTING -> OriginGuildModule.available()
         OriginDeskJob.CHARMS -> OriginCharmsModule.available()
         OriginDeskJob.WAITER -> !player.isSneaking && OriginDiningModule.hasWaiterDesk(master.npcId)
         OriginDeskJob.WORKSHOP -> OriginWorkshopGame.hasDesk()
@@ -173,41 +167,43 @@ internal class OriginJobDeskListener(
         val job = master.job
         val working = when (job) {
             OriginDeskJob.CHARMS -> OriginCharmsModule.isWorking(id)
-            OriginDeskJob.GUILD -> OriginGuildModule.isWorking(id)
+            OriginDeskJob.GUILD -> OriginGuildModule.isPacking(id)
+            OriginDeskJob.MINTING -> OriginGuildModule.isMinting(id)
             OriginDeskJob.WAITER -> OriginDiningModule.isWaiterWorking(id)
             else -> false
         }
-        val screen = if (job == null) originGuildScreen(OriginGuildModule.available(), pottery != null) { service ->
+        val screen = if (job == null) originGuildScreen(player.hasGuildPack()) { service ->
             present {
                 when (service) {
                     "deposit" -> player.performCommand("arc contracts open guild_orders")
                     "professions" -> player.performCommand("arcjobs")
-                    "boosts" -> player.performCommand("arcjobs boost list")
                     "shop" -> player.performCommand("arcjobs shop")
-                    "packages" -> guide(player, Location(player.world, 48.5, 72.1, 21.9), "Крис · ЛКМ или ПКМ")
-                    "pottery" -> pottery?.let { guide(player, Location(player.world, it.x, it.y, it.z), "Круг · ЛКМ или ПКМ") }
                 }
             }
         } else originDeskScreen(job, working, policy, activate = {
             present {
                 when (job) {
                     OriginDeskJob.CHARMS -> if (working) OriginCharmsModule.stop(player) else OriginCharmsModule.start(player)
-                    OriginDeskJob.GUILD -> if (working) OriginGuildModule.stop(player) else OriginGuildModule.start(player)
+                    OriginDeskJob.GUILD -> if (!working) OriginGuildModule.start(player)
+                        else if (OriginGuildModule.isPacking(id)) OriginGuildModule.stop(player)
+                    OriginDeskJob.MINTING -> if (!working) OriginGuildModule.startStella(player)
+                        else if (OriginGuildModule.isMinting(id)) OriginGuildModule.stop(player)
                     OriginDeskJob.WAITER -> OriginDiningModule.atWaiterDesk(player, master.npcId, working)
                     OriginDeskJob.WORKSHOP -> OriginWorkshopGame.fromMaster(player) { guide(player, it, "Верстак · ЛКМ или ПКМ") }
                 }
             }
         }, secondary = {
             present {
+                if (master == OriginMaster.STELLA) player.performCommand("arcjobs")
                 if (master == OriginMaster.MATEO) player.performCommand("arc contracts open food_orders")
                 if (master == OriginMaster.IRIS) player.performCommand("arc help enchants")
             }
-        }, minutes = minutes, furnitureShop = if (canOpenFurnitureShop(master)) ::openFurnitureShop else null)
+        }, minutes = minutes, packed = player.hasGuildPack(), furnitureShop = if (canOpenFurnitureShop(master)) ::openFurnitureShop else null)
         OriginMenus.beginDialogFlow(player)
         OriginMenus.openDialog(player, screen)
     }
 
-    /** The sparks are personal. An aisle waypoint avoids leading the player through the partition. */
+    /** The sparks are personal. Only the furniture workshop still needs directions. */
     private fun guide(player: Player, to: Location, label: String) {
         val id = player.uniqueId
         val generation = UUID.randomUUID()
@@ -221,11 +217,7 @@ internal class OriginJobDeskListener(
             }
             val from = player.location
             val distance = from.distance(to)
-            val aim = if (to.x > 0 && to.z < 26 && from.z > 26 && from.x < 54.0)
-                Location(player.world, 55.0, 72.1, 27.5)
-            else if (to.x > 0 && to.z < 26 && from.z > 25) Location(player.world, 55.0, 72.1, 24.5)
-            else to
-            val delta = aim.toVector().subtract(from.toVector()).setY(0.0)
+            val delta = to.toVector().subtract(from.toVector()).setY(0.0)
             if (delta.lengthSquared() > .1) {
                 val count = minOf(10, (delta.length() / .48).toInt())
                 delta.normalize().multiply(.48)

@@ -6,6 +6,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.papermc.paper.event.player.PlayerArmSwingEvent
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TranslatableComponent
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
@@ -35,7 +37,7 @@ import kotlin.random.Random
 private val JobPart.top get() = at.y + height / 2
 private val JobPart.bottom get() = at.y - height / 2
 
-private fun guildConfig(): Config {
+internal fun guildConfig(): Config {
     val file = Files.createTempFile("origin-guild", ".yml")
     try {
         OriginGuildGame::class.java.getResourceAsStream("/modules/origin-guild.yml")!!.use { Files.write(file, it.readBytes()) }
@@ -47,21 +49,27 @@ private fun guildConfig(): Config {
 
 class OriginGuildTest : StringSpec({
 
-    "one glint at the next available sample or seal, never on a distraction, in flight or after sealing" {
-        val game = OriginGuildCase(GuildOrder.JEWELLER, listOf(Material.BRUSH, Material.EMERALD, Material.GOLD_INGOT, Material.WHEAT))
-        fun guide(aimed: Int? = null) = guildGlint(game.parts(GUILD_TABLE), aimed)
-        fun sample(index: Int) = game.parts(GUILD_TABLE).first { it.key == "sample$index" }.at
+    "one glint guides a listed good or either spool, never a distraction or moving item" {
+        val game = OriginGuildCase(GuildOrder.JEWELLER, listOf(Material.BRUSH, Material.EMERALD, Material.GOLD_INGOT,
+            Material.IRON_INGOT, Material.WHEAT, Material.STRING), GuildRibbon.RED)
+        fun guide(aimed: Int? = null) = guildGlint(game.parts(), aimed)
+        fun sample(index: Int) = game.parts().first { it.key == "sample$index" }.at
         guide()?.x shouldBe sample(1).x
         guide(0) shouldBe guide()
-        guide(1) shouldBe null
-        guide(2) shouldBe null
-        for (i in 1..2) {
+        for (i in 1..3) {
             guide()?.x shouldBe sample(i).x
+            guide(i) shouldBe null
             game.tap(i) shouldBe true
             guide() shouldBe null
-            repeat(10) { game.advance() }
+            repeat(4) { game.advance() }
         }
-        game.ready shouldBe true
+        game.step shouldBe PackingStep.RIBBON
+        checkNotNull(guide())
+        GuildRibbon.entries.forEach { guide(it.slot) shouldBe null }
+        game.tap(game.ribbon.slot) shouldBe true
+        guide() shouldBe null
+        repeat(5) { game.advance() }
+        game.step shouldBe PackingStep.SEAL
         checkNotNull(guide())
         guide(GUILD_SEAL) shouldBe null
         game.tap(GUILD_SEAL) shouldBe true
@@ -69,15 +77,15 @@ class OriginGuildTest : StringSpec({
     }
 
     "the far sample stays on its real ray and its right-click carrier fits survival reach" {
-        val eye = JobPoint(50.0, 73.62, 23.5)
-        val part = JobPoint(47.27, 73.42, 20.5)
+        val eye = JobPoint(51.0, 73.62, 22.5)
+        val part = JobPoint(48.28, 73.42, 25.595)
         val survival = JobView(eye, 3.0)
         val (at, scale) = survival.carrier(part, .67, .67, 4.25)
         at.near(eye, 3.0) shouldBe true
         (scale in .50.. .90) shouldBe true
         (eye - (eye - at) * (1.0 / scale)).near(part, .00001) shouldBe true
         JobView(eye, 5.0).carrier(part, .67, .67, 4.25) shouldBe (part to 1.0)
-        val far = part.offset(dz = -4.0)
+        val far = part.offset(dz = 4.0)
         survival.carrier(far, .67, .67, 4.25) shouldBe (far to 1.0)
     }
 
@@ -96,103 +104,147 @@ class OriginGuildTest : StringSpec({
         OriginGuildModule.enabled(spawn, guild) shouldBe false
     }
 
-    "each delivery round has all eight recipients and every shelf has four distinguishable items" {
+    "one translated mouse icon marks equivalent gestures and exits have the key fallback" {
         val labels: Map<String, String> = guildConfig().map("text")
-        for (key in listOf("order", "seal")) {
-            TextUtils.plain(TextUtils.mm(labels.getValue(key))).includesJobClickButtons() shouldBe true
+        fun Component.keys(): List<String> = listOfNotNull((this as? TranslatableComponent)?.key()) + children().flatMap { it.keys() }
+        for (key in listOf("order", "ribbon", "seal", "mint-order", "mint-ready", "mint-take")) {
+            guildText(labels.getValue(key)).keys() shouldBe listOf("arc.ui.control.rmb")
         }
+        for (key in listOf("pending", "exit")) guildText(labels.getValue(key)).keys() shouldBe listOf("arc.ui.control.f")
+        for (key in listOf("packing", "wrapping", "mint-seat", "mint-strike", "mint-present")) {
+            guildText(labels.getValue(key)).keys() shouldBe emptyList()
+        }
+    }
+
+    "each delivery round visits all recipients, with three goods, three distractions and both ribbon patterns" {
+        val labels: Map<String, String> = guildConfig().map("text")
         val deck = GuildDeck(Random(121))
         val orders = List(160) { deck.draw() }
         orders.chunked(GuildOrder.entries.size).forEach { group -> group.map { it.order }.toSet() shouldBe GuildOrder.entries.toSet() }
         orders.zipWithNext().none { it.first.order == it.second.order } shouldBe true
+        orders.map { it.ribbon }.toSet() shouldBe GuildRibbon.entries.toSet()
         orders.forEach { case ->
-            case.samples.size shouldBe 4
-            case.samples.toSet().size shouldBe 4
+            case.samples.size shouldBe 6
+            case.samples.toSet().size shouldBe 6
             case.samples.containsAll(case.needed) shouldBe true
+            case.needed.size shouldBe 3
             labels.getValue(case.order.name.lowercase()).isNotBlank() shouldBe true
             case.samples.forEach { labels.getValue(it.name.lowercase()).isNotBlank() shouldBe true }
         }
     }
 
-    "the counter stands on the carpet and each fixed sprite sits on its own pad beside the box" {
-        val samples = listOf(Material.EMERALD, Material.BRUSH, Material.GOLD_INGOT, Material.WHEAT)
-        val parts = OriginGuildCase(GuildOrder.JEWELLER, samples).parts(GUILD_TABLE).associateBy { it.key }
-        for ((slot, rowsBelowCentre) in listOf(6, 7, 6, 8).withIndex()) {
-            val side = if (slot < 2) -1 else 1
-            val post = parts.getValue("post$side")
-            val shelf = parts.getValue("shelf$side")
+    "both full-size cabinets stand on the measured floors, point into clear aisles and use world light" {
+        val config = guildConfig()
+        for (station in GuildStation.entries) {
+            val bench = GuildBench(config, station)
+            val packing = station == GuildStation.PACKING
+            val x = if (packing) 47.89..51.31 else 64.86..67.74
+            val z = if (packing) 24.66..25.86 else 17.13..18.33
+            val parts = bench.furniture + bench.idle
+            parts.map { it.key }.distinct().size shouldBe parts.size
+            for (p in parts) {
+                p.worldLight shouldBe true
+                p.brightness shouldBe null
+                p.target shouldBe null
+                p.glow shouldBe null
+                (p.at.x - p.width / 2 in x && p.at.x + p.width / 2 in x) shouldBe true
+                (p.at.z - p.depth / 2 in z && p.at.z + p.depth / 2 in z) shouldBe true
+                if (p.key.startsWith("foot")) (abs(p.bottom - 72.0) < 1e-8) shouldBe true
+            }
+            val front = bench.place(JobPoint(.0, -.94, 2.1))
+            (front.z < bench.floor.z) shouldBe packing
+            bench.directionHint(front, bench.table - front) shouldBe null
+            bench.directionHint(front, front - bench.table) shouldBe if (packing) "look" else "mint-front"
+            bench.directionHint(bench.place(JobPoint(.0, .0, .7)), bench.table - front) shouldBe "back"
+        }
+    }
+
+    "the six fixed sprites are seated on their pads, visible from both ends of the aisle" {
+        val bench = GuildBench(guildConfig(), GuildStation.PACKING)
+        val samples = listOf(Material.EMERALD, Material.BRUSH, Material.GOLD_INGOT, Material.WHEAT,
+            Material.IRON_INGOT, Material.CARROT)
+        val case = OriginGuildCase(GuildOrder.JEWELLER, samples, GuildRibbon.RED)
+        val parts = (bench.furniture + bench.frame(case.parts())).associateBy { it.key }
+        for ((slot, rowsBelowCentre) in listOf(6, 7, 6, 8, 6, 7).withIndex()) {
             val pad = parts.getValue("pad$slot")
             val sample = parts.getValue("sample$slot")
-            (abs(post.bottom - 72.0625) < 1e-8) shouldBe true
-            (abs(post.top - shelf.bottom) < 1e-8) shouldBe true
-            (abs(shelf.top - pad.bottom) < 1e-8) shouldBe true
-            (abs(pad.at.x - shelf.at.x) + pad.width / 2 <= shelf.width / 2) shouldBe true
             sample.fixed shouldBe true
             sample.target shouldBe slot
             sample.at.x shouldBe pad.at.x
             sample.at.z shouldBe pad.at.z
             (abs(sample.at.y - sample.height * rowsBelowCentre / 16 - pad.top) < 1e-8) shouldBe true
-            (abs(sample.at.x - GUILD_TABLE.x) - sample.width / 2 > .5) shouldBe true
-            for (x in listOf(47.0, 50.0)) sample.at.near(JobPoint(x, 73.62, 23.5), 4.25) shouldBe true
+            for (x in listOf(48.1, 51.1)) sample.at.near(JobPoint(x, 73.62, 23.05), 4.25) shouldBe true
         }
     }
 
-    "a sample moves into the box once and the seal only appears after both land" {
-        val case = GuildDeck(Random(17)).draw()
-        val slots = case.needed.map { case.samples.indexOf(it) }.reversed()
-        val wrong = case.samples.indexOfFirst { it !in case.needed }
-        fun frame() = case.parts(GUILD_TABLE)
-        val start = frame()
-        start.count { it.target != null } shouldBe 4
-        case.tap(wrong) shouldBe false
-        case.tap(GUILD_SEAL) shouldBe false
-        frame() shouldBe start
-        for (slot in slots) {
-            frame().filter { it.glow != null }.map { it.key }.toSet() shouldBe
-                case.needed.map { "sample${case.samples.indexOf(it)}" }.toSet()
-            val item = frame().single { it.target == slot }
-            case.tap(slot) shouldBe true
-            frame().single { it.key == item.key }.at shouldBe item.at
-            frame().none { it.target != null } shouldBe true
-            repeat(3) {
-                frame().none { it.glow != null } shouldBe true
+    "three goods land, a matching ribbon reaches the box and the old stamp meets the lid once" {
+        for (ribbon in GuildRibbon.entries) {
+            val draw = GuildDeck(Random(17)).draw()
+            val case = OriginGuildCase(draw.order, draw.samples, ribbon)
+            val slots = case.needed.map { case.samples.indexOf(it) }.reversed()
+            val wrong = case.samples.indexOfFirst { it !in case.needed }
+            fun frame() = case.parts()
+            val start = frame()
+            start.count { it.target != null } shouldBe 6
+            case.tap(wrong) shouldBe false
+            case.tap(GUILD_SEAL) shouldBe false
+            case.tap(ribbon.slot) shouldBe false
+            frame() shouldBe start
+            for (slot in slots) {
+                frame().filter { it.glow != null }.map { it.key }.toSet() shouldBe
+                    case.needed.map { "sample${case.samples.indexOf(it)}" }.toSet()
+                val item = frame().single { it.target == slot }
+                case.tap(slot) shouldBe true
+                frame().single { it.key == item.key }.at shouldBe item.at
+                repeat(4) {
+                    frame().none { it.target != null || it.glow != null } shouldBe true
+                    case.tap(GUILD_SEAL) shouldBe false
+                    case.advance()
+                }
+                val inBox = frame().single { it.key == item.key }
+                inBox.material shouldBe item.material
+                (inBox.at.y in .0.. .3) shouldBe true
+                (inBox.at.z > .0) shouldBe true
+                case.tap(slot) shouldBe false
+                case.tap(wrong) shouldBe false
+            }
+            frame().filter { it.target != null }.map { it.target } shouldBe GuildRibbon.entries.map { it.slot }
+            frame().count { it.key.startsWith("swatch-stripe") } shouldBe ribbon.bands
+            for (roll in GuildRibbon.entries) frame().count { it.key.startsWith("roll${roll.slot}-stripe") } shouldBe roll.bands
+            case.tap(GUILD_SEAL) shouldBe false
+            case.tap(GuildRibbon.entries.first { it != ribbon }.slot) shouldBe false
+            case.step shouldBe PackingStep.RIBBON
+            case.tap(ribbon.slot) shouldBe true
+            repeat(5) {
+                frame().none { it.target != null || it.glow != null } shouldBe true
                 case.tap(GUILD_SEAL) shouldBe false
                 case.advance()
             }
-            val inBox = frame().single { it.key == item.key }
-            inBox.material shouldBe item.material
-            (inBox.at.y in GUILD_TABLE.y..GUILD_TABLE.y + .3) shouldBe true
-            (inBox.at.z > GUILD_TABLE.z) shouldBe true
-            case.tap(slot) shouldBe false
-            case.tap(wrong) shouldBe false
-        }
-        val stamp = frame().single { it.target != null }
-        val pad = frame().single { it.key == "pad1" }
-        stamp.target shouldBe GUILD_SEAL
-        val grip = frame().single { it.key == "knob" }
-        grip.focusTarget shouldBe stamp.target
-        frame().filter { it.glow != null } shouldBe listOf(stamp, grip)
-        stamp.at.x shouldBe pad.at.x
-        stamp.at.z shouldBe pad.at.z
-        (abs(stamp.bottom - pad.top) < 1e-8) shouldBe true
-        case.tap(GUILD_SEAL) shouldBe true
-        repeat(13) {
-            case.tap(GUILD_SEAL) shouldBe false
-            frame().none { it.target != null } shouldBe true
-            frame().none { it.glow != null } shouldBe true
-            if (case.elapsed == 8) {
-                val parts = frame().associateBy { it.key }
-                val wax = parts.getValue("wax")
-                val press = parts.getValue("stamp")
-                (abs(parts.getValue("front").top - parts.getValue("lid").bottom) < 1e-8) shouldBe true
-                (abs(wax.top - press.bottom) < 1e-8) shouldBe true
-                (abs(wax.at.x - press.at.x) < 1e-8) shouldBe true
-                wax.at.z shouldBe press.at.z
+            val stamp = frame().single { it.target != null }
+            stamp.target shouldBe GUILD_SEAL
+            val grip = frame().single { it.key == "knob" }
+            grip.focusTarget shouldBe stamp.target
+            frame().filter { it.glow != null } shouldBe listOf(stamp, grip)
+            (abs(stamp.bottom) < 1e-8) shouldBe true
+            case.tap(GUILD_SEAL) shouldBe true
+            repeat(13) {
+                case.tap(GUILD_SEAL) shouldBe false
+                frame().none { it.target != null || it.glow != null } shouldBe true
+                if (case.elapsed == 8) {
+                    val parts = frame().associateBy { it.key }
+                    val wax = parts.getValue("wax")
+                    val press = parts.getValue("stamp")
+                    parts.getValue("ribbon").material shouldBe ribbon.cloth
+                    (abs(parts.getValue("front").top - parts.getValue("lid").bottom) < 1e-8) shouldBe true
+                    (abs(wax.top - press.bottom) < 1e-8) shouldBe true
+                    (abs(wax.at.x - press.at.x) < 1e-8) shouldBe true
+                    wax.at.z shouldBe press.at.z
+                }
+                if (case.elapsed == 16) frame().single { it.key == "stamp" }.at shouldBe stamp.at
+                case.advance()
             }
-            if (case.elapsed == 16) frame().single { it.key == "stamp" }.at shouldBe stamp.at
-            case.advance()
+            frame().isEmpty() shouldBe true
         }
-        frame() shouldBe start.filter { it.key.startsWith("shelf") || it.key.startsWith("post") || it.key.startsWith("pad") }
     }
 
     "the NPC can admit from behind but a stale reply cannot resurrect a cancelled or distant shift" {
@@ -209,7 +261,7 @@ class OriginGuildTest : StringSpec({
             f.game.start(p) shouldBe true
             stale(5)
             f.game.currentCase(f.id) shouldBe null
-            f.aim(GUILD_TABLE, z = 25.0)
+            f.aim(GUILD_TABLE, z = 30.0)
             f.admit(5)
             f.game.isWorking(f.id) shouldBe false
             f.game.start(p) shouldBe false
@@ -219,7 +271,7 @@ class OriginGuildTest : StringSpec({
             val case = checkNotNull(f.game.currentCase(f.id))
             f.swing() shouldBe false
             case.progress shouldBe 0f
-            f.aim(GUILD_TABLE, z = 25.0)
+            f.aim(GUILD_TABLE, z = 30.0)
             f.clock.tick(2)
             f.game.isWorking(f.id) shouldBe false
             verify(exactly = 3) { f.pay.finish(f.id, any()) }
@@ -229,19 +281,19 @@ class OriginGuildTest : StringSpec({
     "only a main-hand hit packs a sample with either button on a block or in the air" {
         for ((block, air) in jobClickActions) for (action in listOf(block, air)) GuildFixture().use { f ->
             val case = f.begin()
-            val target = case.parts(GUILD_TABLE).first { it.target != null && it.material in case.needed }
+            val target = f.frame(case).first { it.target != null && it.material in case.needed }
             f.aim(target.at)
             f.interact(action, EquipmentSlot.OFF_HAND) shouldBe false
             f.swing(EquipmentSlot.OFF_HAND) shouldBe false
             case.progress shouldBe 0f
-            f.aim(GUILD_TABLE.offset(dy = 5.0))
+            f.aim(f.bench.table.offset(dy = 5.0))
             f.interact(action) shouldBe false
             case.progress shouldBe 0f
             f.aim(target.at)
             f.interact(action) shouldBe true
-            case.progress shouldBe 1f / 3
+            case.progress shouldBe 1f / 5
             f.swing()
-            case.progress shouldBe 1f / 3
+            case.progress shouldBe 1f / 5
         }
     }
 
@@ -257,11 +309,11 @@ class OriginGuildTest : StringSpec({
                 val main = p.inventory.itemInMainHand.clone()
                 val off = p.inventory.itemInOffHand.clone()
                 val case = f.begin()
-                f.aim(case.parts(GUILD_TABLE).first { it.target != null }.at)
+                f.aim(f.frame(case).first { it.target != null }.at)
                 f.world.obstruction = RayTraceResult(p.eyeLocation.toVector().add(p.eyeLocation.direction))
                 f.swing() shouldBe false
                 f.world.obstruction = null
-                f.aim(case.parts(GUILD_TABLE).first { it.target != null && it.material !in case.needed }.at)
+                f.aim(f.frame(case).first { it.target != null && it.material !in case.needed }.at)
                 f.swing() shouldBe true
                 case.progress shouldBe 0f
                 f.complete(case, block, air)
@@ -272,7 +324,7 @@ class OriginGuildTest : StringSpec({
                 f.clock.tick(24)
                 f.game.currentCase(f.id) shouldBe case
                 f.clock.tick(2)
-                (f.game.currentCase(f.id)?.order != case.order) shouldBe true
+                ((f.game.currentCase(f.id) as OriginGuildCase).order != case.order) shouldBe true
                 TextUtils.plain(p.bossBars.single().name()).contains("Посылок 1") shouldBe true
                 f.swap(true) shouldBe false
                 f.swap(false) shouldBe true
@@ -287,6 +339,7 @@ class OriginGuildTest : StringSpec({
 
     "two workers share the table but neither their props nor pending receipts" {
         GuildFixture().use { f ->
+            val shared = f.handles.size
             val first = f.begin()
             val n = f.handles.size
             val other = f.paper.server.addPlayer()
@@ -296,8 +349,8 @@ class OriginGuildTest : StringSpec({
             val second = checkNotNull(f.game.currentCase(other.uniqueId))
             val m = f.handles.size
             (m > n && n > 0) shouldBe true
-            f.handles.forEachIndexed { index, handle ->
-                val owner = if (index < n) f.id else other.uniqueId
+            f.handles.drop(shared).forEachIndexed { index, handle ->
+                val owner = if (index + shared < n) f.id else other.uniqueId
                 verify(exactly = 1) { handle.isVisibleByDefault = false }
                 verify(exactly = 1) { handle.showTo(owner) }
                 verify(exactly = 1) { handle.showTo(any<UUID>()) }
@@ -366,7 +419,7 @@ class OriginGuildTest : StringSpec({
     }
 })
 
-private class GuildFixture : AutoCloseable {
+internal class GuildFixture : AutoCloseable {
     val paper = MockBukkitTestRuntime.open()
     val world = OddJobWorld().also { it.name = GUILD_WORLD; paper.server.addWorld(it) }
     val player = paper.server.addPlayer()
@@ -379,6 +432,8 @@ private class GuildFixture : AutoCloseable {
     lateinit var admit: (Int) -> Unit
     lateinit var receipt: (Int) -> Unit
     var busy = false
+    val bench = GuildBench(guildConfig(), GuildStation.PACKING)
+    fun frame(case: OriginGuildCase) = bench.frame(case.parts())
     val game = OriginGuildGame(guildConfig(), world, renderer, pay, LifecycleTaskScope(clock)) { busy }
 
     init {
@@ -390,7 +445,7 @@ private class GuildFixture : AutoCloseable {
         game.open()
     }
 
-    fun aim(at: JobPoint, x: Double = 48.5, z: Double = 22.5) {
+    fun aim(at: JobPoint, x: Double = 49.60, z: Double = 23.20) {
         val feet = Location(world, x, 72.0, z)
         feet.direction = at.inWorld(world).toVector().subtract(feet.toVector().setY(feet.y + player.eyeHeight))
         player.teleport(feet)
@@ -417,29 +472,33 @@ private class GuildFixture : AutoCloseable {
     }
 
     fun begin(): OriginGuildCase {
-        aim(GUILD_TABLE)
+        aim(bench.table)
         game.start(player) shouldBe true
         admit(10)
-        return checkNotNull(game.currentCase(id))
+        return game.currentCase(id) as OriginGuildCase
     }
 
     fun complete(case: OriginGuildCase, block: Action = Action.LEFT_CLICK_BLOCK, air: Action = Action.LEFT_CLICK_AIR) {
         for ((i, good) in case.needed.reversed().withIndex()) {
-            clock.tick(6)
-            val target = case.parts(GUILD_TABLE).single { it.target != null && it.material == good }
-            aim(target.at, x = if (i == 0) 47.15 else 49.85, z = 21.65)
+            clock.tick(8)
+            val target = frame(case).single { it.target != null && it.material == good }
+            aim(target.at, x = if (i == 0) 48.17 else 50.97, z = 23.30)
             val action = if (i == 0) block else air
             val blocked = action == Action.LEFT_CLICK_BLOCK
             interact(action, blocked = blocked) shouldBe true
             if (blocked) swing() shouldBe true
-            case.moving shouldBe true
+            case.step shouldBe PackingStep.LOADING
             paid.isEmpty() shouldBe true
         }
-        clock.tick(6)
-        aim(case.parts(GUILD_TABLE).single { it.key == "knob" }.at)
+        clock.tick(8)
+        aim(frame(case).single { it.target == case.ribbon.slot }.at)
+        interact(block) shouldBe true
+        paid.isEmpty() shouldBe true
+        clock.tick(10)
+        aim(frame(case).single { it.key == "knob" }.at)
         interact(air) shouldBe true
         swing()
-        case.sealed shouldBe true
+        case.done shouldBe true
     }
 
     override fun close() {

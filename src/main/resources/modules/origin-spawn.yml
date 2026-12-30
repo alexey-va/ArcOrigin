@@ -186,6 +186,13 @@ origin-portals:
       command: rcfurniturereturn
     adventure_guild:
       enabled: true
+      vignette:
+        enabled: true
+        range: 18.0
+        cooldown-ticks: 90
+        actor: 426
+        home: '32.7748,67.0,20.5118'
+        emergence-height: 3.15
       world: rc_origin_spawn
       x: 31.25
       y: 67.0
@@ -217,6 +224,12 @@ origin-portals:
       command: ag
     casino:
       enabled: true
+      vignette:
+        enabled: true
+        range: 18.0
+        cooldown-ticks: 52
+        height: 3.33
+        front: 0.82
       world: rc_origin_spawn
       x: -33.15
       y: 68.0

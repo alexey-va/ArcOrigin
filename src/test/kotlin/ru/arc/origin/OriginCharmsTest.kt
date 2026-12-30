@@ -285,12 +285,14 @@ class OriginCharmsTest : StringSpec({
         val fixture = CharmFixture(layout)
         fixture.use { f ->
             val sharedParts = layout.bench.furniture + layout.scribe.furniture + layout.scribe.idle + layout.bench.idle
+            sharedParts.all { it.brightness == null } shouldBe true
             f.shared.map(f::position).groupingBy { it }.eachCount() shouldBe
                 sharedParts.map { it.at }.groupingBy { it }.eachCount()
             f.resting.map(f::position) shouldBe layout.bench.idle.map { it.at }
             f.scribeResting.map(f::position) shouldBe layout.scribe.idle.map { it.at }
             f.shared.none { it is PacketTextDisplay } shouldBe true
             val case = f.start()
+            case.parts().filter { it.block }.all { it.brightness == null } shouldBe true
             val labels = f.handles.filterIsInstance<PacketTextDisplay>()
             labels.size shouldBe 3
             labels.forEach { display -> verify(exactly = 1) { display.billboard = Display.Billboard.FIXED } }
