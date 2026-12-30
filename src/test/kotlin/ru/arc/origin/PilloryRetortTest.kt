@@ -7,12 +7,15 @@ import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.Sound
 import org.bukkit.World
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class PilloryRetortTest : StringSpec({
@@ -57,6 +60,24 @@ class PilloryRetortTest : StringSpec({
         reaction.splash()
         lines.size shouldBe 4
         reaction.close()
+    }
+
+    "bank speech leaves lowercase ж open without thinning the rest of the line or changing its text" {
+        with(RetortStage(skeleton = false)) {
+            val spoken = "Да где ж мой талон?!\nЖду уже час."
+            bubble.say(spoken, mouth)
+            val labels = mutableListOf<Component>()
+            verify(exactly = 2) { renderer.spawnText(anchor, capture(labels)) }
+            val text = labels.first()
+            val padded = " Да где ж мой талон?! \n Жду уже час. "
+            PlainTextComponentSerializer.plainText().serialize(text) shouldBe padded
+            text.decoration(TextDecoration.BOLD) shouldBe TextDecoration.State.TRUE
+            val regular = text.children().filter { it.decoration(TextDecoration.BOLD) == TextDecoration.State.FALSE }
+            regular.map { PlainTextComponentSerializer.plainText().serialize(it) } shouldBe listOf("ж", "ж")
+            val full = Component.text(padded).decorate(TextDecoration.BOLD)
+            DialogTextLayout.naturalWidth(text) shouldBe requireNotNull(DialogTextLayout.naturalWidth(full)) - 1
+            bubble.close()
+        }
     }
 
     "a wide Cyrillic line fits one billboard and its tail fades and leaves with it" {

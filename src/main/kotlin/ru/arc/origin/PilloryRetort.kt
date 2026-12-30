@@ -1,6 +1,7 @@
 package ru.arc.origin
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextReplacementConfig
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Color
@@ -16,6 +17,12 @@ import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.DialogTextLayout
 
 internal const val PILLORY_REPLY_TICKS = 46
+
+// Minecraft bold repeats the bitmap one pixel to the right, filling the gaps in lowercase ж.
+private val readableZhe = TextReplacementConfig.builder()
+    .matchLiteral("ж")
+    .replacement(Component.text("ж").decoration(TextDecoration.BOLD, false))
+    .build()
 
 internal class PilloryRetort(
     renderer: PaperPacketDisplays,
@@ -71,11 +78,10 @@ internal class OriginSpeechBubble(
     fun say(line: String, ticks: Int) {
         lifetime = ticks
         val lines = line.lines()
-        val text = Component.text(lines.joinToString("\n") { " $it " }, ink, TextDecoration.BOLD)
+        val bold = Component.text(lines.joinToString("\n") { " $it " }, ink, TextDecoration.BOLD)
+        val text = if ('ж' in line) bold.replaceText(readableZhe) else bold
         // TextDisplay adds a pixel on either side. At 40 px/block, 148 px leaves room between stations.
-        val width = lines.maxOf {
-            DialogTextLayout.naturalWidth(Component.text(" $it ", ink, TextDecoration.BOLD)) ?: (it.length + 2) * 12
-        }
+        val width = DialogTextLayout.naturalWidth(text) ?: (lines.maxOf { it.length } + 2) * 12
         size = minOf(1.16f, 148f / (width + 2))
         // The reclining skeleton's skull is left of centre. Keep the tail on the paper even for a short reply.
         if (reclining) tailX = -minOf(.72f, (width + 2) * size / 40f * .20f)
