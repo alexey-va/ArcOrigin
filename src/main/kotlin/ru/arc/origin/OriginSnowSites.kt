@@ -4,6 +4,7 @@ import org.bukkit.FluidCollisionMode
 import org.bukkit.World
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.type.Snow
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.util.BoundingBox
 import ru.arc.paper.scene.PaperSpatialSpace
@@ -13,6 +14,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+internal const val SNOW_SITE_LIMIT = 24
 
 private val SnowStack.radius get() = if (sizes.size == 1) widest / 2 else
     maxOf(widest / 2, armReach, if (sizes.size == 3) head * .97 else .0) + forward.last()
@@ -51,11 +54,41 @@ internal sealed interface SnowPlacement {
 /** Read-only geometry for the private preview and the actual click. Never commit a cached preview. */
 internal class OriginSnowSites(
     private val world: World, private val ground: OriginSnowGround, private val builds: Set<SnowBuild>,
+    private val walls: Collection<SnowFort> = emptyList(),
 ) {
     private val space = PaperSpatialSpace()
 
+    private fun SnowFort.overlaps(at: JobPoint, stack: SnowStack) = at.y < bounds.maxY &&
+        at.y + stack.heightWithHat > bounds.minY && hypot(at.x - at.x.coerceIn(bounds.minX, bounds.maxX),
+        at.z - at.z.coerceIn(bounds.minZ, bounds.maxZ)) < stack.radius + .05
+
+    /** Keep the footprint of a breach clear so a repair can never bury a new ball. */
+    fun wallSite(player: Player, ball: SnowBuild): SnowFort? {
+        val wall = SnowFort.shape(ball.owner, ball.base, ball.diameter, player.eyeLocation.direction) { at, height ->
+            ground.wallFoot(player, at, height)
+        } ?: return null
+        // A carried ball can straddle a wall. Hitting its near face does not grant access
+        // to the street on the other side.
+        if (!clearBlocks(player, player.eyeLocation.jobPoint(), wall.floors[wall.columns / 2].offset(dy = .75))) return null
+        if (walls.any { it.bounds.overlaps(wall.bounds) } || builds.any { other ->
+                other !== ball && (wall.overlaps(other.base, other.stack) ||
+                    other.takeoff?.let { wall.overlaps(it.base, it.stack) } == true)
+            }) return null
+        return wall.takeIf { unoccupied(player, wall.bounds) }
+    }
+
+    private fun unoccupied(player: Player, bounds: BoundingBox) = space.known(world, bounds, player) &&
+        world.getNearbyEntities(bounds).none { it is LivingEntity && !it.isDead && it.boundingBox.overlaps(bounds) }
+
+    fun canPatch(player: Player, hit: SnowFortHit): Boolean {
+        val box = hit.wall.bricks[hit.index].snowBounds()
+        val foot = hit.wall.floors[hit.index % hit.wall.columns]
+        return unoccupied(player, box) && ground.fits(player, foot, 1.0, box.maxY - foot.y)
+    }
+
     // Keep room for future decorations while allowing a loose ball to reach its own bare base.
     fun separate(at: JobPoint, stack: SnowStack, except: SnowBuild? = null, joining: SnowBuild? = null): Boolean {
+        if (walls.any { it.overlaps(at, stack) }) return false
         val reach = stack.radius
         fun overlaps(base: JobPoint, other: SnowStack) = at.y < base.y + other.heightWithHat &&
             base.y < at.y + stack.heightWithHat && hypot(at.x - base.x, at.z - base.z) < reach + other.radius + .05
@@ -68,7 +101,7 @@ internal class OriginSnowSites(
 
     // At capacity each builder with an unfinished stack can still bring it one ball at a time.
     private fun full(owner: UUID) = builds.count { it.owner == owner && it.placed } >= 3 ||
-        builds.count { it.placed } >= 24
+        builds.count { it.placed } + walls.size >= SNOW_SITE_LIMIT
 
     /** Test each actual tier. A large head can overhang the smaller ball supporting it. */
     fun room(player: Player, shape: SnowBuild, stack: SnowStack, yaw: Double,
@@ -85,16 +118,17 @@ internal class OriginSnowSites(
         return ground.clearParts(player, OriginSnowFigure.body(base, stack, yaw, SnowPiece.entries.toSet()))
     }
 
-    private fun clearBlocks(player: Player, from: JobPoint, to: JobPoint): Boolean {
+    fun clearBlocks(player: Player, from: JobPoint, to: JobPoint): Boolean {
         val delta = to - from
         val length = sqrt(delta.dot(delta))
         if (!space.known(world, BoundingBox.of(from.vector(), to.vector()).expand(.001), player)) return false
         if (length < .001) return true
         val ray = delta.vector().multiply(1.0 / length)
-        return world.rayTraceBlocks(from.inWorld(world), ray, length, FluidCollisionMode.NEVER, true) == null
+        return walls.fortHit(from.vector(), ray, (length - .001).coerceAtLeast(.0)) == null &&
+            world.rayTraceBlocks(from.inWorld(world), ray, length, FluidCollisionMode.NEVER, true) == null
     }
 
-    fun clearRay(player: Player, shape: SnowBuild, from: JobPoint, to: JobPoint): Boolean {
+    fun clearRay(player: Player, shape: SnowBuild?, from: JobPoint, to: JobPoint): Boolean {
         if (!clearBlocks(player, from, to)) return false
         val delta = to - from
         val length = sqrt(delta.dot(delta))
@@ -104,6 +138,30 @@ internal class OriginSnowSites(
             other !== shape && other.inRange(from, length) &&
                 snowFigureDistance(other.scene.parts, from.vector(), ray, length, padding = .025) != null
         }
+    }
+
+    /** A released ball must be supported, visible and close enough to pick back up. */
+    fun park(player: Player, ball: SnowBuild): JobPoint? {
+        val feet = player.location
+        val from = player.eyeLocation.jobPoint()
+        val here = feet.jobPoint()
+        val radius = ball.diameter / 2
+        fun usable(at: JobPoint): Boolean {
+            val center = at.offset(dy = radius)
+            return center.near(from, player.snowReach() + radius * .8) &&
+                separate(at, ball.stack, ball) && clearRay(player, ball, from, center)
+        }
+        if (usable(ball.base) &&
+            ground.fits(player, ball.base, ball.diameter, OriginSnowFigure.rollingHeight(ball.diameter))) return ball.base
+        val facing = Math.toRadians(feet.yaw.toDouble())
+        val gap = radius + .85
+        for (eighths in intArrayOf(0, 1, -1, 2, -2, 3, -3, 4)) {
+            val angle = facing + eighths * Math.PI / 4
+            val spot = here.offset(dx = -sin(angle) * gap, dz = cos(angle) * gap)
+            val at = ground.nearby(player, spot, ball.diameter) ?: continue
+            if (usable(at)) return at
+        }
+        return null
     }
 
     fun beside(player: Player, shape: SnowBuild, lower: SnowStack, top: SnowStack): JobPoint? {
@@ -159,6 +217,8 @@ internal class OriginSnowSites(
             val block = blockHit?.hitBlock ?: return SnowPlacement.Blocked(null, SnowPlacement.Reason.AIM)
             val pos = blockHit.hitPosition
             hit = JobPoint(pos.x, pos.y, pos.z)
+            if (walls.fortHit(eye.toVector(), ray, pos.distance(eye.toVector())) != null)
+                return SnowPlacement.Blocked(hit, SnowPlacement.Reason.ROOM)
             if (blockHit.hitBlockFace != BlockFace.UP) return SnowPlacement.Blocked(hit, SnowPlacement.Reason.AIM)
             if (full(player.uniqueId)) return SnowPlacement.Blocked(hit, SnowPlacement.Reason.LIMIT)
             val snow = block.blockData as? Snow

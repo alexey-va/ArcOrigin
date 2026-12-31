@@ -19,6 +19,7 @@ import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 
 private val snowMaterials = SnowPiece.entries.mapTo(mutableSetOf()) { it.material }
@@ -34,6 +35,14 @@ internal fun snowHint(ru: String, en: String, player: Player, click: Boolean = f
 private fun snowRightHint(ru: String, en: String, player: Player) =
     originControl("rmb", if (player.locale().language == "en") "RMB" else "ПКМ", '\uE53C')
         .appendSpace().append(snowHint(ru, en, player))
+
+internal fun snowShovelHint(player: Player, wall: Boolean) =
+    originControl("lmb", if (player.locale().language == "en") "LMB" else "ЛКМ", '\uE53B').appendSpace()
+        .append(if (wall) snowHint("Лопатой по стене — бойница", "Dig a firing slit with the shovel", player)
+            else snowHint("Лопатой по кому — стенка", "Hit the ball with a shovel to build a wall", player))
+
+internal fun snowPatchHint(player: Player) = snowRightHint(
+    "Снежком из сугроба — заделать брешь", "Patch a gap with snow from a drift", player)
 
 private class SnowGuide(val build: SnowBuild, val scene: OriginJobScene) {
     val glint = OriginJobGlint()
@@ -52,8 +61,9 @@ internal class OriginSnowSculptures(
 ) : AutoCloseable {
     private val ground = OriginSnowGround(world)
     private val builds = linkedSetOf<SnowBuild>()
-    private val sites = OriginSnowSites(world, ground, builds)
-    val active get() = builds.isNotEmpty()
+    val forts = OriginSnowForts(world, displays)
+    private val sites = OriginSnowSites(world, ground, builds, forts.walls)
+    val active get() = builds.isNotEmpty() || forts.walls.isNotEmpty()
     fun attached(id: UUID) = builds.firstOrNull { it.owner == id && it.attached }
     fun rolling(id: UUID) = attached(id) ?: builds.lastOrNull { it.owner == id && it.rolling }
     private val guides = mutableMapOf<UUID, SnowGuide>()
@@ -73,8 +83,8 @@ internal class OriginSnowSculptures(
             player.sendActionBar(snowHint("У тебя уже три снеговика", "You already have three snowmen", player))
             return false
         }
-        if (builds.size >= 24 && (!adding || loose > 0)) {
-            player.sendActionBar(snowHint("На площади уже много снеговиков", "The square is full of snowmen", player))
+        if (builds.size + forts.walls.size >= SNOW_SITE_LIMIT && (!adding || loose > 0)) {
+            player.sendActionBar(snowHint("На площади уже много снежных построек", "The square is full of snow sculptures", player))
             return false
         }
         if (!ground.fits(player, at, SNOW_START, SNOW_START) ||
@@ -82,6 +92,8 @@ internal class OriginSnowSculptures(
             player.sendActionBar(snowHint("Выбери свободный сугроб", "Choose a clear patch of snow", player))
             return false
         }
+        val held = attached(id)
+        if (held != null && !release(held)) return false
         attach(player, newBall(id, at))
         return true
     }
@@ -115,24 +127,56 @@ internal class OriginSnowSculptures(
         return if (abs(motion.x) >= abs(motion.z)) along(x) || along(z) else along(z) || along(x)
     }
 
-    private fun move(ball: SnowBuild, player: Player) {
-        if (ball.repairScene) ball.draw()
+    /** Always anchor in front, even while stationary, reversing, crossing a wall or changing yaw
+     * during a drop. Only the vertical animation depends on the paving under the display. */
+    private fun follow(ball: SnowBuild, player: Player) {
         val location = player.location
         val feet = location.jobPoint()
         val before = ball.previous
+        val stride = snowStride(before, feet)
+        val push = ball.nudge?.next()
+        if (push == null) ball.nudge = null
+        val extra = if (push == null) .0 else minOf(1.0 - ball.lead, hypot(push.x, push.z))
+        val unchanged = before == feet && ball.heading == location.yaw
+        ball.expires = clock + SNOW_BALL_LIFE
+        if (unchanged && extra == .0 && ball.descent == .0 && clock % 10L != 0L) return
+        val lead = (ball.lead + extra - .5 * stride).coerceIn(.0, 1.0)
+        val distance = stride + extra
+        val wasReady = ball.ready
+        val size = minOf(SNOW_ROLLED, ball.diameter + .06 * distance)
+        val front = snowFront(feet, location.yaw, size, lead)
+        val floor = ground.rollingFloor(player, front)
+        val drop = ball.base.y - floor
+        val speed = if (drop > .25 || ball.descent > .0) minOf(.9, ball.descent + .08) else .0
+        val descending = speed > .0 && drop > speed
+        val landed = ball.descent > .0 && !descending
+        val next = front.copy(y = if (descending) ball.base.y - speed else floor)
         ball.previous = feet
-        val fall = ball.fall
-        val nudge = if (fall == null) ball.nudge?.next() else null
-        if (fall == null && nudge == null && !ball.attached) return
-        if (fall == null && !ball.withinTether(feet)) {
-            release(ball)
-            return
+        ball.heading = location.yaw
+        ball.lead = lead
+        ball.descent = if (descending) speed else .0
+        if (next == ball.base && distance == .0) return
+        val snap = !ball.base.near(next, maxOf(1.25, size * .5))
+        ball.base = next
+        if (size != ball.diameter) ball.stack = SnowStack(listOf(size))
+        if (distance > .0) {
+            ball.spin += 2 * distance / size
+            ball.yaw = if (stride > .0 && before != null) atan2(feet.x - before.x, feet.z - before.z)
+                else -Math.toRadians(location.yaw.toDouble())
         }
-        val motion = if (fall != null) null else nudge
-            ?: snowFollow(ball.base, ball.diameter, before ?: return, feet, location.yaw) ?: return
-        // Steering toward the player's side cannot create extra snow.
-        val growth = if (nudge != null) hypot(nudge.x, nudge.z)
-            else if (before == null) .0 else hypot(feet.x - before.x, feet.z - before.z)
+        ball.draw(snap)
+        if (!wasReady && ball.ready) player.playSound(next.inWorld(world), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .5f, 1.35f)
+        if (landed) world.playSound(next.inWorld(world), Sound.BLOCK_SNOW_FALL, .65f, .8f)
+        if (landed || distance > .0 && !descending && clock % 5 == 0L) OriginSnowEffect.gather(next.inWorld(world))
+    }
+
+    private fun move(ball: SnowBuild, player: Player) {
+        if (ball.repairScene) ball.draw()
+        if (ball.attached) return follow(ball, player)
+        // Free balls still roll over lips, bounce off obstructions and fall under gravity.
+        val fall = ball.fall
+        val motion = if (fall == null) ball.nudge?.next() ?: return else null
+        val growth = if (motion != null) hypot(motion.x, motion.z) else .0
         val wasReady = ball.ready
         ball.expires = clock + SNOW_BALL_LIFE
         // A blocked sideways drift can still have clear ground directly below it.
@@ -162,8 +206,13 @@ internal class OriginSnowSculptures(
             val d = snowFigureDistance(shape.scene.parts, from.vector(), ray, nearest?.distance ?: reach) ?: continue
             nearest = SnowContact(d, SnowTarget(shape) { null })
         }
-        return nearest
+        return forts.contact(from.vector(), ray, nearest?.distance ?: reach) ?: nearest
     }
+
+    fun patch(player: Player, consume: () -> Unit) = forts.patch(player, sites, clock, consume)
+    fun breach(hit: SnowFortHit) = forts.breach(hit, clock)
+    fun shovel(player: Player, rightClick: Boolean) = player.inventory.itemInMainHand.type.isSnowShovel() &&
+        forts.shovel(player, rightClick, builds, sites, clock, ::remove)
 
     fun grow(player: Player, shape: SnowBuild) {
         if (shape !in builds || !shape.complete) return
@@ -226,18 +275,46 @@ internal class OriginSnowSculptures(
         return hint?.let { Aim(it) }
     }
 
-    private fun release(ball: SnowBuild) {
+    private fun release(ball: SnowBuild, hint: Boolean = true): Boolean {
+        // A newly selected ball is still at its checked pickup site until the first following
+        // frame. Releasing it immediately must not pull it onto the next ball.
+        val player = Bukkit.getPlayer(ball.owner)
+        if (ball.heading != null && player != null && player.world === world) {
+            val at = try {
+                sites.park(player, ball)
+            } catch (failure: RuntimeException) {
+                if (failure is CancellationException) throw failure
+                warnMotion(failure)
+                null
+            }
+            if (at == null) {
+                if (hint) player.sendActionBar(snowHint("Негде оставить ком. Выйди на свободное место",
+                    "No room to drop the ball. Move into the open", player))
+                return false
+            }
+            if (at != ball.base) {
+                ball.base = at
+                show(ball)
+            }
+        }
         ball.phase = SnowPhase.RESTING
         ball.nudge = null
         ball.previous = null
+        ball.heading = null
+        ball.lead = .0
+        ball.descent = .0
+        ball.expires = clock + SNOW_BALL_LIFE
         invalidate(ball)
+        return true
     }
 
     private fun attach(player: Player, ball: SnowBuild) {
-        attached(ball.owner)?.takeUnless { it === ball }?.let(::release)
         hide(ball.owner)
         invalidate(ball)
         ball.phase = SnowPhase.ROLLING
+        ball.heading = null
+        ball.lead = .0
+        ball.descent = .0
         ball.previous = player.location.jobPoint()
         ball.expires = clock + SNOW_BALL_LIFE
         ball.nudge = null
@@ -253,14 +330,7 @@ internal class OriginSnowSculptures(
             player.sendActionBar(snowHint("Сначала поставь один из трёх комьев", "Place one of your three snowballs first", player))
             return
         }
-        if (shape.stack.sizes.size == 1) {
-            if (shape.placed && !ground.fits(player, shape.base, shape.diameter,
-                    OriginSnowFigure.rollingHeight(shape.diameter))) {
-                player.sendActionBar(snowHint("Слишком низкий потолок для катания", "Not enough headroom to roll", player))
-                return
-            }
-            return attach(player, shape)
-        }
+        if (shape.stack.sizes.size == 1) return attach(player, shape)
         val size = shape.stack.head
         val lower = SnowStack(shape.stack.sizes.dropLast(1))
         val top = SnowStack(listOf(size))
@@ -344,6 +414,7 @@ internal class OriginSnowSculptures(
             place(player, ball)
             return true
         }
+        if (mainHand && shovel(player, rightClick)) return true
         val aim = selected(player, hints = false) ?: return false
         val shape = aim.build
         if (aim.piece == null) {
@@ -398,8 +469,9 @@ internal class OriginSnowSculptures(
     }
 
     private fun nextHint(player: Player, shape: SnowBuild) = when (shape.stack.sizes.size) {
-        1 -> if (shape.ready) snowHint("Принеси второй ком", "Bring the second ball", player)
-            else snowRightHint("Взять и докатать", "Pick up and roll further", player)
+        1 -> (if (shape.ready) snowHint("Принеси второй ком", "Bring the second ball", player)
+            else snowRightHint("Взять и докатать", "Roll further", player))
+            .append(snowHint(" · ", " · ", player)).append(snowShovelHint(player, wall = false))
         2 -> snowHint("Принеси третий ком", "Bring the third ball", player)
         else -> snowHint("Морковь для носа · Камни для глаз · Палки для рук",
             "Carrot nose · Stone eyes · Stick arms", player)
@@ -441,7 +513,12 @@ internal class OriginSnowSculptures(
         if (shape.rolling || shape.canAddBall) {
             if (aim.pickup) controls?.showBoxes(player, id, mapOf("take" to shape.ballBox()), player.snowReach())
             markReady(guide, player)
-            hint = if (shape.canAddBall && shape.ready) nextHint(player, shape) else null
+            hint = when {
+                shape.stack.sizes.size == 1 && player.inventory.itemInMainHand.type.isSnowShovel() ->
+                    snowShovelHint(player, wall = false)
+                shape.canAddBall && shape.ready -> nextHint(player, shape)
+                else -> null
+            }
         } else {
             val held = material(player)
             val from = player.eyeLocation.jobPoint()
@@ -512,6 +589,7 @@ internal class OriginSnowSculptures(
     fun tick(input: OriginJobControls?, available: (Player) -> Boolean) {
         controls = input
         clock++
+        forts.tick(clock)
         if (builds.isEmpty()) return
         for (shape in builds.toList()) {
             if (clock >= shape.expires) {
@@ -524,7 +602,8 @@ internal class OriginSnowSculptures(
             }
             val player = Bukkit.getPlayer(shape.owner)
             val playing = player != null && available(player)
-            if (!playing && shape.attached) release(shape)
+            if (!playing && shape.attached && (shape.previous != null || clock % 20L == 0L))
+                release(shape, hint = false)
             if (player != null && (playing || shape.fall != null && player.world === world)) {
                 try {
                     move(shape, player)
@@ -584,11 +663,13 @@ internal class OriginSnowSculptures(
 
     fun leave(id: UUID) {
         hide(id)
+        forts.leave(id)
         builds.filter { it.owner == id && it.rolling }.forEach(::remove)
     }
 
     override fun close() {
         guides.keys.toList().forEach(::hide)
+        forts.close()
         builds.forEach { it.scene.close() }
         builds.clear()
         controls = null

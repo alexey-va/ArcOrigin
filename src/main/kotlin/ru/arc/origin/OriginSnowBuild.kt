@@ -8,7 +8,6 @@ import org.bukkit.util.Vector
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -30,39 +29,18 @@ internal val SnowPiece.material get() = when (this) {
     SnowPiece.HAT, SnowPiece.SCARF -> Material.RED_WOOL
 }
 
-/** Copy the actual stride, including strafing and reversing. Steer alongside the
- * crosshair only while walking. Turning the camera alone must never roll a ball. */
-internal fun snowFollow(base: JobPoint, diameter: Double, before: JobPoint, feet: JobPoint, yaw: Float): JobPoint? {
-    val stride = (feet - before).copy(y = .0)
-    val distance = hypot(stride.x, stride.z)
-    if (distance < .001 || !before.near(feet, 1.25) || !yaw.isFinite()) return null
-    val offset = (base - before).copy(y = .0)
-    val radius = diameter * .5
-    // At a lip, keep a straight step straight. Steering here could miss the very edge being crossed.
-    if (diameter <= 1.2 && offset.dot(offset) <= (radius + .52) * (radius + .52) &&
-        offset.dot(stride) > .0 && abs(offset.x * stride.z - offset.z * stride.x) < distance * .01)
-        return stride * minOf(1.0, .50 / distance)
+/** The grip is absolute in the player's horizontal view. Pitch, old collisions and the previous
+ * position have no influence. Only real walking (or an explicit push) earns more snow. */
+internal fun snowFront(feet: JobPoint, yaw: Float, diameter: Double, lead: Double = .0): JobPoint {
     val angle = Math.toRadians(yaw.toDouble())
-    val forward = 1.60 + .22 * radius
-    val side = radius + .14
-    val desired = JobPoint(-sin(angle) * forward - cos(angle) * side, .0, cos(angle) * forward - sin(angle) * side)
-    // Ease around the player on a turn. A straight chord on a U-turn would carry
-    // the centre of a large ball through the camera. Keep the whole step under .50.
-    if (distance >= .50) return stride * (.50 / distance)
-    val budget = minOf(.68 * distance, .50 - distance)
-    val reach = hypot(offset.x, offset.z)
-    val target = hypot(forward, side)
-    val next = if (reach < .01) desired * (budget / target) else {
-        val difference = atan2(offset.x * desired.z - offset.z * desired.x, offset.dot(desired))
-        val turn = difference.coerceIn(-budget / reach, budget / reach)
-        val radiusStep = (target - reach).coerceIn(-budget, budget)
-        val scale = (reach + radiusStep) / reach
-        JobPoint(cos(turn) * offset.x - sin(turn) * offset.z, .0,
-            sin(turn) * offset.x + cos(turn) * offset.z) * scale
-    }
-    val correction = next - offset
-    val ratio = budget / maxOf(budget, hypot(correction.x, correction.z))
-    return stride.offset(dx = correction.x * ratio, dz = correction.z * ratio)
+    // Keep the near face about two blocks away, including at the eight-block size limit.
+    val distance = 1.65 + diameter * .54375 + lead
+    return feet.offset(dx = -sin(angle) * distance, dz = cos(angle) * distance)
+}
+
+internal fun snowStride(before: JobPoint?, feet: JobPoint): Double {
+    if (before == null || !before.near(feet, 1.25)) return .0
+    return hypot(feet.x - before.x, feet.z - before.z).coerceAtMost(.5)
 }
 
 internal data class SnowTakeoff(val base: JobPoint, val stack: SnowStack, val yaw: Double, val spin: Double)
@@ -88,6 +66,9 @@ internal class SnowBuild(
     var yaw = .0
     var spin = .0
     var previous: JobPoint? = null
+    var heading: Float? = null
+    var lead = .0
+    var descent = .0
     var fall: SnowFall? = null
         private set
     var takeoff: SnowTakeoff? = null
@@ -108,7 +89,7 @@ internal class SnowBuild(
     fun withinTether(feet: JobPoint) = base.near(feet, diameter * .5 + 6.5)
     fun socket(piece: SnowPiece) = OriginSnowFigure.socket(base, stack, yaw, piece)
 
-    fun draw() {
+    fun draw(snap: Boolean = false) {
         val frame = if (rolling) OriginSnowFigure.ball(base, diameter, yaw, spin)
             else OriginSnowFigure.body(base, stack, yaw, pieces)
         // Change queues only when crossing between the street and a fixed base, in either direction.
@@ -138,7 +119,7 @@ internal class SnowBuild(
         // A renderer exception can leave half of the displays at a new pose while the
         // scene still caches the old frame. A normal draw of that frame would be a no-op.
         if (repairScene) scene.close()
-        scene.show(frame)
+        if (snap) scene.showImmediate(frame) else scene.show(frame)
         repairScene = false
     }
 

@@ -104,21 +104,21 @@ together in the forge section of `modules/origin-scenes.yml`.
 
 In `rc_origin_spawn`, click a managed drift with either mouse button to pick
 up snow. Aim elsewhere to throw, or scoop again. On the fourth scoop a
-ball starts rolling with you. Walk forward, sidestep or back up. You can
-also give it a one-block nudge with a left click. Each block rolled along
-the ground adds 0.06 to its diameter, from 0.70 to 8.00 blocks. Standing
-still or turning the camera gives no growth. A ledge lets the ball fall
-and keep its momentum. An unsafe landing restores its last foothold and
-size. Glancing steps slide along walls, and a tight passage can temporarily
-stop growth without stopping the ball.
+ball starts rolling directly ahead of you. Walk forward, sidestep, back up
+or turn in place. The centre follows your horizontal view immediately,
+even through walls and corners. Each block of walking adds 0.06 to its
+diameter, from 0.70 to 8.00 blocks. Turning the camera gives no growth.
+Left-click for a one-block push. After release the ball can roll off
+a ledge under its own momentum. A failed landing keeps the last foothold.
 
 A short title confirms attachment. Only the owner sees the placement
 outline. A mint ring marks the resulting position on the ground or the
 next tier. A red cross means the target cannot accept the ball. Right-click
 once to place. A miss or obstruction keeps it rolling with you. Right-click
 the placed ball to resume at its current size. Switching slots releases a
-loose ball in place and frees normal interaction. Only one ball follows
-you at a time.
+loose ball within reach and frees normal interaction. Placement still
+requires an unobstructed target with room for the whole ball. Only one
+ball follows you at a time.
 
 Even a small ball can be parked on the ground. Both balls need a diameter
 of at least 1.00 block to stack. Aim at your own base and right-click to
@@ -140,7 +140,7 @@ the widest ball up to 9.50 blocks if the larger figure fits.
 public models and private targets. `OriginSnowSites` checks the placement
 under the crosshair, `OriginSnowGround` checks the street and
 `OriginSnowFigure` scales the attached parts. Snow is never mined. Leaving
-clears all loose balls. Idle balls expire after two minutes, bare stacks after
+clears all loose balls. Released balls expire after two minutes, bare stacks after
 five minutes and decorated figures after 30 minutes without a new piece or
 growth. A reload or restart clears the scenes. There can be three anchored
 builds per player and 24 across Spawn. Each player can roll up to three
@@ -148,6 +148,37 @@ balls side by side. At capacity, builders can still bring one ball at a time
 to finish an existing stack. Moving balls share the flight display budget.
 Only a successful placement transfers a base to the static scenery. Check with
 `./gradlew :test --tests 'ru.arc.origin.OriginSnow*Test' --tests ru.arc.origin.OriginWinterSnowTest`.
+
+### Snow forts
+
+Place one rolled ball on open ground. Look at it and left-click with any
+shovel to turn it into a wall across your line of sight. A larger ball
+produces a taller wall, 3 to 11 blocks wide. Place several walls end to end
+or at right angles. Left-click your wall with the shovel to cut a firing
+slit. Snowballs break the struck brick and unsupported sections fall.
+Scoop snow from a drift, then right-click a gap to patch it or left-click
+to fire through. Walls stop thrown snowballs, loose balls and paper planes.
+Players may walk through them. There are no block changes or drops.
+Up to nine walls per owner share the 24-site limit. A wall lasts five
+minutes after the last edit and disappears when the builder leaves.
+
+### Paper planes and chalk
+
+In the Spawn inventory grid, use one plain sheet of paper for a plane or
+combine bone meal with one of the 16 dyes for a reusable chalk stick.
+The item models and translated labels come from the shared `arc_fair` pack.
+Hold a plane in the main hand. Sneak and right-click to add a short note
+to one sheet. Launch in the direction of your gaze with either button.
+Aim at a plane and click with an empty hand to catch it in flight or pick
+it up within 45 seconds of landing. One sheet moves from hand to flight
+and back even in Creative. Up to three planes can be out per thrower,
+and 32 across Spawn. Unclaimed planes disappear when the thrower leaves.
+
+Hold either mouse button and trace a chalk line over the pavement, steps
+or snow. Sneak to erase your marks. Nearby players see the drawing.
+Rain washes away exposed marks over time. In dry weather they last up
+to 20 minutes, with a rolling limit of 192 points per player and 512
+across Spawn. All three activities use temporary displays.
 
 ## Build and verification
 

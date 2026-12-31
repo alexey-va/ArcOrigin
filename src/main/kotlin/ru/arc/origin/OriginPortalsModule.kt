@@ -699,7 +699,8 @@ object OriginPortalsModule : PluginModule, Listener {
     private val facades = OriginFacadeLights()
     private val snow = OriginWinterSnow()
     private var snowballs: OriginSnowGame? = null
-    internal fun snowInput(id: UUID) = snowballs?.input(id) == true
+    private var toys: OriginFairToys? = null
+    internal fun snowInput(id: UUID) = snowballs?.input(id) == true || toys?.input(id) == true
     internal fun snowBreak(player: Player, block: org.bukkit.block.Block) = snowballs?.protect(player, block) == true
     internal fun respond(actor: OriginSantaScene, player: Player, from: JobPoint) {
         snowballs?.flights?.respond(actor, player, from)
@@ -709,6 +710,12 @@ object OriginPortalsModule : PluginModule, Listener {
         val game = snowballs
         snowballs = null
         game?.close()
+    }
+
+    private fun stopToys() {
+        val previous = toys
+        toys = null
+        previous?.close()
     }
 
     private var modelListener: Listener? = null
@@ -736,6 +743,7 @@ object OriginPortalsModule : PluginModule, Listener {
         winter.clear()
         facades.clear()
         stopSnowballs()
+        stopToys()
         snow.clear()
         task?.cancel()
         task = null
@@ -865,10 +873,22 @@ object OriginPortalsModule : PluginModule, Listener {
         val active = config?.takeIf { it.enabled }
         facades.start(world, active?.facadeLights.orEmpty(), active?.winterAtmosphere?.time)
         stopSnowballs()
+        stopToys()
         snow.start(world, active?.snowCover.orEmpty())
-        if (world?.name == GUILD_WORLD && active != null && (active.snowCover.isNotEmpty() || active.santa != null)) {
-            val plugin = ArcOriginPlugin.instance
+        if (world?.name != GUILD_WORLD || active == null) return
+        val plugin = ArcOriginPlugin.instance
+        // Bind before snow. A launch, catch or stroke must own the complete gesture over a drift.
+        try {
+            toys = OriginFairToys(world, plugin.flightDisplays(), plugin.propDisplays())
+            toys?.bind(plugin)
+        } catch (failure: RuntimeException) {
+            stopToys()
+            if (failure is java.util.concurrent.CancellationException) throw failure
+            warn("Origin fair toys unavailable until reload", failure)
+        }
+        if (active.snowCover.isNotEmpty() || active.santa != null) {
             snowballs = OriginSnowGame(world, plugin.flightDisplays(), snow::ownedDepth, plugin.propDisplays()) { plaza.santa }
+            snowballs?.toys = toys
             snowballs?.bind(plugin)
         }
     }
@@ -878,6 +898,7 @@ object OriginPortalsModule : PluginModule, Listener {
         if (event.world.name == GUILD_WORLD) {
             facades.clear()
             stopSnowballs()
+            stopToys()
             snow.clear()
             winter.clear()
             plaza.clear()
@@ -931,14 +952,13 @@ object OriginPortalsModule : PluginModule, Listener {
         winter.start(next.winterAtmosphere, Bukkit.getWorld(GUILD_WORLD))
         if (Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) startPlaza()
         visuals = next.anchors.filter { it.enabled }.map { OriginPortalVisual(it, next) }
-        if (visuals.isEmpty() && next.winterAtmosphere == null && next.santa == null && next.facadeLights.isEmpty() &&
-            next.snowCover.isEmpty()) return
         val hasParticles = next.anchors.any { it.enabled && it.particlesEnabled }
         task = repeating(1.ticks, delay = 1.ticks) {
             facades.tick(tick)
             snow.tick()
             winter.tick(tick)
             plaza.tick(tick)
+            toys?.tick()
             try {
                 snowballs?.tick()
             } catch (failure: RuntimeException) {

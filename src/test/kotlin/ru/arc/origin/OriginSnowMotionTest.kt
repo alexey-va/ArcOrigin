@@ -18,23 +18,23 @@ class OriginSnowMotionTest {
     private val base = JobPoint(2.5, 70.0, 3.5)
 
     @Test
-    fun `a U-turn walks a large ball around the camera and never creates movement at rest`() {
+    fun `a U-turn centers even a giant ball immediately without adding snow from view changes or teleports`() {
         for (size in listOf(.70, 1.0, 4.0, 8.0)) {
-            val radius = size / 2
-            var feet = base
-            var ball = feet.offset(dx = -radius - .14, dz = 1.60 + .22 * radius)
-            assertEquals(null, snowFollow(ball, size, feet, feet, 180f))
-            assertEquals(null, snowFollow(ball, size, feet, feet.offset(dx = 8.0), 180f))
-            assertEquals(null, snowFollow(ball, size, feet, feet.offset(dy = .4), 180f))
-            repeat(180) {
-                val next = feet.offset(dz = -.20)
-                val motion = checkNotNull(snowFollow(ball, size, feet, next, 180f))
-                assertTrue(motion.z < .0 && hypot(motion.x, motion.z) <= .500001)
-                ball = ball.offset(motion.x, .0, motion.z)
-                feet = next
-                assertTrue(hypot(ball.x - feet.x, ball.z - feet.z) >= radius + .37)
+            for (yaw in listOf(.0f, 90f, -90f, 180f, 329f, 1080f)) {
+                val angle = Math.toRadians(yaw.toDouble())
+                val front = snowFront(base, yaw, size)
+                val v = front - base
+                val near = -v.x * kotlin.math.sin(angle) + v.z * kotlin.math.cos(angle) - size / 2
+                assertTrue(near in 1.6..2.00001)
+                assertEquals(.0, v.x * kotlin.math.cos(angle) + v.z * kotlin.math.sin(angle), 1e-8)
+                assertEquals(.0, snowStride(base, base))
+                assertEquals(.0, snowStride(base, base.offset(dy = .4)))
+                assertEquals(.0, snowStride(base, base.offset(dx = 8.0)))
+                val moved = base.offset(dx = .15, dz = -.20)
+                assertEquals(.25, snowStride(base, moved), 1e-8)
+                val next = snowFront(moved, yaw, size)
+                assertEquals(.25, hypot(next.x - front.x, next.z - front.z), 1e-8)
             }
-            assertTrue(ball.z < feet.z && ball.x > feet.x)
         }
     }
 

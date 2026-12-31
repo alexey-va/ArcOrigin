@@ -4,6 +4,7 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
 import org.bukkit.Sound
+import org.bukkit.World
 import org.bukkit.entity.Player
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -88,6 +89,17 @@ internal object OriginSnowEffect {
             if (character) {
                 player.spawnParticle(Particle.FIREWORK, puff, 3, .14, .10, .14, .055)
                 player.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .34f, 1.52f)
+            }
+        }
+    }
+
+    /** A single sweep of powder along the new foundation, with one sound for the whole wall. */
+    fun wall(world: World, feet: List<JobPoint>) {
+        val center = feet[feet.size / 2].inWorld(world)
+        center.nearby(15.0) { player ->
+            for (foot in feet) {
+                player.spawnParticle(Particle.ITEM_SNOWBALL, foot.offset(dy = .24).inWorld(world),
+                    5, .28, .18, .32, .065)
             }
         }
     }

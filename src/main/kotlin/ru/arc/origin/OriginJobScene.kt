@@ -195,7 +195,16 @@ internal class OriginJobScene(
         label.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(OriginCharmsBench.INK_SCALE), Quaternionf())
     }
 
-    fun show(frame: List<JobPart>) {
+    private var immediate = false
+
+    /** On a sharp turn, a normal straight-line teleport would draw the ball through the camera. */
+    fun showImmediate(frame: List<JobPart>) = render(frame, true)
+
+    fun show(frame: List<JobPart>) = render(frame, false)
+
+    private fun render(frame: List<JobPart>, snap: Boolean) {
+        val changedDuration = immediate != snap
+        immediate = snap
         for (old in parts) {
             val next = frame.firstOrNull { it.key == old.key }
             if (next == null || next.block != old.block) displays.remove(old.key)?.remove()
@@ -203,7 +212,7 @@ internal class OriginJobScene(
         }
         for (part in frame) {
             val before = parts.firstOrNull { it.key == part.key }
-            if (before == part) continue
+            if (before == part && !changedDuration) continue
             val bounds = if (part.block) blockBounds else null
             val base = fixedBase ?: bounds?.base
             val display = displays[part.key] ?: run {
@@ -217,9 +226,9 @@ internal class OriginJobScene(
                 }
                 created
             }
-            if (before == null || before.block != part.block || before.worldLight != part.worldLight) {
-                display.interpolationDuration = frameTicks
-                display.teleportDuration = frameTicks
+            if (before == null || before.block != part.block || before.worldLight != part.worldLight || changedDuration) {
+                display.interpolationDuration = if (snap) 0 else frameTicks
+                display.teleportDuration = if (snap) 0 else frameTicks
                 display.brightness = part.brightness
             }
             if (before != null && part.block == before.block) {

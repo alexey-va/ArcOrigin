@@ -73,7 +73,9 @@ internal class OriginSnowFlights(
         val eye = player.eyeLocation
         var hand = originPilloryRelease(player)
         val offset = hand.toVector().subtract(eye.toVector())
-        if (!space.known(world, BoundingBox.of(eye.toVector(), hand.toVector()), player) ||
+        if (offset.lengthSquared() < .00001 ||
+            !space.known(world, BoundingBox.of(eye.toVector(), hand.toVector()), player) ||
+            sculptures?.forts?.contact(eye.toVector(), offset.clone().normalize(), offset.length()) != null ||
             world.rayTraceBlocks(eye, offset, offset.length(), FluidCollisionMode.NEVER, true) != null) {
             hand = eye
         }
@@ -146,7 +148,10 @@ internal class OriginSnowFlights(
         // Santa only answers the author of the hit. No bystander can be frozen on their behalf.
         val hit = when {
             limit <= .00001 -> null
-            shot.reply != null -> snowPlayerContact(world, shot.player, origin, ray, limit)
+            shot.reply != null -> {
+                val player = snowPlayerContact(world, shot.player, origin, ray, limit)
+                sculptures?.forts?.contact(origin, ray, player?.distance ?: limit) ?: player
+            }
             else -> target(shot.player, start, ray, limit)
         }
         val contact = hit?.takeIf { it.distance <= limit && (wall == null || it.distance < limit) }
@@ -158,12 +163,13 @@ internal class OriginSnowFlights(
         val point = start.add(ray.multiply(contact?.distance ?: limit))
         val center = point.jobPoint()
         shot.contact = center
-        shot.character = contact != null
+        shot.character = contact != null && contact.target.key !is SnowFortHit
         shot.scene.show(OriginSnowEffect.burst(center, shot.direction, 0, shot.character))
         OriginSnowEffect.impact(point, shot.direction, shot.character)
         if (contact != null) {
             val target = contact.target.key
-            if (target is SnowBuild) sculptures?.grow(shot.player, target)
+            if (target is SnowFortHit) sculptures?.breach(target)
+            else if (target is SnowBuild) sculptures?.grow(shot.player, target)
             else {
                 scores.hit(contact.target, now)
                 (target as? OriginSantaScene)?.onHit(null, shot.player)

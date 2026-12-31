@@ -25,6 +25,31 @@ internal data class SnowStep(
 internal class OriginSnowGround(private val world: World) {
     private val space = PaperSpatialSpace()
 
+    /** A carried ball can clip walls. Only sample the ground under its centre for stairs and drops.
+     * An unsent column, deep void or obstruction never prevents horizontal following. */
+    fun rollingFloor(player: Player, at: JobPoint): Double {
+        val x = floor(at.x).toInt()
+        val z = floor(at.z).toInt()
+        val high = at.y + STEP + EPSILON
+        val low = floor(at.y - 4.0).toInt()
+        val column = BoundingBox(x.toDouble(), low.toDouble(), z.toDouble(), x + 1.0, high, z + 1.0)
+        if (!space.known(world, column, player)) return at.y
+        for (y in floor(high).toInt() downTo low) {
+            val block = world.getBlockAt(x, y, z)
+            if (block.type.isAir) continue
+            val top = when {
+                block.type == Material.SNOW -> y + (block.blockData as Snow).layers / 8.0
+                block.isLiquid -> y + 1.0
+                else -> block.collisionShape.boundingBoxes.maxOfOrNull { box ->
+                    if (at.x - x in box.minX..box.maxX && at.z - z in box.minZ..box.maxZ &&
+                        y + box.maxY <= high) y + box.maxY else Double.NEGATIVE_INFINITY
+                } ?: continue
+            }
+            if (top.isFinite() && top <= high) return top
+        }
+        return at.y
+    }
+
     fun step(player: Player, from: JobPoint, push: JobPoint?, diameter: Double, fall: SnowFall?): SnowStep? {
         val motion = fall?.velocity ?: push ?: return null
         val distance = hypot(motion.x, motion.z)
@@ -47,6 +72,10 @@ internal class OriginSnowGround(private val world: World) {
     /** A tier removed from a stack needs a real rolling surface near the player's feet. */
     fun nearby(player: Player, at: JobPoint, diameter: Double): JobPoint? =
         terrain(player, at, at, diameter, OriginSnowFigure.rollingHeight(diameter), rolling = true)?.landing()
+
+    /** Each column stands on its own patch of paving or drift, including uneven snow layers. */
+    fun wallFoot(player: Player, at: JobPoint, height: Double): JobPoint? =
+        terrain(player, at, at, 1.0, height, rolling = true)?.landing()
 
     /** Upper balls need clearance without an independent block supporting each one. */
     fun clear(player: Player, base: JobPoint, diameter: Double, height: Double): Boolean =

@@ -35,7 +35,7 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 
 // MockBukkit does not implement native block collision shapes or the eye ray.
-private class SnowStreet : WorldMock() {
+internal class SnowStreet : WorldMock() {
     var obstruction: RayTraceResult? = null
     var aimedSnow: RayTraceResult? = null
     private val floor = mockk<VoxelShape> {
@@ -64,14 +64,31 @@ private class SnowStreet : WorldMock() {
         obstruction ?: if (ignorePassableBlocks) null else aimedSnow
 }
 
-private fun PlayerMock.aimAt(point: JobPoint, feet: Location = location) {
+internal fun PlayerMock.aimAt(point: JobPoint, feet: Location = location) {
     feet.direction = point.vector().subtract(feet.toVector().setY(feet.y + eyeHeight))
     teleport(feet)
 }
 
-private fun SnowStreet.aimFloor(player: PlayerMock, at: JobPoint) {
+internal fun SnowStreet.aimFloor(player: PlayerMock, at: JobPoint) {
     player.aimAt(at)
     aimedSnow = RayTraceResult(at.vector(), getBlockAt(at.offset(dy = -.01).inWorld(this)), BlockFace.UP)
+}
+
+private fun SnowBuild.shouldLead(player: PlayerMock, extra: Double = .0) {
+    val feet = player.location
+    val angle = Math.toRadians(feet.yaw.toDouble())
+    val distance = 1.65 + diameter * .54375 + extra
+    // The local drift height only affects Y. Compute the horizontal target independently of the controller.
+    val target = feet.jobPoint().offset(dx = -kotlin.math.sin(angle) * distance, dz = kotlin.math.cos(angle) * distance)
+        .copy(y = base.y)
+    check(base.near(target, .00001)) { "Facing ${feet.yaw} at ${feet.jobPoint()}, expected $target, got $base" }
+}
+
+private fun OriginSnowSculptures.pushLoose(player: PlayerMock, ball: SnowBuild) {
+    player.aimAt(ball.center)
+    click(player, rightClick = false) shouldBe true
+    attached(player.uniqueId) shouldBe null
+    ball.phase shouldBe SnowPhase.RESTING
 }
 
 class OriginSnowSculpturesTest : StringSpec({
@@ -337,7 +354,7 @@ class OriginSnowSculpturesTest : StringSpec({
         }
     }
 
-    "changing slot releases input and a low ceiling cannot silently unseat the parked ball" {
+    "changing slot releases input and a low ceiling still allows the owner to resume rolling a parked ball" {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
@@ -369,9 +386,18 @@ class OriginSnowSculpturesTest : StringSpec({
                     world.aimedSnow = null
                     player.aimAt(ball.center)
                     game.sculptures.click(player, true) shouldBe true
-                    ball.placed shouldBe true
-                    game.sculptures.attached(id) shouldBe null
+                    game.sculptures.attached(id) shouldBe ball
+                    game.input(id) shouldBe true
+                    game.tick()
+                    ball.shouldLead(player)
+                    ball.diameter shouldBe 2.0
+                    world.getBlockAt(6, 72, 8).type shouldBe Material.STONE
                     world.getBlockAt(6, 72, 8).type = Material.AIR
+                    world.aimFloor(player, site)
+                    game.sculptures.click(player, true) shouldBe true
+                    ball.placed shouldBe true
+                    world.aimedSnow = null
+                    player.aimAt(ball.center)
                     game.sculptures.click(player, true) shouldBe true
                     game.sculptures.attached(id) shouldBe ball
                     ball.diameter shouldBe 2.0
@@ -400,6 +426,7 @@ class OriginSnowSculpturesTest : StringSpec({
                     game.click(player, false) shouldBe true
                     repeat(5) { game.tick(null) { true } }
                     ball.diameter shouldBe 8.0
+                    ball.shouldLead(player, extra = 1.0)
                     check(ball.base.near(at.offset(dz = 1.0), .00001))
                     game.attached(player.uniqueId) shouldBe ball
                     world.aimFloor(player, at)
@@ -472,25 +499,33 @@ class OriginSnowSculpturesTest : StringSpec({
                         val ball = checkNotNull(game.attached(id))
                         ball.rolling shouldBe true
                         game.rolling(id) shouldBe ball
+                        tick()
+                        ball.shouldLead(player)
                         repeat(4) { walk(dz = .2) }
                         check(ball.base.z > start.z && ball.diameter > .70 && ball.spin > .0)
                         val still = ball.base
                         val size = ball.diameter
                         val spin = ball.spin
                         repeat(3) { tick() }
-                        player.teleport(player.location.apply { yaw += 90f })
-                        repeat(3) { tick() }
                         ball.base shouldBe still
+                        player.teleport(player.location.apply { yaw += 90f })
+                        tick()
+                        ball.shouldLead(player)
+                        check(ball.base.x < still.x)
+                        player.teleport(player.location.apply { yaw -= 90f })
+                        tick()
+                        check(ball.base.near(still, .00001))
                         ball.diameter shouldBe size
                         ball.spin shouldBe spin
 
-                        player.aimAt(ball.center)
                         repeat(3) { walk(dz = -.2) }
                         check(ball.base.z < still.z && ball.diameter > size)
+                        ball.shouldLead(player)
                         val beforeSideStep = ball.base
                         val beforeSideSize = ball.diameter
                         repeat(3) { walk(dx = .2) }
                         check(ball.base.x > beforeSideStep.x && ball.diameter > beforeSideSize)
+                        ball.shouldLead(player)
                         ball.ready shouldBe false
 
                         val parked = ball.base.offset(dx = 1.0)
@@ -509,8 +544,12 @@ class OriginSnowSculpturesTest : StringSpec({
                         game.attached(id) shouldBe ball
                         game.rolling(id) shouldBe ball
                         ball.diameter shouldBe saved
+                        tick()
+                        ball.shouldLead(player)
+                        ball.diameter shouldBe saved
+                        val resumed = ball.base
                         walk(dx = .2)
-                        check(ball.base.x > parked.x && ball.diameter > saved)
+                        check(ball.base.x > resumed.x && ball.diameter > saved)
                         world.aimFloor(player, ball.base)
                         game.click(player, rightClick = true) shouldBe true
                         game.attached(id) shouldBe null
@@ -522,7 +561,64 @@ class OriginSnowSculpturesTest : StringSpec({
             }
         }
 
-        "$mode keeps the same ball when rolling off a slab towards one layer of snow" {
+        "$mode keeps an attached ball centred through a wall, a narrow corner and an immediate about-face" {
+            failOnUnsupportedMockBukkitOperation {
+                MockBukkitTestRuntime.open().use { paper ->
+                    val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
+                    val player = object : PlayerMock(paper.server, "Builder") {
+                        override fun isChunkSent(chunkKey: Long) = true
+                    }.also(paper.server::addPlayer)
+                    player.gameMode = mode
+                    val id = player.uniqueId
+                    val feet = JobPoint(8.5, 70.0, 7.0)
+                    player.teleport(feet.inWorld(world))
+                    OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
+                        fun tick() = game.tick(null) { true }
+                        game.begin(player, feet.offset(dz = 2.0)) shouldBe true
+                        val ball = requireNotNull(game.attached(id))
+                        ball.stack = SnowStack(listOf(2.0))
+                        ball.draw()
+                        // The player fits the passage. Even the centre of the model crosses solid stone.
+                        for (y in 70..71) {
+                            for (z in 4..12) for (x in listOf(7, 9)) world.getBlockAt(x, y, z).type = Material.STONE
+                            for (x in 7..9) world.getBlockAt(x, y, 9).type = Material.STONE
+                        }
+                        tick()
+                        ball.shouldLead(player)
+                        world.getBlockAt(ball.center.inWorld(world)).type shouldBe Material.STONE
+                        val original = ball.base
+                        val spin = ball.spin
+                        for (yaw in listOf(180f, 90f, 37f, -90f, .0f)) {
+                            player.teleport(player.location.apply { this.yaw = yaw; pitch = 77f })
+                            tick()
+                            ball.shouldLead(player)
+                            checkNotNull(game.attached(id)) shouldBe ball
+                            ball.diameter shouldBe 2.0
+                            ball.spin shouldBe spin
+                            if (yaw == 180f) check(ball.base.near(feet - (original - feet), .00001))
+                        }
+                        check(ball.base.near(original, .00001))
+                        repeat(4) {
+                            player.teleport(player.location.add(.0, .0, .2))
+                            tick()
+                            ball.shouldLead(player)
+                        }
+                        check(ball.diameter > 2.0 && ball.spin > spin)
+                        val size = ball.diameter
+                        val rolled = ball.spin
+                        player.teleport(Location(world, 12.5, 70.0, 10.5, 90f, .0f))
+                        tick()
+                        ball.shouldLead(player)
+                        ball.diameter shouldBe size
+                        ball.spin shouldBe rolled
+                        ball.fall shouldBe null
+                        game.attached(id) shouldBe ball
+                    }
+                }
+            }
+        }
+
+        "$mode keeps the same released ball when nudging it off a slab towards one layer of snow" {
             failOnUnsupportedMockBukkitOperation {
                 MockBukkitTestRuntime.open().use { paper ->
                     val world = SnowStreet().also { it.name = GUILD_WORLD; paper.server.addWorld(it); it.getChunkAt(0, 0) }
@@ -541,7 +637,8 @@ class OriginSnowSculpturesTest : StringSpec({
                         fun tick() = game.tick(null) { true }
                         game.begin(player, JobPoint(5.95, 70.5, 6.5)) shouldBe true
                         val ball = requireNotNull(game.rolling(player.uniqueId))
-                        player.teleport(player.location.add(.20, .0, .0))
+                        game.letGo(player.uniqueId) shouldBe true
+                        game.pushLoose(player, ball)
                         tick()
                         check(ball.fall != null)
                         val size = ball.diameter
@@ -554,7 +651,7 @@ class OriginSnowSculpturesTest : StringSpec({
                         val landed = ball.base
                         player.teleport(landed.offset(dx = -.87).inWorld(world))
                         tick()
-                        player.teleport(player.location.add(.20, .0, .0))
+                        game.pushLoose(player, ball)
                         tick()
                         check(ball.base.x > landed.x && ball.diameter > size)
                     }
@@ -588,15 +685,11 @@ class OriginSnowSculpturesTest : StringSpec({
                     val ball = requireNotNull(game.rolling(player.uniqueId))
                     ball.stack = SnowStack(listOf(1.18))
                     ball.draw()
+                    game.letGo(player.uniqueId) shouldBe true
                     val parts = ball.scene.parts
-                    val hit = start.offset(dx = .20)
+                    val hit = start.offset(dx = .30)
                     for (interrupt in listOf("unsent", "exception", "occupied")) {
-                        // Teleport back between attempts. Neither jump can supply another rolling step.
-                        player.teleport(start.offset(dx = -2.5).inWorld(world))
-                        tick()
-                        player.teleport(start.offset(dx = -.85).inWorld(world))
-                        tick()
-                        player.teleport(start.offset(dx = -.65).inWorld(world))
+                        game.pushLoose(player, ball)
                         tick()
                         check(ball.fall != null)
                         when (interrupt) {
@@ -619,11 +712,11 @@ class OriginSnowSculpturesTest : StringSpec({
                         ball.scene.parts shouldBe parts
                         game.leave(other.uniqueId)
                     }
-                    // Switch sides without crossing the ball, then push the same ball along the slab.
+                    // Switch sides, then push the same loose ball along the slab.
                     player.teleport(start.offset(dz = -1.10).inWorld(world))
                     tick()
                     val before = ball.base
-                    player.teleport(player.location.add(.0, .0, .17))
+                    game.pushLoose(player, ball)
                     tick()
                     check(ball.base.z > before.z && ball.diameter > 1.18)
                     game.leave(player.uniqueId)
@@ -647,10 +740,12 @@ class OriginSnowSculpturesTest : StringSpec({
                 other.teleport(Location(world, 8.0, 70.0, 6.5))
                 OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
                     game.begin(other, JobPoint(7.25, 70.0, 6.5)) shouldBe true
-                    game.begin(player, JobPoint(5.95, 70.5, 6.5)) shouldBe true
+                    // Leave room for the first airborne step to clear the rear lip before braking.
+                    game.begin(player, JobPoint(5.80, 70.5, 6.5)) shouldBe true
                     val ball = requireNotNull(game.rolling(player.uniqueId))
-                    player.teleport(player.location.add(.45, .0, .0))
-                    game.tick(null) { it === player }
+                    game.letGo(player.uniqueId) shouldBe true
+                    game.pushLoose(player, ball)
+                    repeat(2) { game.tick(null) { it === player } }
                     val launch = ball.base
                     check(ball.fall != null && launch.x in 6.399..6.401)
                     repeat(10) { game.tick(null) { it === player } }
@@ -683,8 +778,9 @@ class OriginSnowSculpturesTest : StringSpec({
                     game.begin(player, start) shouldBe true
                     val ball = requireNotNull(game.rolling(player.uniqueId))
                     val frame = ball.scene.parts
+                    game.letGo(player.uniqueId) shouldBe true
                     every { displays[5].teleport(any()) } throws IllegalStateException("Partial frame")
-                    player.teleport(player.location.add(.20, .0, .0))
+                    game.pushLoose(player, ball)
                     repeat(2) { game.tick(null) { true } }
                     game.rolling(player.uniqueId) shouldBe ball
                     ball.base shouldBe start
@@ -706,27 +802,30 @@ class OriginSnowSculpturesTest : StringSpec({
                     override fun isChunkSent(chunkKey: Long) = true
                 }.also(paper.server::addPlayer)
                 for (x in 3..10) world.getBlockAt(x, 70, 7).type = Material.STONE
-                val start = JobPoint(6.5, 70.0, 6.457)
-                player.aimAt(start, start.offset(dx = -.97, dz = -.082).inWorld(world))
+                val start = JobPoint(6.5, 70.0, 6.460)
+                // Even the last, shortest part of a nudge needs a real component towards the wall.
+                player.aimAt(start, start.offset(dx = -.97, dz = -.13).inWorld(world))
                 OriginSnowSculptures(world, mockk(relaxed = true)).use { game ->
                     game.begin(player, start) shouldBe true
                     val ball = requireNotNull(game.rolling(player.uniqueId))
                     ball.stack = SnowStack(listOf(1.0786))
+                    ball.draw()
+                    game.letGo(player.uniqueId) shouldBe true
+                    game.pushLoose(player, ball)
                     repeat(5) {
-                        player.teleport(player.location.add(.20, .0, .0))
                         game.tick(null) { true }
                         ball.base.z shouldBe start.z
                     }
-                    check(ball.base.x > start.x + .95)
+                    check(ball.base.x > start.x + .95) { "A glancing nudge stopped at ${ball.base}" }
                     ball.diameter shouldBe 1.0786
                     val at = ball.base
                     player.aimAt(ball.center, at.offset(dz = -.95).inWorld(world))
-                    game.click(player, rightClick = false) shouldBe true
+                    game.pushLoose(player, ball)
                     repeat(5) { game.tick(null) { true } }
                     ball.base shouldBe at
                     ball.diameter shouldBe 1.0786
                     game.rolling(player.uniqueId) shouldBe ball
-                    game.attached(player.uniqueId) shouldBe ball
+                    game.attached(player.uniqueId) shouldBe null
                 }
             }
         }
@@ -941,24 +1040,27 @@ class OriginSnowSculpturesTest : StringSpec({
                         game.sculptures.attached(id) shouldBe build
                         game.input(id) shouldBe true
                         tick()
-                        build.base shouldBe top.jobPoint()
+                        build.shouldLead(player)
+                        build.base.y shouldBe top.y
                         build.ready shouldBe false
                         game.input(id) shouldBe true
                         snow.type shouldBe Material.SNOW
-                        fun roll(ball: SnowBuild, pushes: Int) {
-                            repeat(pushes) {
-                                aim(ball.center, ball.base.z - 2.0)
-                                click(rightClick = false)
-                                tick(5)
+                        fun roll(ball: SnowBuild, blocks: Int) {
+                            val before = ball.diameter
+                            repeat(5 * blocks) {
+                                player.teleport(player.location.add(.0, .0, .20))
+                                tick(1)
+                                ball.shouldLead(player)
                             }
+                            check(kotlin.math.abs(ball.diameter - before - .06 * blocks) < .00001)
                             ball.ready shouldBe true
                             game.sculptures.attached(id) shouldBe ball
                             check(ball.spin > 0)
                         }
                         val placementHand = if (action.isRightClick) EquipmentSlot.OFF_HAND else EquipmentSlot.HAND
-                        verify(exactly = 0) { renderer.spawnText(any(), any()) }
                         val shell = displays.takeLast(build.scene.parts.size)
                         roll(build, 8)
+                        verify(exactly = 0) { renderer.spawnText(any(), any()) }
                         check(build.diameter > 1.0 && build.diameter < 1.6)
                         val size = build.diameter
                         val floor = build.base
@@ -984,7 +1086,7 @@ class OriginSnowSculpturesTest : StringSpec({
                         build.pieces.isEmpty() shouldBe true
                         inventory.itemInMainHand.amount shouldBe 1
                         inventory.setItemInMainHand(null)
-                        fun another(pushes: Int): SnowBuild {
+                        fun another(blocks: Int): SnowBuild {
                             world.aimedSnow = RayTraceResult(top.toVector(), snow, BlockFace.UP)
                             aim(top.jobPoint(), 2.5)
                             repeat(4) {
@@ -993,7 +1095,7 @@ class OriginSnowSculpturesTest : StringSpec({
                             }
                             world.aimedSnow = null
                             val ball = requireNotNull(game.sculptures.rolling(id))
-                            roll(ball, pushes)
+                            roll(ball, blocks)
                             aim(build.center, build.base.z - 1.5)
                             return ball
                         }
@@ -1028,6 +1130,7 @@ class OriginSnowSculpturesTest : StringSpec({
                         if (emptyHand) {
                             // An unattended ball elsewhere must not disarm every marker in Creative.
                             game.sculptures.begin(player, JobPoint(13.5, 70.0, 1.5)) shouldBe true
+                            game.sculptures.letGo(id) shouldBe true
                         }
                         if (mode == GameMode.SURVIVAL) {
                             inventory.setItemInMainHand(null)
