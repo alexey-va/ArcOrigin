@@ -122,10 +122,10 @@ internal class OriginBankQueue(val scene: OriginSceneDefinition) {
 
     fun inHall(x: Double, y: Double, z: Double): Boolean {
         if (!audienceAt(y)) return false
+        // The floor is gated above. Flying vertically must not shrink its footprint.
         val dx = x - scene.anchor.x
-        val dy = y - scene.anchor.y
         val dz = z - scene.anchor.z
-        if (dx * dx + dy * dy + dz * dz <= scene.audienceRange * scene.audienceRange) return true
+        if (dx * dx + dz * dz <= scene.audienceRange * scene.audienceRange) return true
         // The north benches and the stair landing extend past the sound radius of the cashier.
         return stage.seats != null && NpcRouteCell(floor(x).toInt(), floor(z).toInt()) in scene.routeProfiles.getValue("queue").bounds
     }

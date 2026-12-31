@@ -1998,14 +1998,16 @@ scenes:
 
   # The left half of the teller window stays clear for players.
   blokbank:
-    anchor: "-63.45,78.0625,12.5"
+    # Viewer feet from the stair landing (75.5625) to just below the ceiling (84).
+    # This is the centre of the audience, independent of the actors' floor at 78.
+    anchor: "-63.45,79.5625,12.5"
     audience-range: 16.0
     bubble:
       head-gap: 0.075
       cashier-name-top: 2.26
       scale: 0.85
     bench-transition-ticks: 14
-    audience-height: 2.5
+    audience-height: 4.0
     retry-seconds: 6
     max-concurrent-cycles: 1
     actor-ids: ["466", "467", "468"]

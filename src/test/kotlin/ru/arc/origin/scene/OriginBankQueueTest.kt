@@ -101,6 +101,29 @@ class OriginBankQueueTest : FreeSpec({
         bank.inHall(-61.5, 86.0, 11.1) shouldBe false
     }
 
+    "flying to the rafters keeps the same audience and does not restart the argument" {
+        val bank = OriginBankQueue(scene)
+        val seats = requireNotNull(bank.stage.seats)
+        val threshold = scene.audienceRange
+        val rim = scene.anchor.x - threshold + .01
+        bank.observe(bank.inHall(-61.5, 78.0625, 11.1))?.script?.id shouldBe bank.due
+        for (y in listOf(78.0, 80.5625, 80.625, 81.5, 82.2, 82.7, 80.0, 78.0625)) {
+            bank.inHall(-61.5, y, 11.1) shouldBe true
+            bank.observe(bank.inHall(-61.5, y, 11.1)) shouldBe null
+            bank.inHall(rim, y, scene.anchor.z) shouldBe true
+            bank.inHall(rim - .02, y, scene.anchor.z) shouldBe false
+            for (seat in seats.places.values) bank.inHall(seat.exit.x, y, seat.exit.z) shouldBe true
+        }
+        bank.inHall(-68.5, 75.5, 4.86) shouldBe false
+        bank.inHall(-68.5, 75.5625, 4.86) shouldBe true
+        for (y in listOf(72.0, 75.2, 84.0, 85.0625)) {
+            bank.inHall(-61.5, y, 11.1) shouldBe false
+            bank.inHall(-59.0, y, -8.25) shouldBe false
+        }
+        bank.observe(bank.inHall(-61.5, 85.0, 11.1)) shouldBe null
+        bank.observe(bank.inHall(-61.5, 82.2, 11.1))?.script?.id shouldBe bank.due
+    }
+
     "the three bodies use the stage identities even when desk greetings are turned off" {
         val bank = Artisan.entries.filter { it.bankActor }
         bank.map { it.id }.toSet() shouldBe scene.actors.keys
