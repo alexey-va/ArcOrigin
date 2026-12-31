@@ -54,6 +54,7 @@ internal class OriginScribeCast(
 
     /** Null between audience scans. Only already visible actors need a motion sample on those ticks. */
     internal fun tick(world: World, viewers: List<Player>?) {
+        if (viewers != null) OriginAmbientScenesModule.scanBank(world, viewers)
         if (viewers.isNullOrEmpty() && active.isEmpty()) return
         for ((id, uuid) in identities) {
             val body = active[id]
@@ -68,7 +69,7 @@ internal class OriginScribeCast(
             }
             if (viewers.isNullOrEmpty() || frame < (retry[id] ?: 0)) continue
             // A crowd at the auction below the counter must not create invisible bank models.
-            if (id in bankActors && viewers.none { OriginAmbientScenesModule.bankVisible(id, uuid, it.y) }) continue
+            if (id in bankActors && viewers.none { OriginAmbientScenesModule.bankVisible(id, uuid, it) }) continue
             try {
                 val npc = diningRegistry()?.getById(id) ?: continue
                 if (npc.uniqueId != uuid || !npc.isSpawned) continue

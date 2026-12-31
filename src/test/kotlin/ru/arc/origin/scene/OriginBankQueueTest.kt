@@ -38,6 +38,69 @@ class OriginBankQueueTest : FreeSpec({
 
     fun OriginScenePoint.cell() = NpcRouteCell(floor(x).toInt(), floor(z).toInt())
 
+    "the first viewer catches each of the ten customers already speaking before any wait or walk" {
+        val bank = OriginBankQueue(scene)
+        val seats = requireNotNull(bank.stage.seats)
+        val coordinator = OriginSceneCoordinator()
+        for ((index, lead) in BankVisitor.entries.withIndex()) {
+            val now = 5000L + index
+            val original = bank.nextScript
+            val opening = requireNotNull(bank.observe(true))
+            val entry = opening.script
+            entry.id shouldBe lead.cycle
+            entry.actorIds shouldBe original.actorIds
+            val actions = entry.steps.takeWhile {
+                it !is OriginSceneStep.Wait && it !is OriginSceneStep.Move && it !is OriginSceneStep.Swing
+            }
+            val complaint = actions.filterIsInstance<OriginSceneStep.Speech>().single()
+            complaint.actorId shouldBe lead.actorId
+            val window = original.steps.indexOfFirst { it is OriginSceneStep.Move && it.anchor == "window" }
+            complaint shouldBe original.steps.drop(window).filterIsInstance<OriginSceneStep.Speech>().first()
+            val equipment = actions.filterIsInstance<OriginSceneStep.Equip>().map { it.material }
+            equipment shouldBe when (lead) {
+                BankVisitor.PASSBOOK -> listOf("BOOK")
+                BankVisitor.TICKET -> listOf("PAPER")
+                else -> emptyList()
+            }
+            val looking = actions.filterIsInstance<OriginSceneStep.LookAtActor>().associate { it.actorId to it.targetActorId }
+            looking[lead.actorId] shouldBe Artisan.NINA.id
+            looking[Artisan.NINA.id] shouldBe lead.actorId
+            opening.standing[lead.actorId] shouldBe bank.stage.window
+            opening.standing[lead.next.actorId] shouldBe if (lead == BankVisitor.PASSBOOK) null else bank.stage.aside
+            (Artisan.NINA.id in opening.standing) shouldBe false
+            entry.stepIds.map { original.steps[original.stepIds.indexOf(it)] } shouldBe entry.steps
+            entry.steps.takeLast(4) shouldBe original.steps.takeLast(4)
+            if (lead == BankVisitor.PASSBOOK) entry.stepIds.takeLastWhile { it != "demand" }.take(3) shouldBe
+                listOf("wait-turn", "bang", "protest")
+            bank.begin(entry.id)
+            for (id in opening.standing.keys) {
+                seats.stand(id, 100)
+                seats.amount(id, 100) shouldBe .0
+                seats.rise(id, 125) shouldBe false
+                seats.sit(id, 150) shouldBe true
+                seats.amount(id, 150 + seats.ticks) shouldBe 1.0
+            }
+            bank.observe(true) shouldBe null // a second viewer cannot restart the exchange
+            bank.observe(false) shouldBe null
+            bank.pause(coordinator, now, 6000)
+            coordinator.isDue(scene.id, bank.due, now + 1) shouldBe false
+            bank.nextScript shouldBe scene.cycles[(index + 1) % scene.cycles.size]
+        }
+    }
+
+    "the landing and the whole waiting room are in the same audience as the counter" {
+        val bank = OriginBankQueue(scene)
+        bank.inHall(-61.5, 78.0625, 11.1) shouldBe true
+        bank.inHall(-67.65, 78.0, .5) shouldBe true
+        for (seat in requireNotNull(bank.stage.seats).places.values) {
+            bank.inHall(seat.exit.x, seat.exit.y, seat.exit.z) shouldBe true
+        }
+        bank.inHall(-59.0, 78.0, -8.25) shouldBe true
+        bank.inHall(-59.0, 78.0, -11.0) shouldBe false
+        bank.inHall(-61.5, 70.0, 11.1) shouldBe false
+        bank.inHall(-61.5, 86.0, 11.1) shouldBe false
+    }
+
     "the three bodies use the stage identities even when desk greetings are turned off" {
         val bank = Artisan.entries.filter { it.bankActor }
         bank.map { it.id }.toSet() shouldBe scene.actors.keys
@@ -301,6 +364,7 @@ class OriginBankQueueTest : FreeSpec({
         old.validate()
         val bank = OriginBankQueue(old)
         bank.stage.seats shouldBe null
+        bank.observe(true) shouldBe null
         bank.begin("ticket")
         bank.visitor(467, 0) shouldBe BankVisitor.PASSBOOK
         bank.pause(OriginSceneCoordinator(), 20, 2000)

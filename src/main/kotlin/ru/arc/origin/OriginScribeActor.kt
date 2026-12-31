@@ -193,7 +193,10 @@ internal class OriginScribeBody(
         if (resident && (bank || artisan?.greetsVisitors == true)) {
             // The profile, clothing and real hand items must appear in the very first display frame.
             val pose = motion.sample(actor, false, false, hidden) ?: return@guarded false
-            return@guarded render(pose, carry = true).also { if (it) showWallGuest() }
+            if (!render(pose, carry = true)) return@guarded false
+            showWallGuest()
+            showBankSpeech()
+            return@guarded true
         }
         val eye = actor.eyeLocation
         render(ScribePose(home, actor.location.yaw.toDouble(), eye.add(eye.direction).jobPoint()))
@@ -258,8 +261,12 @@ internal class OriginScribeBody(
         val next = motion.sample(actor, viewers != null, transition != null, hidden, greetings)
         motion.guide?.show(displays, feet, world, greetings.guide)
         if (next != null && !render(next, carry = true)) return@guarded false
-        if (!backstage) bankSpeech?.tick(OriginAmbientScenesModule.bankLine(npcId), Bukkit.getCurrentTick())
+        showBankSpeech()
         true
+    }
+
+    private fun showBankSpeech() {
+        if (!backstage) bankSpeech?.tick(OriginAmbientScenesModule.bankLine(npcId), Bukkit.getCurrentTick())
     }
 
     private fun showWallGuest() {
@@ -339,7 +346,7 @@ internal class OriginScribeBody(
     private fun Player.seesActor(actor: LivingEntity) = if (actor is Player) canSee(actor) else canSee(actor)
 
     private fun withinStage(viewer: Player): Boolean {
-        if (bank && !OriginAmbientScenesModule.bankVisible(npcId, uuid, viewer.y)) return false
+        if (bank && !OriginAmbientScenesModule.bankVisible(npcId, uuid, viewer)) return false
         if (!resident && artisan == null) return true
         val range = when {
             bank && OriginAmbientScenesModule.bankStage()?.seats != null -> OriginScribeCast.BANK_RANGE

@@ -18,6 +18,7 @@ import org.bukkit.World
 import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.LivingEntity
+import org.bukkit.entity.Player
 import org.bukkit.entity.Display
 import org.bukkit.entity.TextDisplay
 import org.bukkit.event.EventHandler
@@ -36,6 +37,8 @@ import ru.arc.origin.artisanAudience
 import ru.arc.origin.ArcOriginPlugin
 import ru.arc.origin.Artisan
 import ru.arc.origin.BankCue
+import ru.arc.origin.JobPoint
+import ru.arc.origin.inWorld
 import ru.arc.origin.OriginNpcHolograms
 import ru.arc.origin.OriginSpawnModule
 import ru.arc.origin.jobPoint
@@ -115,7 +118,11 @@ object OriginAmbientScenesModule : PluginModule, Listener {
 
     internal fun waitingCue(id: Int) = service?.waitingCue(id)
 
-    internal fun bankVisible(id: Int, uuid: UUID, y: Double) = service?.bankVisible(id, uuid, y) == true
+    internal fun bankVisible(id: Int, uuid: UUID, viewer: Player) = service?.bankVisible(id, uuid, viewer) == true
+
+    internal fun scanBank(world: World, viewers: List<Player>) {
+        service?.scanBank(world, viewers)
+    }
 
     internal fun busy(actorId: Int) = service?.busy(actorId) == true
     internal fun follows(actorId: Int, key: String) = service?.follows(actorId, key) == true
@@ -265,6 +272,7 @@ private class OriginSceneService(
     private val dozor = OriginDozorGreetings(dozorConfig, System.currentTimeMillis())
     private var closed = false
     private var closing = false
+    private var started = false
 
     fun protectsCrop(world: String, actorId: Int, material: Material): Boolean =
         cropProtection.protects(world, actorId, material)
@@ -349,6 +357,7 @@ private class OriginSceneService(
                 coordinator.delay(scene.id, cycle.id, now + cycle.initialDelayMillis)
             }
         }
+        started = true
         tasks.runTimer(plan.tickTicks, plan.tickTicks, ::tick)
         info(
             "ORIGIN_SCENE phase=READY world={} scenes={} cycles={} owner=arc-kotlin",
@@ -364,8 +373,31 @@ private class OriginSceneService(
 
     fun waitingCue(id: Int) = bankQueue?.waitingCue(id, System.currentTimeMillis())
 
-    fun bankVisible(id: Int, uuid: UUID, y: Double) =
-        bankQueue?.let { it.owns(id, uuid) && it.audienceAt(y) } == true
+    fun bankVisible(id: Int, uuid: UUID, viewer: Player) =
+        bankQueue?.let { it.owns(id, uuid) && it.inHall(viewer.x, viewer.y, viewer.z) } == true
+
+    // The cast supplies the same viewer snapshot it is about to render. Set the stage before
+    // anyone can see an empty counter or a seated body interpolating across the room.
+    fun scanBank(world: World, viewers: List<Player>) {
+        val bank = bankQueue ?: return
+        if (!started || closed || closing || world.name != plan.world || bank.stage.seats == null) return
+        val present = bankAudience(bank, world, viewers)
+        val opening = bank.observe(present)
+        val running = active.values.firstOrNull { it.scene === bank.scene }
+        if (!present) {
+            // No viewer needs a return walk. Cancel its callbacks before the next arrival.
+            if (running != null && running.execution.phase != OriginSceneExecutionPhase.RECOVERING) {
+                interruptCycle(running, "no-audience")
+            }
+            clearReplies(bank)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (running != null || bank.answering(now)) return
+        val cycle = opening?.script ?: bank.nextScript
+        if (opening == null && !coordinator.isDue(bank.scene.id, cycle.id, now)) return
+        tryLaunch(bank.scene, cycle, now, opening)
+    }
 
     // Sample the stage clock on the render tick. Consecutive instant actions leave the first
     // visible wait, walk or strike in control, including when someone joins mid-performance.
@@ -454,7 +486,10 @@ private class OriginSceneService(
         val world = Bukkit.getWorld(plan.world)
         if (world == null) {
             savva.close()
-            bankQueue?.let(::clearReplies)
+            bankQueue?.let {
+                it.observe(false)
+                clearReplies(it)
+            }
             active.values.toList().forEach { interruptCycle(it, "world-unavailable") }
             return
         }
@@ -485,6 +520,7 @@ private class OriginSceneService(
                 if (!visitorPresent(running)) finish(running, "visitor-left")
             }
         for (scene in plan.scenes.shuffled()) {
+            if (bankQueue?.scene === scene && bankQueue.stage.seats != null && OriginSpawnModule.scribes != null) continue
             if (!hasAudience(scene)) {
                 if (bankQueue?.scene === scene) {
                     active.values.firstOrNull { it.scene === scene }?.let { finish(it, "no-audience") }
@@ -519,20 +555,20 @@ private class OriginSceneService(
                     if (practice != null && !world.artisanAudience(
                             scene.anchors.getValue(practice.bench).inWorld(world).jobPoint(), practice.range)) continue
                 }
-                if (playerOccupiesYieldZone(scene, cycle)) {
-                    coordinator.delay(scene.id, cycle.id, now + scene.retryMillis)
-                    continue
-                }
-                val actors = cycle.actorIds.mapNotNull(::npc).takeIf { it.size == cycle.actorIds.size }
-                if (actors == null || actors.any { !available(it, scene) }) {
-                    coordinator.delay(scene.id, cycle.id, now + scene.retryMillis)
-                    continue
-                }
-                val lease = coordinator.tryAcquire(scene.id, cycle.id, cycle.actorIds, now) ?: continue
-                launch(scene, cycle, lease, manual = false)
-                break
+                if (tryLaunch(scene, cycle, now)) break
             }
         }
+    }
+
+    private fun tryLaunch(scene: OriginSceneDefinition, cycle: OriginSceneCycle, now: Long, opening: BankOpening? = null): Boolean {
+        if (playerOccupiesYieldZone(scene, cycle) || cycle.actorIds.any { id -> npc(id)?.let { available(it, scene) } != true }) {
+            coordinator.delay(scene.id, cycle.id, now + scene.retryMillis)
+            return false
+        }
+        // Only a newly occupied hall skips the previous audience's pause. Actor leases still apply.
+        val lease = coordinator.tryAcquire(scene.id, cycle.id, cycle.actorIds, now, ignoreDue = opening != null) ?: return false
+        launch(scene, cycle, lease, manual = false, opening = opening)
+        return true
     }
 
     /** KEEP_CURRENT_POSITION leaves the speaker within reach. Walk back only after the last visitor leaves. */
@@ -547,7 +583,7 @@ private class OriginSceneService(
     }
 
     private fun launch(scene: OriginSceneDefinition, cycle: OriginSceneCycle, lease: OriginSceneLease, manual: Boolean,
-        visit: OriginDozorVisit? = null) {
+        visit: OriginDozorVisit? = null, opening: BankOpening? = null) {
         val running = ActiveOriginSceneCycle(lease, scene, cycle, manual = manual, visit = visit)
         running.execution = OriginSceneExecution(cycle.stepIds, cycle.maxDurationTicks, object : OriginSceneExecutionEffects {
             override fun execute(stepIndex: Int) = executeStep(running, stepIndex)
@@ -568,13 +604,26 @@ private class OriginSceneService(
             scene.id,
             cycle.id,
             cycle.actorIds.sorted().joinToString(","),
-            if (manual) "manual" else "ambient",
+            when {
+                manual -> "manual"
+                opening != null -> "arrival"
+                else -> "ambient"
+            },
         )
         try {
             // The previous speaker is already seated again. Transfer just the concealed route owner.
             if (bankQueue?.scene === scene && bankQueue.stage.seats != null) {
                 val world = requireNotNull(Bukkit.getWorld(plan.world))
-                cycle.actorIds.filter { bankQueue.home(it) != null }.forEach { teleportHome(running, it, world) }
+                for (id in cycle.actorIds) {
+                    if (bankQueue.home(id) == null) continue
+                    val mark = opening?.standing?.get(id)
+                    if (mark == null) teleportHome(running, id, world)
+                    else {
+                        val stage = bankQueue.stage
+                        placeAtWindow(id, world, mark, if (mark == stage.window) stage.teller else stage.window)
+                        requireNotNull(stage.seats).stand(id, Bukkit.getCurrentTick())
+                    }
+                }
             }
             savva.stand(cycle.actorIds)
             cycle.actorIds.mapNotNull(::npc).forEach {
@@ -588,16 +637,28 @@ private class OriginSceneService(
         }
     }
 
+    private fun placeAtWindow(id: Int, world: World, mark: JobPoint, facing: JobPoint) {
+        val actor = requireNotNull(npc(id)?.takeIf(NPC::isSpawned))
+        val at = mark.inWorld(world)
+        check(world.isChunkLoaded(at.blockX shr 4, at.blockZ shr 4)) { "Unloaded bank position for $id" }
+        at.direction = facing.inWorld(world).toVector().subtract(at.toVector()).setY(0.0)
+        check(actor.entity.teleport(at)) { "NPC $id window teleport rejected" }
+        NpcRouteRotation.afterTeleport(actor, at.yaw, at.pitch)
+    }
+
+    private fun bankAudience(bank: OriginBankQueue, world: World, viewers: Collection<Player>): Boolean {
+        if (viewers.isEmpty()) return false
+        val anchor = bank.scene.anchor.inWorld(world)
+        return world.isChunkLoaded(anchor.blockX shr 4, anchor.blockZ shr 4) && viewers.any {
+            !it.isDead && it.gameMode != GameMode.SPECTATOR && !it.hasMetadata("NPC") && bank.inHall(it.x, it.y, it.z)
+        }
+    }
+
     private fun hasAudience(scene: OriginSceneDefinition): Boolean {
         val rangeSquared = scene.audienceRange * scene.audienceRange
         if (bankQueue?.scene === scene) {
             val world = Bukkit.getWorld(plan.world) ?: return false
-            val anchor = scene.anchor.inWorld(world)
-            return world.isChunkLoaded(anchor.blockX shr 4, anchor.blockZ shr 4) &&
-                world.getNearbyPlayers(anchor, scene.audienceRange).any {
-                    !it.isDead && it.gameMode != GameMode.SPECTATOR && !it.hasMetadata("NPC") &&
-                        bankQueue.audienceAt(it.y) && it.location.distanceSquared(anchor) <= rangeSquared
-                }
+            return bankAudience(bankQueue, world, world.players)
         }
         return Bukkit.getOnlinePlayers().any { player ->
             player.world.name == plan.world && player.location.distanceSquared(scene.anchor.inWorld(player.world)) <= rangeSquared

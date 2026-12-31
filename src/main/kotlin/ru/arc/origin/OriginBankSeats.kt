@@ -41,6 +41,11 @@ internal class OriginBankSeats private constructor(
 
     fun reset() = moving.clear()
 
+    // On the first view of an empty hall the walk to the window has already happened.
+    fun stand(id: Int, now: Int) {
+        moving[id] = Motion(now, rising = true, from = .0)
+    }
+
     fun rise(id: Int, now: Int): Boolean {
         if (moving[id]?.rising == true) return false
         moving[id] = Motion(now, rising = true, from = amount(id, now))
