@@ -14,6 +14,10 @@ import kotlin.random.Random
 internal const val PAPER_PLANE_SCALE = .72
 private val REST_PITCH = -atan(.2175)
 private const val GRAVITY = .028 // blocks/tick²
+internal const val PAPER_CHARGE_TICKS = 24
+
+// A level throw travels about 5, 14 and 24 blocks at 0, 12 and 24 ticks. Tick 18 matches a quick throw.
+internal fun paperLaunchPower(ticks: Int): Double = .64 + .02 * ticks.coerceIn(0, PAPER_CHARGE_TICKS)
 
 // Outward-rounded extrema of arc_fair:item/paper_plane in the baked NONE context.
 // The missing corners matter: a banked triangular wing can clear the floor by a third of a
@@ -101,6 +105,7 @@ internal class PaperSweep(from: PaperPose, to: PaperPose) {
 internal class OriginPaperFlight(
     hand: JobPoint, eye: JobPoint, private var heading: Double, private var slope: Double,
     random: Random = Random.Default,
+    power: Double = 1.0,
 ) {
     private val trim = random.nextDouble(.407, .443)
     private val drag = random.nextDouble(.128, .166)
@@ -111,7 +116,7 @@ internal class OriginPaperFlight(
         2, 3, 4 -> random.nextDouble(-.24, .24)
         else -> random.nextDouble(-.055, .055)
     }
-    private var speed = random.nextDouble(.49, .555)
+    private var speed = random.nextDouble(.49, .555) * power
     private var roll = random.nextDouble(-.13, .13)
     private var rollRate = .0
     private val grip: JobPoint

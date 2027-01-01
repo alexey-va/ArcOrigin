@@ -13,6 +13,8 @@ class OriginPaperFlightTest : StringSpec({
     val eye = JobPoint(.0, 1.62, .0)
     val street = BoundingBox(-80.0, -1.0, -80.0, 80.0, .0, 80.0)
     fun flight(seed: Int, angle: Double = .0) = OriginPaperFlight(hand, eye, .0, angle, Random(seed))
+    fun charged(seed: Int, ticks: Int, angle: Double = .0) =
+        OriginPaperFlight(hand, eye, .0, angle, Random(seed), paperLaunchPower(ticks))
 
     fun fly(plane: OriginPaperFlight, vararg blocks: BoundingBox): List<PaperPose> {
         val poses = mutableListOf(plane.pose)
@@ -24,6 +26,36 @@ class OriginPaperFlightTest : StringSpec({
         }
         check(plane.resting) { "never settled: ${plane.pose}" }
         return poses
+    }
+
+    "each tick adds launch speed until full charge and a long hold keeps it" {
+        paperLaunchPower(-1) shouldBe paperLaunchPower(0)
+        for (ticks in 1..24) check(paperLaunchPower(ticks) > paperLaunchPower(ticks - 1))
+        paperLaunchPower(18) shouldBe 1.0
+        paperLaunchPower(Int.MAX_VALUE) shouldBe paperLaunchPower(24)
+        fly(charged(40, 18), street) shouldBe fly(flight(40), street)
+    }
+
+    "a longer hold sends the same fold farther and higher while a crooked fold can still bank away" {
+        val short = mutableListOf<Double>()
+        val medium = mutableListOf<Double>()
+        val full = mutableListOf<Double>()
+        fun List<PaperPose>.range() = last().at.let { hypot(it.x, it.z) }
+        for (seed in 0..127) {
+            val tap = fly(charged(seed, 0), street)
+            val half = fly(charged(seed, 12), street)
+            val strong = fly(charged(seed, 24), street)
+            short += tap.range()
+            medium += half.range()
+            full += strong.range()
+            check(short.last() < medium.last() && medium.last() < full.last()) { "seed $seed" }
+            check(tap[1].at.z < half[1].at.z && half[1].at.z < strong[1].at.z)
+            check(strong.maxOf { it.at.y } > half.maxOf { it.at.y })
+        }
+        check(short.sorted()[64] in 4.0..6.0)
+        check(medium.sorted()[64] in 12.0..16.0)
+        check(full.sorted()[64] in 23.0..30.0)
+        check(abs(fly(charged(40, 24), street).last().at.x) > 8)
     }
 
     "release starts at the hand and finds the sight line before a bad fold can pull it away" {
@@ -70,11 +102,11 @@ class OriginPaperFlightTest : StringSpec({
     "a thin pane, ceiling and wingtip contact never let the trajectory continue through a barrier" {
         val pane = BoundingBox(-8.0, .0, 3.0, 8.0, 10.0, 3.03)
         val beam = BoundingBox(-8.0, 2.4, -8.0, 8.0, 2.5, 8.0)
-        for (seed in 0..15) {
-            val wallTrack = fly(flight(seed), street, pane)
+        for (seed in 0..15) for (ticks in listOf(18, 24)) {
+            val wallTrack = fly(charged(seed, ticks), street, pane)
             check(wallTrack.maxOf { it.bounds().maxZ } in 2.96..3.0)
             check(wallTrack.last().at.z < wallTrack.maxOf { it.at.z })
-            val ceilingTrack = fly(flight(seed, 1.35), street, beam)
+            val ceilingTrack = fly(charged(seed, ticks, 1.35), street, beam)
             check(ceilingTrack.maxOf { it.bounds().maxY } <= 2.4)
         }
         val start = PaperPose(JobPoint(.0, 1.0, .0), .0, .0, .0)

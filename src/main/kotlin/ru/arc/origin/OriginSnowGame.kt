@@ -187,6 +187,8 @@ internal class OriginSnowGame(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
         if (!event.action.isLeftClick && !event.action.isRightClick) return
+        // The toy handler denies the block but leaves native item use enabled during a throw.
+        if (toys?.owns(event.player) == true) return
         val hand = event.hand ?: return
         if (hand == EquipmentSlot.OFF_HAND && !event.action.isRightClick) return
         // One press can reach us through both hands. They share the same debounce and aim.

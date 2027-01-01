@@ -29,6 +29,14 @@ import kotlin.random.Random
 private const val PICKUP_TICKS = 45 * 20
 private const val REACH = 4.0
 
+/** Capture hand position and aim at release, before the next tick can change either. */
+internal fun paperThrow(player: Player, power: Double = 1.0, random: Random = Random.Default): OriginPaperFlight {
+    val eye = player.eyeLocation
+    val hand = originPilloryRelease(player).add(.0, .30, .0).add(eye.direction.multiply(.16))
+    return OriginPaperFlight(hand.jobPoint(), eye.jobPoint(),
+        -Math.toRadians(eye.yaw.toDouble()), -Math.toRadians(eye.pitch.toDouble()), random, power)
+}
+
 /** Main-thread owner. The shared display only ever sees a clean model, never a player's letter. */
 internal class OriginPaperFlights(
     private val world: World,
@@ -62,15 +70,14 @@ internal class OriginPaperFlights(
         controls = OriginJobControls(plugin, displays, SpatialInputProfile.ENTITY_RIGHT, click)
     }
 
-    fun launch(player: Player, item: ItemStack): Boolean = launch(player, item, Random.Default)
+    fun launch(player: Player, item: ItemStack, random: Random = Random.Default): Boolean =
+        launch(player, item, paperThrow(player, random = random))
 
-    fun launch(player: Player, item: ItemStack, random: Random): Boolean {
+    fun launch(player: Player, item: ItemStack, motion: OriginPaperFlight): Boolean {
         if (closed || player.world !== world || item.amount != 1 || item.type.isAir ||
             planes.size >= 32 || planes.count { it.owner == player.uniqueId } >= 3) return false
         val eye = player.eyeLocation
-        val hand = originPilloryRelease(player).add(.0, .30, .0).add(eye.direction.multiply(.16))
-        val motion = OriginPaperFlight(hand.jobPoint(), eye.jobPoint(),
-            -Math.toRadians(eye.yaw.toDouble()), -Math.toRadians(eye.pitch.toDouble()), random)
+        val hand = motion.pose.at.inWorld(world)
         val hull = motion.pose.bounds()
         if (!space.known(world, hull, player) || !visible(player, eye.toVector(), hand.toVector())) return false
         val blocks = terrain(hull) ?: return false

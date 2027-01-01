@@ -1,23 +1,31 @@
 package ru.arc.origin
 
 import io.papermc.paper.event.player.PlayerArmSwingEvent
+import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
+import io.papermc.paper.event.player.PlayerStopUsingItemEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.entity.Player
+import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.event.player.PlayerTeleportEvent
@@ -36,6 +44,7 @@ internal class OriginFairToys(
 ) : Listener, AutoCloseable {
     private val recipes = OriginFairRecipes(world)
     private val planes = OriginPaperFlights(world, flights, originPlaneVisual(), ::receive)
+    private val charge = OriginPaperCharge(::ready, ::launch)
     private val chalk = OriginChalk(world, scenery)
     var snow: OriginSnowGame? = null
         set(value) {
@@ -54,10 +63,11 @@ internal class OriginFairToys(
         check(!closed && world.name == GUILD_WORLD)
         recipes.bind(plugin)
         plugin.server.pluginManager.registerEvents(this, plugin)
-        planes.bind(plugin) { click(it, true) }
+        planes.bind(plugin) { click(it, true, right = true) }
+        world.players.forEach { equip(it) }
     }
 
-    fun input(id: UUID) = !closed && id in recent
+    fun input(id: UUID) = !closed && (id in recent || id in charge)
 
     fun owns(player: Player) = !closed && player.world === world &&
         (input(player.uniqueId) || isFairToy(player.inventory.itemInMainHand))
@@ -83,18 +93,18 @@ internal class OriginFairToys(
         val screen = paperNoteScreen(paperNote(held), player.locale().language == "en", player.hasGuildPack()) { who, text ->
             if (who === player && ready(who) && savePaperNote(who, slot, expected, text)) {
                 who.playSound(who.location, Sound.ITEM_BOOK_PAGE_TURN, .65f, 1.15f)
-                who.sendActionBar(originRightClick.appendSpace().append(snowHint("Запустить", "Launch", who)))
+                who.sendActionBar(paperHoldHint(who))
             }
         }
         OriginMenus.openDialog(player, screen)
     }
 
-    private fun click(player: Player, main: Boolean): Boolean {
+    private fun click(player: Player, main: Boolean, right: Boolean = false): Boolean {
         if (closed || player.world !== world) return false
         val id = player.uniqueId
         val held = player.inventory.itemInMainHand
         val color = originChalkColor(held)
-        if (color == null && id in recent) return true
+        if (id in charge || color == null && id in recent) return true
         val plane = color == null && isOriginPlane(held)
         if (!main) return plane || color != null
         if (!plane && color == null && (!planes.active || !held.type.isAir || snow?.input(id) == true)) return false
@@ -113,22 +123,49 @@ internal class OriginFairToys(
             return true
         }
         if (!plane) return planes.catchPlane(player)
-        recent[id] = now + 6
-        if (player.isSneaking) write(player, held)
-        else if (planes.launch(player, held.asOne())) {
+        when {
+            player.isSneaking -> {
+                recent[id] = now + 6
+                write(player, held)
+            }
+            !right -> launch(player, held, paperThrow(player))
+            // Reserve the entity or block packet that can precede native item use.
+            // A throw still requires a genuine release.
+            else -> charge.begin(player, prepare(player, player.inventory.heldItemSlot, held))
+        }
+        return true
+    }
+
+    private fun launch(player: Player, held: ItemStack, motion: OriginPaperFlight) {
+        recent[player.uniqueId] = now + 6
+        if (planes.launch(player, held.asOne(), motion)) {
             // The very same sheet can be picked up and flown again, including in Creative.
             player.inventory.setItemInMainHand(if (held.amount == 1) null else held.clone().apply { amount-- })
         } else {
             player.sendActionBar(snowHint("Освободи место для полёта или подбери самолётик",
                 "Make room to launch or retrieve a plane", player))
         }
-        return true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlock(event: PlayerInteractEvent) {
         if (!event.action.isLeftClick && !event.action.isRightClick) return
-        if (click(event.player, event.hand == EquipmentSlot.HAND)) event.isCancelled = true
+        val main = event.hand == EquipmentSlot.HAND
+        val right = event.action.isRightClick
+        if (!click(event.player, main, right)) return
+        event.setUseInteractedBlock(Event.Result.DENY)
+        val hold = main && right && charge.using(event.player)
+        event.setUseItemInHand(if (hold) Event.Result.ALLOW else Event.Result.DENY)
+    }
+
+    @EventHandler
+    fun onRelease(event: PlayerStopUsingItemEvent) = charge.release(event)
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onConsume(event: PlayerItemConsumeEvent) {
+        if (!isOriginPlane(event.item)) return
+        event.isCancelled = true
+        charge.cancel(event.player.uniqueId)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -146,7 +183,7 @@ internal class OriginFairToys(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onUse(event: PlayerInteractEntityEvent) {
-        if (click(event.player, event.hand == EquipmentSlot.HAND)) event.isCancelled = true
+        if (click(event.player, event.hand == EquipmentSlot.HAND, right = true)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -157,36 +194,92 @@ internal class OriginFairToys(
         if (event.hand == EquipmentSlot.HAND && click(event.player, true)) event.isCancelled = true
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    fun slot(event: PlayerItemHeldEvent) {
-        if (event.newSlot != event.previousSlot) chalk.leave(event.player.uniqueId)
+    // A legacy sheet may move into the hand in the same tick as the first input.
+    private fun prepare(player: Player, slot: Int, sheet: ItemStack): ItemStack {
+        if (!sheet.needsPlaneHold()) return sheet
+        val playable = sheet.clone().apply { enablePlaneHold() }
+        player.inventory.setItem(slot, playable)
+        return playable
+    }
+
+    private fun equip(player: Player, slot: Int = player.inventory.heldItemSlot) {
+        if (closed || player.world !== world || player.hasMetadata("NPC")) return
+        val sheet = player.inventory.getItem(slot) ?: return
+        if (!isOriginPlane(sheet)) return
+        prepare(player, slot, sheet)
+        if (!input(player.uniqueId)) player.sendActionBar(paperHoldHint(player))
+    }
+
+    @EventHandler fun join(event: PlayerJoinEvent) = equip(event.player)
+
+    @EventHandler
+    fun changed(event: PlayerInventorySlotChangeEvent) {
+        val player = event.player
+        if (player.world !== world || event.slot != player.inventory.heldItemSlot) return
+        if (isOriginPlane(event.newItemStack) &&
+            (!isOriginPlane(event.oldItemStack) || event.newItemStack.needsPlaneHold())) equip(player)
+    }
+
+    private fun interrupt(id: UUID) {
+        charge.cancel(id)
+        chalk.leave(id)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    fun swapped(event: PlayerSwapHandItemsEvent) = chalk.leave(event.player.uniqueId)
+    fun slot(event: PlayerItemHeldEvent) {
+        if (event.newSlot == event.previousSlot) return
+        interrupt(event.player.uniqueId)
+        equip(event.player, event.newSlot)
+    }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    fun teleport(event: PlayerTeleportEvent) = chalk.leave(event.player.uniqueId)
+    fun swapped(event: PlayerSwapHandItemsEvent) = interrupt(event.player.uniqueId)
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun teleport(event: PlayerTeleportEvent) = interrupt(event.player.uniqueId)
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun inventory(event: InventoryOpenEvent) = charge.cancel(event.player.uniqueId)
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun mode(event: PlayerGameModeChangeEvent) = charge.cancel(event.player.uniqueId)
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun dropped(event: PlayerDropItemEvent) {
+        val player = event.player
+        val id = player.uniqueId
+        if (player.world !== world || id !in charge && !isOriginPlane(event.itemDrop.itemStack)) return
+        // Some clients follow Q with an arm swing, even when the drop was denied.
+        recent[id] = maxOf(now + 2, recent[id] ?: 0L)
+        charge.cancel(id)
+    }
 
     @EventHandler fun onQuit(event: PlayerQuitEvent) = leave(event.player.uniqueId)
-    @EventHandler fun onWorld(event: PlayerChangedWorldEvent) = leave(event.player.uniqueId)
+    @EventHandler fun onWorld(event: PlayerChangedWorldEvent) {
+        leave(event.player.uniqueId)
+        equip(event.player)
+    }
     @EventHandler fun onDeath(event: PlayerDeathEvent) = leave(event.player.uniqueId)
 
     private fun leave(id: UUID) {
         recent.remove(id)
-        chalk.leave(id)
+        interrupt(id)
         planes.leave(id)
+    }
+
+    private fun report(part: String, failure: RuntimeException) {
+        if (failure is CancellationException) throw failure
+        if (now >= warnAfter) {
+            warn("Origin fair {} frame failed: {}", part, failure.javaClass.simpleName)
+            warnAfter = now + 1_200
+        }
     }
 
     private inline fun update(part: String, run: () -> Unit) {
         try {
             run()
         } catch (failure: RuntimeException) {
-            if (failure is CancellationException) throw failure
-            if (now >= warnAfter) {
-                warn("Origin fair {} frame failed: {}", part, failure.javaClass.simpleName)
-                warnAfter = now + 1_200
-            }
+            report(part, failure)
         }
     }
 
@@ -194,6 +287,7 @@ internal class OriginFairToys(
         if (closed) return
         now++
         if (recent.isNotEmpty()) recent.values.removeIf { it <= now }
+        charge.tick(now) { report("throws", it) }
         update("flights") { planes.tick() }
         update("chalk") { chalk.tick() }
     }
@@ -205,9 +299,11 @@ internal class OriginFairToys(
         HandlerList.unregisterAll(this)
         recent.clear()
         try {
-            recipes.close()
+            charge.close()
         } finally {
-            try { planes.close() } finally { chalk.close() }
+            try { recipes.close() } finally {
+                try { planes.close() } finally { chalk.close() }
+            }
         }
     }
 }

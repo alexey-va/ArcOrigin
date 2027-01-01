@@ -1,5 +1,9 @@
 package ru.arc.origin
 
+import io.papermc.paper.datacomponent.DataComponentTypes
+import io.papermc.paper.datacomponent.item.Consumable
+import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -50,12 +54,27 @@ private fun gesture(key: String, label: String, shift: Boolean = false): Compone
 
 internal fun originPlaneVisual() = originModel("arc_fair:paper_plane")
 
+// Plain paper has no client key-up. Give only the playable sheet the same silent,
+// extended use as the darts. Finishing the use must never consume the letter.
+internal fun ItemStack.enablePlaneHold() {
+    setData(DataComponentTypes.CONSUMABLE, Consumable.consumable()
+        .consumeSeconds(3600f)
+        .animation(ItemUseAnimation.NONE)
+        .sound(Key.key("minecraft", "intentionally_empty"))
+        .hasConsumeParticles(false)
+        .build())
+}
+
+/** Upgrade pre-charge sheets in place in their slot. Keep notes, renames and stack count. */
+internal fun ItemStack.needsPlaneHold() = isOriginPlane(this) && !hasData(DataComponentTypes.CONSUMABLE)
+
 internal fun originPaperPlane(note: String = ""): ItemStack = originPlaneVisual().apply {
     editMeta { meta ->
         meta.persistentDataContainer.set(toyKey, PersistentDataType.STRING, PLANE)
         meta.displayName(fairText("plane", "Бумажный самолётик", 0xFFFFFF))
     }
     setPaperNote(note)
+    enablePlaneHold()
 }
 
 internal fun ItemStack.setPaperNote(note: String) {

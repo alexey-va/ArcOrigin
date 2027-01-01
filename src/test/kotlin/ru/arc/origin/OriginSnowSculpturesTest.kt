@@ -62,6 +62,10 @@ internal class SnowStreet : WorldMock() {
     override fun rayTraceBlocks(start: Location, direction: Vector, maxDistance: Double,
         fluidCollisionMode: FluidCollisionMode, ignorePassableBlocks: Boolean): RayTraceResult? =
         obstruction ?: if (ignorePassableBlocks) null else aimedSnow
+
+    override fun rayTraceBlocks(start: io.papermc.paper.math.Position, direction: Vector, maxDistance: Double,
+        fluidCollisionMode: FluidCollisionMode, ignorePassableBlocks: Boolean,
+        canCollide: java.util.function.Predicate<in org.bukkit.block.Block>?): RayTraceResult? = obstruction
 }
 
 internal fun PlayerMock.aimAt(point: JobPoint, feet: Location = location) {
