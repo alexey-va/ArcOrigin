@@ -5,11 +5,13 @@ import dev.lone.itemsadder.api.Events.CustomBlockPlaceEvent
 import dev.lone.itemsadder.api.Events.FurnitureBreakEvent
 import dev.lone.itemsadder.api.Events.FurniturePlaceEvent
 import org.bukkit.Bukkit
+import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.event.EventPriority
 import org.bukkit.event.EventHandler
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.EntityPlaceEvent
@@ -17,6 +19,7 @@ import org.bukkit.event.hanging.HangingPlaceEvent
 import org.bukkit.event.player.PlayerBucketEmptyEvent
 import org.bukkit.event.player.PlayerBucketFillEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import ru.arc.core.PluginModule
 
@@ -66,6 +69,16 @@ object OriginSpawnModule : PluginModule, Listener {
     @EventHandler(ignoreCancelled = true)
     fun onInteract(event: PlayerInteractEntityEvent) {
         showcase?.handle(event)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onPotDeposit(event: PlayerInteractEvent) {
+        if (event.action != Action.RIGHT_CLICK_BLOCK || !event.hasItem()) return
+        val config = currentConfig ?: return
+        val block = event.clickedBlock ?: return
+        if (config.enabled && block.type == Material.DECORATED_POT && block.world.name == config.worldName) {
+            event.isCancelled = true
+        }
     }
 
     @EventHandler
@@ -139,7 +152,7 @@ object OriginSpawnModule : PluginModule, Listener {
     internal fun auctionPedestalMessage(key: String, locale: String = "ru"): net.kyori.adventure.text.Component =
         currentConfig?.message(key, locale) ?: ru.arc.util.TextUtils.mm("<#ff9f0f>Витрина сейчас недоступна.")
 
-    private fun apply(config: OriginSpawnConfig) {
+    internal fun apply(config: OriginSpawnConfig) {
         currentConfig = config
         val animate = config.enabled && config.worldName == GUILD_WORLD && Bukkit.getPluginManager().isPluginEnabled("Citizens")
         if (animate && scribes == null) {
